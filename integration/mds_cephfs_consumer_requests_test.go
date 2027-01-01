@@ -226,6 +226,8 @@ type consumerReply struct {
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-consumer-requests since=19
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
+	sc := &consumerScenario{}
+
 	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned CephFS consumer-request acceptance")
 	}
@@ -233,53 +235,51 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	if dir == "" || !nativeProfile().freshLegacyMDS() {
 		t.Fatal("consumer-request acceptance requires the owned completion fixture")
 	}
-	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
+	var stop context.CancelFunc
+	sc.ctx, stop = context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(stop)
-	var oracle nativeMDSCephFSCompletionOracle
+
 	var fresh nativeMDSFresh
 	var current nativeMDSCephFSTarget
 	for _, read := range []struct {
 		name   string
 		target any
-	}{{"mds-cephfs-completion-oracle.json", &oracle}, {"mds-fresh-oracle.json", &fresh}, {"mds-cephfs-completion-target.json", &current}} {
+	}{{"mds-cephfs-completion-oracle.json", &sc.oracle}, {"mds-fresh-oracle.json", &fresh}, {"mds-cephfs-completion-target.json", &current}} {
 		if err := readMDSFreshJSON(filepath.Join(dir, read.name), read.target); err != nil {
 			t.Fatal(err)
 		}
 	}
-	identity, key := os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_KEY_FILE")
-	plan := oracle.Plan.Consumer
+	sc.identity, sc.key = os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_KEY_FILE")
+	sc.plan = sc.oracle.Plan.Consumer
 	const object = 64 << 10
-	if !testcluster.FixtureSource(oracle.Source) || oracle.Token != fresh.Token || len(oracle.Token) != 32 || oracle.FSID != fresh.FSID || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
-		oracle.FSCID != fresh.FSCID || oracle.FSName != fresh.FSName || identity != "client.mds-cephfs-completion-"+oracle.Token || oracle.ClientIdentity != identity ||
-		oracle.ClientCaps["mds"] != "allow rw fsname="+fresh.FSName || oracle.NativeCaps["mds"] != "allow rwps fsname="+fresh.FSName || oracle.Plan.Directory != "ceph-msgr-completion-"+oracle.Token ||
-		plan.Dir != "bdiff" || plan.File != "file" || len(plan.Snapshots) != 2 || plan.ObjectSize != object || plan.Objects != 4 || plan.MaxObjects != 2 ||
-		plan.Overwrite.Offset != object+8<<10 || plan.Overwrite.Length != 4<<10 || plan.Append.Offset != 4*object || plan.Append.Length != object || len(plan.Vxattrs) != 9 ||
-		!testcluster.FixtureSource(current.Source) || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
+	if !testcluster.FixtureSource(sc.oracle.Source) || sc.oracle.Token != fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
+		sc.oracle.FSCID != fresh.FSCID || sc.oracle.FSName != fresh.FSName || sc.identity != "client.mds-cephfs-completion-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity ||
+		sc.oracle.ClientCaps["mds"] != "allow rw fsname="+fresh.FSName || sc.oracle.NativeCaps["mds"] != "allow rwps fsname="+fresh.FSName || sc.oracle.Plan.Directory != "ceph-msgr-completion-"+sc.oracle.Token ||
+		sc.plan.Dir != "bdiff" || sc.plan.File != "file" || len(sc.plan.Snapshots) != 2 || sc.plan.ObjectSize != object || sc.plan.Objects != 4 || sc.plan.MaxObjects != 2 ||
+		sc.plan.Overwrite.Offset != object+8<<10 || sc.plan.Overwrite.Length != 4<<10 || sc.plan.Append.Offset != 4*object || sc.plan.Append.Length != object || len(sc.plan.Vxattrs) != 9 ||
+		!testcluster.FixtureSource(current.Source) || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("consumer-request oracle, native caps or closed plan differs")
 	}
-	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
-	target := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
-	dials := newRecoveryDials(false, current.MDS.Endpoint)
-	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
-	snap := client.Snapshot()
-	nativeControl.goGIDs[snap.GlobalID] = true
-	declared := mds.ClientFeatures(client)
+	sc.nativeControl = &mdsCephFSCompletionControl{dir: dir, token: sc.oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	sc.target = mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
+	sc.dials = newRecoveryDials(false, current.MDS.Endpoint)
+	sc.client = recoveryClient(t, sc.ctx, sc.identity, sc.key, sc.dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+	sc.snap = sc.client.Snapshot()
+	sc.nativeControl.goGIDs[sc.snap.GlobalID] = true
+	declared := mds.ClientFeatures(sc.client)
 	if !bytes.Equal(declared, mds.CephFSClientFeatures()) || mds.FeatureBitsetHas(declared, ceph.CephFSFeatureOpGetVxattr) || mds.FeatureBitsetHas(declared, ceph.CephFSFeatureBlockdiff) {
 		t.Fatal("the default CephFS client declares op_getvxattr or blockdiff", declared)
 	}
-	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-consumer", "root": "/"}
-	var session *mds.Session
-	var agent *cephfsCapAgent
-	var epoch uint32
-	var dirIno, bdiffIno, fileIno uint64
-	facts := map[string]any{"global_id": snap.GlobalID, "declared_hex": hex.EncodeToString(declared)}
-	var replies []consumerReply
+	sc.metadata = map[string]string{"entity_id": strings.TrimPrefix(sc.identity, "client."), "hostname": "ceph-msgr-go-" + sc.oracle.Token[:8] + "-consumer", "root": "/"}
+
+	sc.facts = map[string]any{"global_id": sc.snap.GlobalID, "declared_hex": hex.EncodeToString(declared)}
+
 	t.Cleanup(func() {
-		facts["mds_dials"], facts["osd_dials"] = dials.attempts(), dials.OSD.Load()
-		if agent != nil {
-			facts["agent"] = agent.snapshot()
+		sc.facts["mds_dials"], sc.facts["osd_dials"] = sc.dials.attempts(), sc.dials.OSD.Load()
+		if sc.agent != nil {
+			sc.facts["agent"] = sc.agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": plan, "facts": facts, "replies": replies, "native": nativeControl.receipts})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("consumer-request evidence exceeds bound")
 		}
@@ -290,278 +290,297 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			t.Error("preserve consumer-request evidence", err)
 		}
 	})
-	req := func(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
-		t.Helper()
-		r, err := nativeControl.request(ctx, action, args...)
-		if err != nil {
-			t.Fatal("consumer-request control", action, err)
-		}
-		return r
+
+	if !t.Run("default_session_without_the_bits", sc.defaultSessionWithoutTheBits) {
+		return
 	}
-	observe := func(t *testing.T) *nativeMDSSession {
-		t.Helper()
-		r := req(t, "observe", fmt.Sprint(snap.GlobalID))
-		epoch = r.Map.Epoch
-		return r.session(snap.GlobalID)
+
+	if !t.Run("native_file_and_snapshots", sc.nativeFileAndSnapshots) {
+		return
 	}
-	// submit sends one request and waits for its first reply, then makes a
-	// successful unsafe reply safe. The caller checks the result.
-	submit := func(t *testing.T, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
-		t.Helper()
-		r.MDSMapEpoch = epoch
-		e := consumerReply{Name: name, Op: r.Op}
-		call, err := session.Submit(ctx, r)
-		if err != nil {
-			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("submit", name, err)
-		}
-		e.Transaction = call.Transaction()
-		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		first, err := call.Wait(wait)
-		e.Result, e.Safe, e.ExtraHex = first.Result, first.Safe, hex.EncodeToString(first.Extra)
-		if err != nil {
-			e.Error = err.Error()
-			replies = append(replies, e)
-			t.Fatal("first reply", name, err)
-		}
-		replies = append(replies, e)
-		trace, _, err := agent.applyReply(name, first)
-		if err != nil {
-			t.Fatal("decode reply", name, err)
-		}
-		if first.Result == 0 && !first.Safe {
-			if err := session.FlushJournal(wait); err != nil {
-				t.Fatal(err)
-			}
-			if safe, err := call.WaitSafe(wait); err != nil || safe.Result != 0 || !safe.Safe {
-				t.Fatal("safe reply", name, safe.Result, err)
-			}
-		}
-		return first, trace
+
+	t.Run("getvxattr_equals_native", sc.getvxattrEqualsNative)
+
+	t.Run("blockdiff_pages_equal_native", sc.blockdiffPagesEqualNative)
+
+	t.Run("cleanup_remove_release_close", sc.cleanupRemoveReleaseClose)
+}
+
+type consumerScenario struct {
+	ctx           context.Context
+	oracle        nativeMDSCephFSCompletionOracle
+	identity      string
+	key           string
+	plan          nativeMDSCephFSConsumerPlan
+	nativeControl *mdsCephFSCompletionControl
+	target        mds.Target
+	dials         *recoveryDials
+	client        *control.Client
+	snap          control.State
+	metadata      map[string]string
+	session       *mds.Session
+	agent         *cephfsCapAgent
+	epoch         uint32
+	dirIno        uint64
+	bdiffIno      uint64
+	fileIno       uint64
+	facts         map[string]any
+	replies       []consumerReply
+	nativeRead    *nativeMDSCephFSConsumerOutput
+}
+
+func (sc *consumerScenario) req(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
+	t.Helper()
+	r, err := sc.nativeControl.request(sc.ctx, action, args...)
+	if err != nil {
+		t.Fatal("consumer-request control", action, err)
 	}
-	vxattr := func(t *testing.T, ino uint64, name string) (string, int32) {
-		t.Helper()
-		first, _ := submit(t, "getvxattr "+name, mds.Request{Op: cephmds.OpGetVxattr, Path: cephmds.FilePath{Ino: ino}, Path2: cephmds.FilePath{Path: name}})
-		if first.Op != cephmds.OpGetVxattr || !first.Safe {
-			t.Fatal("GETVXATTR reply op or safety differs", name, first.Op, first.Safe)
+	return r
+}
+
+func (sc *consumerScenario) observe(t *testing.T) *nativeMDSSession {
+	t.Helper()
+	r := sc.req(t, "observe", fmt.Sprint(sc.snap.GlobalID))
+	sc.epoch = r.Map.Epoch
+	return r.session(sc.snap.GlobalID)
+}
+
+// submit sends one request and waits for its first reply, then makes a
+// successful unsafe reply safe. The caller checks the result.
+func (sc *consumerScenario) submit(t *testing.T, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
+	t.Helper()
+	r.MDSMapEpoch = sc.epoch
+	out, err := (cephfsConsumer{session: sc.session, agent: sc.agent}).request(sc.ctx, name, r, nil)
+	e := consumerReply{Name: name, Op: r.Op}
+	e.Transaction, e.Result, e.Safe = out.tid(), out.first.Result, out.first.Safe
+	e.ExtraHex = hex.EncodeToString(out.first.Extra)
+	if err != nil {
+		e.Error = err.Error()
+	}
+	sc.replies = append(sc.replies, e)
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	return out.first, out.trace
+}
+
+func (sc *consumerScenario) vxattr(t *testing.T, ino uint64, name string) (string, int32) {
+	t.Helper()
+	first, _ := sc.submit(t, "getvxattr "+name, mds.Request{Op: cephmds.OpGetVxattr, Path: cephmds.FilePath{Ino: ino}, Path2: cephmds.FilePath{Path: name}})
+	if first.Op != cephmds.OpGetVxattr || !first.Safe {
+		t.Fatal("GETVXATTR reply op or safety differs", name, first.Op, first.Safe)
+	}
+	if first.Result != 0 {
+		if len(first.Extra) != 0 {
+			t.Fatal("a refused GETVXATTR carries an extra", name, first.Extra)
+		}
+		return "", first.Result
+	}
+	value, err := decodeCephFSVxattrExtra(first.Extra)
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	return value, 0
+}
+
+func (sc *consumerScenario) snapPath(i int, file bool) cephmds.FilePath {
+	// Client::file_blockdiff sends make_nosnap_relative_path: the live
+	// directory inode, the empty snapdir component, the snapshot name and
+	// the file.
+	p := "/" + sc.plan.Snapshots[i]
+	if file {
+		p += "/" + sc.plan.File
+	}
+	return cephmds.FilePath{Ino: sc.bdiffIno, Path: p}
+}
+
+func (sc *consumerScenario) blockdiff(t *testing.T, label string, a, b cephmds.FilePath) ([]cephfsBlockdiffPage, int32) {
+	t.Helper()
+	var pages []cephfsBlockdiffPage
+	var scan uint64
+	for len(pages) < 64 {
+		first, _ := sc.submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), mds.Request{Op: cephmds.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, sc.plan.MaxObjects), Path: a, Path2: b})
+		if first.Op != cephmds.OpFileBlockdiff || !first.Safe {
+			t.Fatal("FILE_BLOCKDIFF reply op or safety differs", first.Op, first.Safe)
 		}
 		if first.Result != 0 {
-			if len(first.Extra) != 0 {
-				t.Fatal("a refused GETVXATTR carries an extra", name, first.Extra)
-			}
-			return "", first.Result
+			return pages, first.Result
 		}
-		value, err := decodeCephFSVxattrExtra(first.Extra)
+		page, err := decodeCephFSBlockdiffExtra(first.Extra)
 		if err != nil {
-			t.Fatal(name, err)
+			t.Fatal(label, err)
 		}
-		return value, 0
-	}
-	snapPath := func(i int, file bool) cephmds.FilePath {
-		// Client::file_blockdiff sends make_nosnap_relative_path: the live
-		// directory inode, the empty snapdir component, the snapshot name and
-		// the file.
-		p := "/" + plan.Snapshots[i]
-		if file {
-			p += "/" + plan.File
+		pages = append(pages, page)
+		if page.Rval != 1 {
+			return pages, 0
 		}
-		return cephmds.FilePath{Ino: bdiffIno, Path: p}
+		scan = page.ScanIdx
 	}
-	blockdiff := func(t *testing.T, label string, a, b cephmds.FilePath) ([]cephfsBlockdiffPage, int32) {
-		t.Helper()
-		var pages []cephfsBlockdiffPage
-		var scan uint64
-		for len(pages) < 64 {
-			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), mds.Request{Op: cephmds.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
-			if first.Op != cephmds.OpFileBlockdiff || !first.Safe {
-				t.Fatal("FILE_BLOCKDIFF reply op or safety differs", first.Op, first.Safe)
-			}
-			if first.Result != 0 {
-				return pages, first.Result
-			}
-			page, err := decodeCephFSBlockdiffExtra(first.Extra)
-			if err != nil {
-				t.Fatal(label, err)
-			}
-			pages = append(pages, page)
-			if page.Rval != 1 {
-				return pages, 0
-			}
-			scan = page.ScanIdx
-		}
-		t.Fatal("FILE_BLOCKDIFF did not end within 64 pages", label)
-		return nil, 0
-	}
+	t.Fatal("FILE_BLOCKDIFF did not end within 64 pages", label)
+	return nil, 0
+}
 
-	if !t.Run("default_session_without_the_bits", func(t *testing.T) {
-		connection, err := mds.Open(ctx, client, target)
-		if err != nil {
+func (sc *consumerScenario) defaultSessionWithoutTheBits(t *testing.T) {
+	connection, err := mds.Open(sc.ctx, sc.client, sc.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.session, err = connection.OpenSession(sc.ctx, mds.SessionOptions{Metadata: sc.metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+		t.Fatal(err)
+	}
+	sc.agent = startCephFSCapAgent(sc.ctx, sc.session)
+	// The stock client sends each request only when the MDS advertises
+	// its bit; a consumer gating the same way finds both here.
+	advertised := sc.session.Status().Open.SupportedFeatures
+	if !mds.FeatureBitsetHas(advertised, ceph.CephFSFeatureOpGetVxattr) || !mds.FeatureBitsetHas(advertised, ceph.CephFSFeatureBlockdiff) {
+		t.Fatal("the MDS does not advertise op_getvxattr and blockdiff", advertised)
+	}
+	native := sc.observe(t)
+	if err := checkNativeCephFSSession(native, sc.identity, sc.metadata); err != nil {
+		t.Fatal(err)
+	}
+	sc.facts["advertised_hex"], sc.facts["native_session"] = hex.EncodeToString(advertised), native
+	first, trace := sc.submit(t, "mkdir owned directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
+		Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: sc.oracle.Plan.Directory}})
+	if first.Result != 0 || trace.Target == nil {
+		t.Fatal("owned directory mkdir differs", first.Result)
+	}
+	sc.dirIno = trace.Target.Ino
+	first, trace = sc.submit(t, "mkdir blockdiff directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
+		Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: sc.dirIno, Path: sc.plan.Dir}})
+	if first.Result != 0 || trace.Target == nil || trace.DentryName != sc.plan.Dir {
+		t.Fatal("blockdiff directory mkdir differs", first.Result)
+	}
+	sc.bdiffIno = trace.Target.Ino
+	sc.facts["owned_dir_ino"], sc.facts["bdiff_ino"] = sc.dirIno, sc.bdiffIno
+}
+
+func (sc *consumerScenario) nativeFileAndSnapshots(t *testing.T) {
+	prepared := sc.req(t, "consumer-prepare").Consumer
+	size := sc.plan.Objects*sc.plan.ObjectSize + sc.plan.Append.Length
+	want := [][2]uint64{{0, sc.plan.Objects * sc.plan.ObjectSize}, {sc.plan.Overwrite.Offset, sc.plan.Overwrite.Length}, {sc.plan.Append.Offset, sc.plan.Append.Length}}
+	if prepared.Stat.Ino != sc.bdiffIno || prepared.FileStat.Size != size || !reflect.DeepEqual(prepared.Written, want) || len(prepared.Snapshots) != 2 ||
+		prepared.Snapshots[0].Size != sc.plan.Objects*sc.plan.ObjectSize || prepared.Snapshots[1].Size != size {
+		t.Fatal("native preparation differs", prepared.Stat, prepared.FileStat, prepared.Written, prepared.Snapshots)
+	}
+	first, trace := sc.submit(t, "lookup file", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+		Path: cephmds.FilePath{Ino: sc.bdiffIno, Path: sc.plan.File}})
+	if first.Result != 0 || trace.Target == nil || trace.Target.Ino != prepared.FileStat.Ino || trace.Target.Size != size {
+		t.Fatal("Go lookup of the native file differs", first.Result)
+	}
+	sc.fileIno = trace.Target.Ino
+	sc.nativeRead = sc.req(t, "consumer-read").Consumer
+	if sc.nativeRead.Stat.Ino != sc.bdiffIno || sc.nativeRead.FileStat.Ino != sc.fileIno || len(sc.nativeRead.Vxattrs) != len(sc.plan.Vxattrs) {
+		t.Fatal("native readback differs", sc.nativeRead.Stat, sc.nativeRead.FileStat)
+	}
+	sc.facts["file_ino"] = sc.fileIno
+}
+
+func (sc *consumerScenario) getvxattrEqualsNative(t *testing.T) {
+	values := map[string]string{}
+	for i, v := range sc.plan.Vxattrs {
+		ino := sc.bdiffIno
+		if v.Target == "file" {
+			ino = sc.fileIno
+		}
+		value, result := sc.vxattr(t, ino, v.Name)
+		n := sc.nativeRead.Vxattrs[i]
+		nativeValue, err := hex.DecodeString(n.ValueHex)
+		if err != nil || n.Name != v.Name || n.Target != v.Target {
+			t.Fatal("native vxattr record differs", n)
+		}
+		switch {
+		case n.Errno == 61 && result != cephfsErrNoData, n.Errno == 0 && (result != 0 || value != string(nativeValue)):
+			t.Errorf("%s %s: Go %d %q, stock client errno %d %q", v.Target, v.Name, result, value, n.Errno, nativeValue)
+		}
+		values[v.Target+" "+v.Name] = value
+	}
+	// The plan's own controls: the MDS reports a charmap only on a
+	// directory with one, and a directory vxattr only on a directory.
+	if values["dir ceph.dir.charmap"] != "" || sc.nativeRead.Vxattrs[5].Errno != 61 || values["file ceph.dir.layout.json"] != "" || sc.nativeRead.Vxattrs[8].Errno != 61 {
+		t.Error("the ENODATA controls of the plan did not answer ENODATA")
+	}
+	if !strings.Contains(values["dir ceph.dir.layout.json"], `"object_size": 65536`) || values["dir ceph.dir.subvolume"] != "0" || values["dir ceph.dir.layout.pool_name"] != sc.oracle.DataPoolName ||
+		values["dir ceph.dir.layout.pool_id"] != fmt.Sprint(sc.oracle.DataPool) {
+		t.Error("the directory layout vxattrs do not show the native layout", values)
+	}
+	// Names the stock client would not send to the MDS: a non-ceph name
+	// and a ceph name the MDS does not know.
+	for _, name := range []string{"user.ceph-msgr", "ceph.dir.ceph-msgr-unknown"} {
+		if _, result := sc.vxattr(t, sc.bdiffIno, name); result != cephfsErrNoData {
+			t.Errorf("GETVXATTR %s answered %d, not -ENODATA", name, result)
+		}
+	}
+	sc.facts["vxattrs"] = values
+}
+
+func (sc *consumerScenario) blockdiffPagesEqualNative(t *testing.T) {
+	pages, result := sc.blockdiff(t, "snapshots", sc.snapPath(0, true), sc.snapPath(1, true))
+	if result != 0 || len(pages) != len(sc.nativeRead.Pages) {
+		t.Fatal("Go blockdiff page count differs from the stock client", result, len(pages), len(sc.nativeRead.Pages))
+	}
+	var union [][2]uint64
+	for i, page := range pages {
+		n := sc.nativeRead.Pages[i]
+		if int(page.Rval) != n.Return || !reflect.DeepEqual(page.Blocks, append([][2]uint64{}, n.Blocks...)) {
+			t.Errorf("page %d: Go rval %d extents %v, stock client %d %v", i, page.Rval, page.Blocks, n.Return, n.Blocks)
+		}
+		if next := min(uint64(i+1)*sc.plan.MaxObjects, sc.plan.Objects); page.ScanIdx != next {
+			t.Errorf("page %d: scan index %d, want %d", i, page.ScanIdx, next)
+		}
+		union = append(union, page.Blocks...)
+	}
+	want := [][2]uint64{{sc.plan.Overwrite.Offset, sc.plan.Overwrite.Length}, {sc.plan.Append.Offset, sc.plan.Append.Length}}
+	if !reflect.DeepEqual(union, want) || len(pages) != 3 {
+		t.Error("the diff is not exactly the overwritten range and the appended tail", union)
+	}
+	same, result := sc.blockdiff(t, "same snapshot", sc.snapPath(0, true), sc.snapPath(0, true))
+	if result != 0 || len(same) != 1 || same[0].Rval != 0 || len(same[0].Blocks) != 0 || same[0].ScanIdx != 0 {
+		t.Error("a diff of one snapshot with itself is not one empty final page", result, same)
+	}
+	if _, result := sc.blockdiff(t, "directories", sc.snapPath(0, false), sc.snapPath(1, false)); result != -22 {
+		t.Error("a diff of the snapshotted directories is not -EINVAL", result)
+	}
+	sc.facts["blockdiff_pages"] = pages
+	native := sc.observe(t)
+	if err := checkNativeCephFSSession(native, sc.identity, sc.metadata); err != nil {
+		t.Error("the session record changed after the requests", err)
+	}
+}
+
+func (sc *consumerScenario) cleanupRemoveReleaseClose(t *testing.T) {
+	removed := sc.req(t, "consumer-remove").Consumer
+	if removed.Stat.Ino != sc.bdiffIno || removed.FileStat.Exists {
+		t.Fatal("native removal differs", removed.Stat, removed.FileStat)
+	}
+	for _, step := range []struct {
+		base uint64
+		name string
+	}{{sc.dirIno, sc.plan.Dir}, {1, sc.oracle.Plan.Directory}} {
+		if first, _ := sc.submit(t, "rmdir "+step.name, mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
+			t.Fatal("rmdir", step.name, first.Result)
+		}
+	}
+	native, err := sc.nativeControl.stat(sc.ctx, "dir")
+	if err != nil || native.Exists || native.Errno != 2 {
+		t.Fatal("native owned directory remained", native, err)
+	}
+	items, barrier := sc.agent.releaseAll()
+	if len(items) != 0 {
+		if err := sc.session.ReleaseCaps(sc.ctx, items, barrier); err != nil {
 			t.Fatal(err)
 		}
-		if session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
-			t.Fatal(err)
-		}
-		agent = startCephFSCapAgent(ctx, session)
-		// The stock client sends each request only when the MDS advertises
-		// its bit; a consumer gating the same way finds both here.
-		advertised := session.Status().Open.SupportedFeatures
-		if !mds.FeatureBitsetHas(advertised, ceph.CephFSFeatureOpGetVxattr) || !mds.FeatureBitsetHas(advertised, ceph.CephFSFeatureBlockdiff) {
-			t.Fatal("the MDS does not advertise op_getvxattr and blockdiff", advertised)
-		}
-		native := observe(t)
-		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
-			t.Fatal(err)
-		}
-		facts["advertised_hex"], facts["native_session"] = hex.EncodeToString(advertised), native
-		first, trace := submit(t, "mkdir owned directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
-		if first.Result != 0 || trace.Target == nil {
-			t.Fatal("owned directory mkdir differs", first.Result)
-		}
-		dirIno = trace.Target.Ino
-		first, trace = submit(t, "mkdir blockdiff directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: dirIno, Path: plan.Dir}})
-		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Dir {
-			t.Fatal("blockdiff directory mkdir differs", first.Result)
-		}
-		bdiffIno = trace.Target.Ino
-		facts["owned_dir_ino"], facts["bdiff_ino"] = dirIno, bdiffIno
-	}) {
-		return
 	}
-
-	var nativeRead *nativeMDSCephFSConsumerOutput
-	if !t.Run("native_file_and_snapshots", func(t *testing.T) {
-		prepared := req(t, "consumer-prepare").Consumer
-		size := plan.Objects*object + plan.Append.Length
-		want := [][2]uint64{{0, plan.Objects * object}, {plan.Overwrite.Offset, plan.Overwrite.Length}, {plan.Append.Offset, plan.Append.Length}}
-		if prepared.Stat.Ino != bdiffIno || prepared.FileStat.Size != size || !reflect.DeepEqual(prepared.Written, want) || len(prepared.Snapshots) != 2 ||
-			prepared.Snapshots[0].Size != plan.Objects*object || prepared.Snapshots[1].Size != size {
-			t.Fatal("native preparation differs", prepared.Stat, prepared.FileStat, prepared.Written, prepared.Snapshots)
-		}
-		first, trace := submit(t, "lookup file", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmds.FilePath{Ino: bdiffIno, Path: plan.File}})
-		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != prepared.FileStat.Ino || trace.Target.Size != size {
-			t.Fatal("Go lookup of the native file differs", first.Result)
-		}
-		fileIno = trace.Target.Ino
-		nativeRead = req(t, "consumer-read").Consumer
-		if nativeRead.Stat.Ino != bdiffIno || nativeRead.FileStat.Ino != fileIno || len(nativeRead.Vxattrs) != len(plan.Vxattrs) {
-			t.Fatal("native readback differs", nativeRead.Stat, nativeRead.FileStat)
-		}
-		facts["file_ino"] = fileIno
-	}) {
-		return
+	closing, cancel := context.WithTimeout(sc.ctx, 15*time.Second)
+	err = sc.session.Close(closing)
+	cancel()
+	if err != nil || sc.session.Status().State != mds.SessionClosed {
+		t.Fatal("consumer-request close unconfirmed", err)
 	}
-
-	t.Run("getvxattr_equals_native", func(t *testing.T) {
-		values := map[string]string{}
-		for i, v := range plan.Vxattrs {
-			ino := bdiffIno
-			if v.Target == "file" {
-				ino = fileIno
-			}
-			value, result := vxattr(t, ino, v.Name)
-			n := nativeRead.Vxattrs[i]
-			nativeValue, err := hex.DecodeString(n.ValueHex)
-			if err != nil || n.Name != v.Name || n.Target != v.Target {
-				t.Fatal("native vxattr record differs", n)
-			}
-			switch {
-			case n.Errno == 61 && result != cephfsErrNoData, n.Errno == 0 && (result != 0 || value != string(nativeValue)):
-				t.Errorf("%s %s: Go %d %q, stock client errno %d %q", v.Target, v.Name, result, value, n.Errno, nativeValue)
-			}
-			values[v.Target+" "+v.Name] = value
-		}
-		// The plan's own controls: the MDS reports a charmap only on a
-		// directory with one, and a directory vxattr only on a directory.
-		if values["dir ceph.dir.charmap"] != "" || nativeRead.Vxattrs[5].Errno != 61 || values["file ceph.dir.layout.json"] != "" || nativeRead.Vxattrs[8].Errno != 61 {
-			t.Error("the ENODATA controls of the plan did not answer ENODATA")
-		}
-		if !strings.Contains(values["dir ceph.dir.layout.json"], `"object_size": 65536`) || values["dir ceph.dir.subvolume"] != "0" || values["dir ceph.dir.layout.pool_name"] != oracle.DataPoolName ||
-			values["dir ceph.dir.layout.pool_id"] != fmt.Sprint(oracle.DataPool) {
-			t.Error("the directory layout vxattrs do not show the native layout", values)
-		}
-		// Names the stock client would not send to the MDS: a non-ceph name
-		// and a ceph name the MDS does not know.
-		for _, name := range []string{"user.ceph-msgr", "ceph.dir.ceph-msgr-unknown"} {
-			if _, result := vxattr(t, bdiffIno, name); result != cephfsErrNoData {
-				t.Errorf("GETVXATTR %s answered %d, not -ENODATA", name, result)
-			}
-		}
-		facts["vxattrs"] = values
-	})
-
-	t.Run("blockdiff_pages_equal_native", func(t *testing.T) {
-		pages, result := blockdiff(t, "snapshots", snapPath(0, true), snapPath(1, true))
-		if result != 0 || len(pages) != len(nativeRead.Pages) {
-			t.Fatal("Go blockdiff page count differs from the stock client", result, len(pages), len(nativeRead.Pages))
-		}
-		var union [][2]uint64
-		for i, page := range pages {
-			n := nativeRead.Pages[i]
-			if int(page.Rval) != n.Return || !reflect.DeepEqual(page.Blocks, append([][2]uint64{}, n.Blocks...)) {
-				t.Errorf("page %d: Go rval %d extents %v, stock client %d %v", i, page.Rval, page.Blocks, n.Return, n.Blocks)
-			}
-			if next := min(uint64(i+1)*plan.MaxObjects, plan.Objects); page.ScanIdx != next {
-				t.Errorf("page %d: scan index %d, want %d", i, page.ScanIdx, next)
-			}
-			union = append(union, page.Blocks...)
-		}
-		want := [][2]uint64{{plan.Overwrite.Offset, plan.Overwrite.Length}, {plan.Append.Offset, plan.Append.Length}}
-		if !reflect.DeepEqual(union, want) || len(pages) != 3 {
-			t.Error("the diff is not exactly the overwritten range and the appended tail", union)
-		}
-		same, result := blockdiff(t, "same snapshot", snapPath(0, true), snapPath(0, true))
-		if result != 0 || len(same) != 1 || same[0].Rval != 0 || len(same[0].Blocks) != 0 || same[0].ScanIdx != 0 {
-			t.Error("a diff of one snapshot with itself is not one empty final page", result, same)
-		}
-		if _, result := blockdiff(t, "directories", snapPath(0, false), snapPath(1, false)); result != -22 {
-			t.Error("a diff of the snapshotted directories is not -EINVAL", result)
-		}
-		facts["blockdiff_pages"] = pages
-		native := observe(t)
-		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
-			t.Error("the session record changed after the requests", err)
-		}
-	})
-
-	t.Run("cleanup_remove_release_close", func(t *testing.T) {
-		removed := req(t, "consumer-remove").Consumer
-		if removed.Stat.Ino != bdiffIno || removed.FileStat.Exists {
-			t.Fatal("native removal differs", removed.Stat, removed.FileStat)
-		}
-		for _, step := range []struct {
-			base uint64
-			name string
-		}{{dirIno, plan.Dir}, {1, oracle.Plan.Directory}} {
-			if first, _ := submit(t, "rmdir "+step.name, mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
-				t.Fatal("rmdir", step.name, first.Result)
-			}
-		}
-		native, err := nativeControl.stat(ctx, "dir")
-		if err != nil || native.Exists || native.Errno != 2 {
-			t.Fatal("native owned directory remained", native, err)
-		}
-		items, barrier := agent.releaseAll()
-		if len(items) != 0 {
-			if err := session.ReleaseCaps(ctx, items, barrier); err != nil {
-				t.Fatal(err)
-			}
-		}
-		closing, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = session.Close(closing)
-		cancel()
-		if err != nil || session.Status().State != mds.SessionClosed {
-			t.Fatal("consumer-request close unconfirmed", err)
-		}
-		if observe(t) != nil {
-			t.Fatal("consumer-request session remains in the native map")
-		}
-		if dials.OSD.Load() != 0 {
-			t.Fatal("the consumer-request test issued object I/O")
-		}
-	})
+	if sc.observe(t) != nil {
+		t.Fatal("consumer-request session remains in the native map")
+	}
+	if sc.dials.OSD.Load() != 0 {
+		t.Fatal("the consumer-request test issued object I/O")
+	}
 }

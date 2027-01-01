@@ -934,399 +934,427 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		return ok && fs == 0 && info.State == "up:standby"
 	})
 
-	// The directories, while the stock MDS is the only up rank.
-	directory := func(label, action, dir, pin string) uint64 {
-		r := mdsRolePeer(t, ctx, controlDir, label, action, dir)
-		if r.Error != "" || r.Pin == nil || r.Pin.Pin != pin {
-			t.Fatalf("%s /%s: %+v", action, dir, r)
-		}
-		t.Logf("libcephfs created /%s (inode %#x) with ceph.dir.pin %s", dir, r.Pin.Ino, r.Pin.Pin)
-		return r.Pin.Ino
-	}
-	dirA := fmt.Sprintf("peera%d", time.Now().UnixNano()%1_000_000)
-	dirB := fmt.Sprintf("peerb%d", time.Now().UnixNano()%1_000_000)
-	inoA := directory("mds-peer-pin-a", "pin", dirA, "1")
-	inoB := directory("mds-peer-mkdir-b", "mkdir", dirB, "-1")
-
-	// Rank 1: max_mds 2 gives the standby a new rank.
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-max-mds", "max-mds", "2"); r.Error != "" {
-		t.Fatal("max_mds 2", r.Error)
-	}
-	var assigned int32
-	first.rank.until(t, ctx, "rank 1", func() bool {
-		rank, state, ok := first.rank.published()
-		assigned = state
-		return ok && rank == 1 && (state == mdsStateCreating || state == mdsStateStarting)
-	})
-	t.Logf("the MON gave GID %d rank 1 in state %d", gid, assigned)
-	if err := first.daemon.SetMessengerName(1); err != nil {
-		t.Fatal(err)
-	}
-	first.rank.want(cephmds.StateActive)
-	awaitFSDump(t, ctx, controlDir, "mds-peer-rank1-active", func(d nativeFSDump) bool {
-		info, fs, ok := d.find(gid)
-		return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
-	})
-	stock0, ok := first.rank.rankAddresses(0)
-	if !ok {
-		t.Fatal("rank 0 is not up in the consumer's map")
-	}
-	t.Logf("rank 1 up:active beside rank 0 at %v", stock0)
-
-	// Export: the directory pinned to rank 1.
-	finishedExport := func(c *mdsPeerConsumer, ino uint64) func() bool {
-		return func() bool {
-			return c.count(func(e mdsPeerEvent) bool {
-				return e.Content != nil && e.Content.ExportDirFinish != nil && e.Content.ExportDirFinish.DirFrag.Ino == ino && e.Content.ExportDirFinish.Last
-			}) == 1
-		}
-	}
-	peers := first.peers
-	peers.until(t, ctx, "the export of /"+dirA, finishedExport(peers, inoA))
-	peers.mu.Lock()
-	sequenceA := peers.exportEvents(inoA)
-	var discover *cephmds.ExportDirDiscover
-	var prep *cephmds.ExportDirPrep
-	var export *cephmds.ExportDir
-	for _, e := range peers.events {
-		if p := e.Content; p != nil && e.Verdict == mdsPeerFresh {
-			switch {
-			case p.ExportDirDiscover != nil && p.ExportDirDiscover.DirFrag.Ino == inoA:
-				discover = p.ExportDirDiscover
-			case p.ExportDirPrep != nil && p.ExportDirPrep.DirFrag.Ino == inoA:
-				prep = p.ExportDirPrep
-			case p.ExportDir != nil && p.ExportDir.DirFrag.Ino == inoA:
-				export = p.ExportDir
+	var (
+		dirA string
+		dirB string
+		inoA uint64
+		inoB uint64
+	)
+	mdsPhase(t, "prepare_directories", func() {
+		// The directories, while the stock MDS is the only up rank.
+		directory := func(label, action, dir, pin string) uint64 {
+			r := mdsRolePeer(t, ctx, controlDir, label, action, dir)
+			if r.Error != "" || r.Pin == nil || r.Pin.Pin != pin {
+				t.Fatalf("%s /%s: %+v", action, dir, r)
 			}
+			t.Logf("libcephfs created /%s (inode %#x) with ceph.dir.pin %s", dir, r.Pin.Ino, r.Pin.Pin)
+			return r.Pin.Ino
 		}
-	}
-	peers.mu.Unlock()
-	t.Logf("stock export sequence of /%s: %v", dirA, sequenceA)
-	if discover == nil || prep == nil || export == nil || len(sequenceA) != 4 ||
-		discover.From != 0 || discover.Path.Path != dirA || discover.Path.Ino != 1 || discover.DirFrag.Frag != 0 ||
-		prep.TID != discover.TID || export.TID != discover.TID || len(prep.BaseDir) == 0 || len(export.ExportData) == 0 || len(prep.Bystanders) != 0 {
-		t.Fatalf("export of /%s: discover %+v prep %+v export %+v sequence %v", dirA, discover, prep, export, sequenceA)
-	}
-	awaitSubtree(t, ctx, controlDir, "mds-peer-subtrees-a", "/"+dirA, 1)
-	t.Logf("rank 0's subtree map gives /%s to mds.1", dirA)
-
-	// Partial transfer: breaks after MExportDirPrep and MExportDir arrive.
-	peers.mu.Lock()
-	resumesBefore := map[int]uint64{}
-	for i, s := range peers.sessions {
-		resumesBefore[i] = s.State().Resumes
-	}
-	peers.mu.Unlock()
-	peers.mu.Lock()
-	peers.breakIno = inoB
-	peers.mu.Unlock()
-	// Recreate the rank's messenger at exactly the advertised address.
-	// An empty local link answers the old SESSION_RECONNECT with a partial
-	// reset. The retained MExportDirDiscover must reach the new link.
-	var endpoint string
-	for _, a := range stock0 {
-		if a.Type == 2 {
-			endpoint = a.Endpoint.String()
-			break
+		dirA = fmt.Sprintf("peera%d", time.Now().UnixNano()%1_000_000)
+		dirB = fmt.Sprintf("peerb%d", time.Now().UnixNano()%1_000_000)
+		inoA = directory("mds-peer-pin-a", "pin", dirA, "1")
+		inoB = directory("mds-peer-mkdir-b", "mkdir", dirB, "-1")
+	})
+	var stock0 []ceph.Address
+	mdsPhase(t, "acquire_rank_one", func() {
+		// Rank 1: max_mds 2 gives the standby a new rank.
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-max-mds", "max-mds", "2"); r.Error != "" {
+			t.Fatal("max_mds 2", r.Error)
 		}
-	}
-	g := &rankRestart{endpoint: endpoint, dialing: make(chan struct{}), release: make(chan struct{})}
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-trace-reset", "trace-reset"); r.Error != "" {
-		t.Fatal(r.Error)
-	}
-	listener.restart.Store(g)
-	restartCtx, endRestart := context.WithTimeout(ctx, 45*time.Second)
-	defer endRestart()
-	unblock := sync.OnceFunc(func() { close(g.release) })
-	defer unblock()
-	if endpoint == "" {
-		t.Fatal("no stock msgr2 address")
-	}
-	if err := first.messenger.Close(); err != nil {
-		t.Fatal(err)
-	}
-	rebound, err := net.Listen("tcp4", first.addresses[0].Endpoint.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener.Listener = rebound
-	replacement, err := serve(first.daemon, listener)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first.rank.mu.Lock()
-	first.rank.messenger = replacement
-	first.rank.mu.Unlock()
-	first.messenger, peers.messenger = replacement, replacement
-	go peers.accept(ctx, replacement)
-	type dialResult struct {
-		p   *mds.Peer
-		err error
-	}
-	connected := make(chan dialResult, 1)
-	go func() { p, e := first.messenger.DialPeer(restartCtx, stock0); connected <- dialResult{p, e} }()
-	select {
-	case <-g.dialing:
-	case <-restartCtx.Done():
-		t.Fatal("replacement peer did not dial")
-	}
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-export-b", "export", dirB); r.Error != "" || !exportDirSucceeded(r.Output) {
-		t.Fatalf("export dir /%s: %+v", dirB, r)
-	}
-	unblock()
-	select {
-	case result := <-connected:
-		if result.err != nil {
-			t.Fatal(result.err)
-		}
-		listener.restart.Store(nil)
-		id := result.p.Identity()
-		if id.Dialed || id.Generation != 1 || id.PeerName != 0 || !slices.Equal(id.Addresses, stock0) {
-			t.Fatalf("replacement peer %+v", id)
-		}
-		index, _ := peers.adopt(ctx, result.p)
-		peers.until(t, restartCtx, "retained discover on replacement session", func() bool {
-			return peers.count(func(e mdsPeerEvent) bool {
-				return e.Session == index && e.Generation == 1 && e.Verdict == mdsPeerFresh && e.Content != nil && e.Content.ExportDirDiscover != nil && e.Content.ExportDirDiscover.DirFrag.Ino == inoB
-			}) == 1
+		var assigned int32
+		first.rank.until(t, ctx, "rank 1", func() bool {
+			rank, state, ok := first.rank.published()
+			assigned = state
+			return ok && rank == 1 && (state == mdsStateCreating || state == mdsStateStarting)
 		})
-		r := mdsRolePeer(t, ctx, controlDir, "mds-peer-reset-log", "log")
-		if r.Error != "" || !slices.ContainsFunc(r.Log, func(line string) bool {
-			return strings.Contains(line, first.addresses[0].Endpoint.String()) && (strings.Contains(line, "received session reset full=0") || strings.Contains(line, "received session reset full=false"))
-		}) {
-			t.Fatalf("stock peer did not report partial reset: %s %v", r.Error, r.Log)
+		t.Logf("the MON gave GID %d rank 1 in state %d", gid, assigned)
+		if err := first.daemon.SetMessengerName(1); err != nil {
+			t.Fatal(err)
 		}
-		t.Logf("same-address peer restart: stock rank 0 delivered discover on session %d generation 1", index)
-	case <-restartCtx.Done():
-		t.Fatal("rank 0 did not continue the replacement session")
-	}
-	t.Logf("rank 0's admin socket exports /%s to rank 1", dirB)
-	peers.until(t, ctx, "the export of /"+dirB+" or its cancel", func() bool {
-		return finishedExport(peers, inoB)() || peers.count(func(e mdsPeerEvent) bool {
-			return e.Content != nil && e.Content.ExportDirCancel != nil && e.Content.ExportDirCancel.DirFrag.Ino == inoB
-		}) != 0
-	})
-	peers.mu.Lock()
-	sequenceB := peers.exportEvents(inoB)
-	breaks := slices.Clone(peers.breaks)
-	dups := slices.Clone(peers.dups)
-	resumed := map[int][2]uint64{}
-	for i, s := range peers.sessions {
-		resumed[i] = [2]uint64{resumesBefore[i], s.State().Resumes}
-	}
-	preps := peers.count(func(e mdsPeerEvent) bool {
-		return e.Content != nil && e.Content.ExportDirPrep != nil && e.Content.ExportDirPrep.DirFrag.Ino == inoB
-	})
-	exports := peers.count(func(e mdsPeerEvent) bool {
-		return e.Content != nil && e.Content.ExportDir != nil && e.Content.ExportDir.DirFrag.Ino == inoB
-	})
-	peers.mu.Unlock()
-	t.Logf("stock export sequence of /%s with breaks %v: %v; resumes per session (before, after) %v", dirB, breaks, sequenceB, resumed)
-	var twice bool
-	for _, pair := range resumed {
-		if pair[1] >= pair[0]+2 {
-			twice = true
+		first.rank.want(cephmds.StateActive)
+		awaitFSDump(t, ctx, controlDir, "mds-peer-rank1-active", func(d nativeFSDump) bool {
+			info, fs, ok := d.find(gid)
+			return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
+		})
+		stock0, ok = first.rank.rankAddresses(0)
+		if !ok {
+			t.Fatal("rank 0 is not up in the consumer's map")
 		}
-	}
-	if !twice || len(breaks) != 2 || preps != 1 || exports != 1 || len(dups) != 0 {
-		t.Fatalf("partial transfer of /%s: breaks %v, preps %d, exports %d, duplicates %v", dirB, breaks, preps, exports, dups)
-	}
-	peers.mu.Lock()
-	completed := finishedExport(peers, inoB)()
-	peers.mu.Unlock()
-	if !completed {
-		t.Fatalf("rank 0 cancelled the export of /%s after a resumed session: %v", dirB, sequenceB)
-	}
-	awaitSubtree(t, ctx, controlDir, "mds-peer-subtrees-b", "/"+dirB, 1)
-	t.Logf("rank 0 completed the export of /%s across two resumed transports; its subtree map gives it to mds.1", dirB)
-	peers.mu.Lock()
-	claims := slices.Clone(peers.claims)
-	peers.mu.Unlock()
-	if len(claims) != 2 {
-		t.Fatalf("consumer subtree claims %v", claims)
-	}
-
-	// Stock restart: rank 0 fails, respawns and recovers with the Go rank.
-	if r := mdsRole(t, ctx, controlDir, "mds-peer-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
-		t.Fatal("fail the stock MDS", r.Error)
-	}
-	var stockAgain nativeMDSInfo
-	awaitFSDump(t, ctx, controlDir, "mds-peer-stock-recovered", func(d nativeFSDump) bool {
-		for _, fs := range d.Filesystems {
-			for _, info := range fs.MDSMap.Info {
-				if info.Rank == 0 && info.GID != stockGID && info.State == "up:active" {
-					stockAgain = info
-					return true
-				}
+		t.Logf("rank 1 up:active beside rank 0 at %v", stock0)
+	})
+	var (
+		finishedExport func(c *mdsPeerConsumer, ino uint64) func() bool
+		peers          *mdsPeerConsumer
+	)
+	mdsPhase(t, "export_pinned_directory", func() {
+		// Export: the directory pinned to rank 1.
+		finishedExport = func(c *mdsPeerConsumer, ino uint64) func() bool {
+			return func() bool {
+				return c.count(func(e mdsPeerEvent) bool {
+					return e.Content != nil && e.Content.ExportDirFinish != nil && e.Content.ExportDirFinish.DirFrag.Ino == ino && e.Content.ExportDirFinish.Last
+				}) == 1
 			}
 		}
-		return false
-	})
-	t.Logf("stock mds.%s back at rank 0 as GID %d incarnation %d", stockAgain.Name, stockAgain.GID, stockAgain.Incarnation)
-	peers.mu.Lock()
-	resolves := peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil })
-	weak := peers.count(func(e mdsPeerEvent) bool {
-		return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmds.CacheRejoinWeak
-	})
-	answered := slices.Clone(peers.sendNote)
-	peers.mu.Unlock()
-	first.rank.mu.Lock()
-	markDowns := slices.Clone(first.rank.markDowns)
-	first.rank.mu.Unlock()
-	t.Logf("stock restart: resolves %d, weak rejoins %d, consumer sends %v, mark-downs %v", resolves, weak, answered, markDowns)
-	if resolves == 0 || weak == 0 || len(markDowns) == 0 {
-		t.Fatalf("stock restart: resolves %d, weak rejoins %d, mark-downs %v", resolves, weak, markDowns)
-	}
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-debug-again", "debug", "7"); r.Error != "" {
-		t.Fatal("stock MDS debug level", r.Error)
-	}
-	subtrees := stockSubtrees(t, ctx, controlDir, "mds-peer-subtrees-restarted")
-	for _, dir := range []string{dirA, dirB} {
-		if a, b, ok := subtreeAuth(subtrees, "/"+dir); !ok || a != 1 || b != -2 {
-			t.Fatalf("after its restart rank 0 does not give /%s to mds.1: %+v", dir, subtrees)
-		}
-	}
-
-	// Match independent rank-0 handler logs to the two separate counters.
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-services", "services"); r.Error != "" {
-		t.Fatal(r.Error)
-	}
-	serviceCtx, stopServices := context.WithTimeout(ctx, 90*time.Second)
-	defer stopServices()
-	peers.mu.Lock()
-	startEvent := len(peers.events)
-	peers.mu.Unlock()
-	updates := "0"
-	if testcluster.FixtureRelease(t).Number >= 21 {
-		updates = "0+0" // client and subvolume metrics (MetricAggregator.cc)
-	}
-	var ping, beat bool
-	for round := 0; !ping || !beat; round++ {
-		select {
-		case <-serviceCtx.Done():
-			t.Fatalf("stock responses: ping %t heartbeat %t", ping, beat)
-		case <-time.After(time.Second):
-		}
-		r := mdsRolePeer(t, ctx, controlDir, fmt.Sprintf("mds-peer-service-log-%d", round), "log")
-		if r.Error != "" {
-			t.Fatal(r.Error)
-		}
+		peers = first.peers
+		peers.until(t, ctx, "the export of /"+dirA, finishedExport(peers, inoA))
 		peers.mu.Lock()
-		for _, event := range peers.events[startEvent:] {
-			if event.Content == nil || event.Verdict != mdsPeerFresh {
-				continue
-			}
-			for _, line := range r.Log {
-				if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying %s updates for rank=1 with sequence number %d", updates, v.Sequence)) {
-					ping = true
-					t.Log("stock:", line)
-				}
-				if v := event.Content.Heartbeat; !beat && v != nil && strings.Contains(line, fmt.Sprintf("got heartbeat %d from 1 ", v.Beat)) {
-					beat = true
-					t.Log("stock:", line)
+		sequenceA := peers.exportEvents(inoA)
+		var discover *cephmds.ExportDirDiscover
+		var prep *cephmds.ExportDirPrep
+		var export *cephmds.ExportDir
+		for _, e := range peers.events {
+			if p := e.Content; p != nil && e.Verdict == mdsPeerFresh {
+				switch {
+				case p.ExportDirDiscover != nil && p.ExportDirDiscover.DirFrag.Ino == inoA:
+					discover = p.ExportDirDiscover
+				case p.ExportDirPrep != nil && p.ExportDirPrep.DirFrag.Ino == inoA:
+					prep = p.ExportDirPrep
+				case p.ExportDir != nil && p.ExportDir.DirFrag.Ino == inoA:
+					export = p.ExportDir
 				}
 			}
 		}
 		peers.mu.Unlock()
-	}
-	// Go restart with a fresh nonce: the instance is closed and failed.
-	first.close()
-	if r := mdsRole(t, ctx, controlDir, "mds-peer-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
-		t.Fatal("fail the Go MDS", r.Error)
-	}
-	second := start("go-2", claims)
-	defer second.close()
-	gid2 := second.daemon.Identity().GlobalID
-	second.rank.until(t, ctx, "rank 1 in up:replay", func() bool {
-		rank, state, ok := second.rank.published()
-		return ok && rank == 1 && state == mdsStateReplay
+		t.Logf("stock export sequence of /%s: %v", dirA, sequenceA)
+		if discover == nil || prep == nil || export == nil || len(sequenceA) != 4 ||
+			discover.From != 0 || discover.Path.Path != dirA || discover.Path.Ino != 1 || discover.DirFrag.Frag != 0 ||
+			prep.TID != discover.TID || export.TID != discover.TID || len(prep.BaseDir) == 0 || len(export.ExportData) == 0 || len(prep.Bystanders) != 0 {
+			t.Fatalf("export of /%s: discover %+v prep %+v export %+v sequence %v", dirA, discover, prep, export, sequenceA)
+		}
+		awaitSubtree(t, ctx, controlDir, "mds-peer-subtrees-a", "/"+dirA, 1)
+		t.Logf("rank 0's subtree map gives /%s to mds.1", dirA)
 	})
-	if err := second.daemon.SetMessengerName(1); err != nil {
-		t.Fatal(err)
-	}
-	second.rank.want(mdsStateResolve)
-	second.rank.until(t, ctx, "up:resolve", func() bool { _, state, _ := second.rank.published(); return state == mdsStateResolve })
-	stock0, ok = second.rank.rankAddresses(0)
-	if !ok {
-		t.Fatal("rank 0 is not up in the new instance's map")
-	}
-	second.peers.send(ctx, stock0, "MMDSResolve", cephmds.PeerMessage{Resolve: second.peers.resolve()})
-	second.peers.until(t, ctx, "rank 0's MMDSResolve", func() bool {
-		return second.peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil }) != 0
-	})
-	second.rank.want(cephmds.StateReconnect)
-	second.rank.until(t, ctx, "up:reconnect", func() bool { _, state, _ := second.rank.published(); return state == cephmds.StateReconnect })
-	second.rank.want(mdsStateRejoin)
-	second.rank.until(t, ctx, "up:rejoin", func() bool { _, state, _ := second.rank.published(); return state == mdsStateRejoin })
-	second.peers.send(ctx, stock0, "MMDSCacheRejoin weak", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinWeak}})
-	second.peers.until(t, ctx, "rank 0's rejoin ack and strong rejoin", func() bool {
-		ack := second.peers.count(func(e mdsPeerEvent) bool {
-			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmds.CacheRejoinAck
-		})
-		strong := second.peers.count(func(e mdsPeerEvent) bool {
-			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmds.CacheRejoinStrong
-		})
-		return ack != 0 && strong != 0
-	})
-	second.rank.want(cephmds.StateActive)
-	awaitFSDump(t, ctx, controlDir, "mds-peer-go-recovered", func(d nativeFSDump) bool {
-		info, fs, ok := d.find(gid2)
-		return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
-	})
-	time.Sleep(5 * time.Second)
-	second.peers.mu.Lock()
-	var firstSeq []string
-	seen := map[[2]uint64]bool{}
-	for _, e := range second.peers.events {
-		key := [2]uint64{uint64(e.Session), e.Generation}
-		if !seen[key] {
-			seen[key] = true
-			firstSeq = append(firstSeq, fmt.Sprintf("session %d generation %d first seq %d (%s)", e.Session, e.Generation, e.Sequence, e.Summary))
-			if e.Generation != 1 || e.Sequence != 1 {
-				second.peers.errors = append(second.peers.errors, fmt.Errorf("the new instance's session %d began at generation %d seq %d", e.Session, e.Generation, e.Sequence))
+	var claims []cephmds.SubtreeBounds
+	mdsPhase(t, "resume_partial_export", func() {
+		// Partial transfer: breaks after MExportDirPrep and MExportDir arrive.
+		peers.mu.Lock()
+		resumesBefore := map[int]uint64{}
+		for i, s := range peers.sessions {
+			resumesBefore[i] = s.State().Resumes
+		}
+		peers.mu.Unlock()
+		peers.mu.Lock()
+		peers.breakIno = inoB
+		peers.mu.Unlock()
+		// Recreate the rank's messenger at exactly the advertised address.
+		// An empty local link answers the old SESSION_RECONNECT with a partial
+		// reset. The retained MExportDirDiscover must reach the new link.
+		var endpoint string
+		for _, a := range stock0 {
+			if a.Type == 2 {
+				endpoint = a.Endpoint.String()
+				break
 			}
 		}
-	}
-	verdicts := map[string]int{}
-	for k, v := range second.peers.verdicts {
-		verdicts[k] = v
-	}
-	var restarted []string
-	for i, s := range second.peers.sessions {
-		id := s.Identity()
-		restarted = append(restarted, fmt.Sprintf("session %d dialed %t generation %d peer restarted %t", i, id.Dialed, id.Generation, id.PeerRestarted))
-	}
-	errs := slices.Clone(second.peers.errors)
-	second.peers.mu.Unlock()
-	t.Logf("new instance GID %d: sessions %v; first messages %v; stale-source verdicts %v", gid2, restarted, firstSeq, verdicts)
-	if len(errs) != 0 {
-		t.Fatal(errs)
-	}
-	subtrees = stockSubtrees(t, ctx, controlDir, "mds-peer-subtrees-go-restarted")
-	for _, dir := range []string{dirA, dirB} {
-		if a, b, ok := subtreeAuth(subtrees, "/"+dir); !ok || a != 1 || b != -2 {
-			t.Fatalf("after the Go restart rank 0 does not give /%s to mds.1: %+v", dir, subtrees)
+		g := &rankRestart{endpoint: endpoint, dialing: make(chan struct{}), release: make(chan struct{})}
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-trace-reset", "trace-reset"); r.Error != "" {
+			t.Fatal(r.Error)
 		}
-	}
-	first.peers.mu.Lock()
-	t.Logf("first instance stale-source verdicts %v", first.peers.verdicts)
-	first.peers.mu.Unlock()
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-log", "log"); r.Error == "" {
-		for _, line := range r.Log {
-			t.Log("stock:", line)
+		listener.restart.Store(g)
+		restartCtx, endRestart := context.WithTimeout(ctx, 45*time.Second)
+		defer endRestart()
+		unblock := sync.OnceFunc(func() { close(g.release) })
+		defer unblock()
+		if endpoint == "" {
+			t.Fatal("no stock msgr2 address")
 		}
-	}
-
-	if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-fs-fail", "fs-fail"); r.Error != "" {
-		t.Fatal("fail the filesystem", r.Error)
-	}
-	second.close()
-	finish, err := mgrPeerMDS(ctx, controlDir, "mds-peer-finish", "finish")
-	finished = true
-	if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
-		t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)
-	}
-	t.Logf("cleanup: filesystem and pools removed, %d MDS container(s) gone", finish.Cleanup.Containers)
+		if err := first.messenger.Close(); err != nil {
+			t.Fatal(err)
+		}
+		rebound, err := net.Listen("tcp4", first.addresses[0].Endpoint.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener.Listener = rebound
+		replacement, err := serve(first.daemon, listener)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first.rank.mu.Lock()
+		first.rank.messenger = replacement
+		first.rank.mu.Unlock()
+		first.messenger, peers.messenger = replacement, replacement
+		go peers.accept(ctx, replacement)
+		type dialResult struct {
+			p   *mds.Peer
+			err error
+		}
+		connected := make(chan dialResult, 1)
+		go func() { p, e := first.messenger.DialPeer(restartCtx, stock0); connected <- dialResult{p, e} }()
+		select {
+		case <-g.dialing:
+		case <-restartCtx.Done():
+			t.Fatal("replacement peer did not dial")
+		}
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-export-b", "export", dirB); r.Error != "" || !exportDirSucceeded(r.Output) {
+			t.Fatalf("export dir /%s: %+v", dirB, r)
+		}
+		unblock()
+		select {
+		case result := <-connected:
+			if result.err != nil {
+				t.Fatal(result.err)
+			}
+			listener.restart.Store(nil)
+			id := result.p.Identity()
+			if id.Dialed || id.Generation != 1 || id.PeerName != 0 || !slices.Equal(id.Addresses, stock0) {
+				t.Fatalf("replacement peer %+v", id)
+			}
+			index, _ := peers.adopt(ctx, result.p)
+			peers.until(t, restartCtx, "retained discover on replacement session", func() bool {
+				return peers.count(func(e mdsPeerEvent) bool {
+					return e.Session == index && e.Generation == 1 && e.Verdict == mdsPeerFresh && e.Content != nil && e.Content.ExportDirDiscover != nil && e.Content.ExportDirDiscover.DirFrag.Ino == inoB
+				}) == 1
+			})
+			r := mdsRolePeer(t, ctx, controlDir, "mds-peer-reset-log", "log")
+			if r.Error != "" || !slices.ContainsFunc(r.Log, func(line string) bool {
+				return strings.Contains(line, first.addresses[0].Endpoint.String()) && (strings.Contains(line, "received session reset full=0") || strings.Contains(line, "received session reset full=false"))
+			}) {
+				t.Fatalf("stock peer did not report partial reset: %s %v", r.Error, r.Log)
+			}
+			t.Logf("same-address peer restart: stock rank 0 delivered discover on session %d generation 1", index)
+		case <-restartCtx.Done():
+			t.Fatal("rank 0 did not continue the replacement session")
+		}
+		t.Logf("rank 0's admin socket exports /%s to rank 1", dirB)
+		peers.until(t, ctx, "the export of /"+dirB+" or its cancel", func() bool {
+			return finishedExport(peers, inoB)() || peers.count(func(e mdsPeerEvent) bool {
+				return e.Content != nil && e.Content.ExportDirCancel != nil && e.Content.ExportDirCancel.DirFrag.Ino == inoB
+			}) != 0
+		})
+		peers.mu.Lock()
+		sequenceB := peers.exportEvents(inoB)
+		breaks := slices.Clone(peers.breaks)
+		dups := slices.Clone(peers.dups)
+		resumed := map[int][2]uint64{}
+		for i, s := range peers.sessions {
+			resumed[i] = [2]uint64{resumesBefore[i], s.State().Resumes}
+		}
+		preps := peers.count(func(e mdsPeerEvent) bool {
+			return e.Content != nil && e.Content.ExportDirPrep != nil && e.Content.ExportDirPrep.DirFrag.Ino == inoB
+		})
+		exports := peers.count(func(e mdsPeerEvent) bool {
+			return e.Content != nil && e.Content.ExportDir != nil && e.Content.ExportDir.DirFrag.Ino == inoB
+		})
+		peers.mu.Unlock()
+		t.Logf("stock export sequence of /%s with breaks %v: %v; resumes per session (before, after) %v", dirB, breaks, sequenceB, resumed)
+		var twice bool
+		for _, pair := range resumed {
+			if pair[1] >= pair[0]+2 {
+				twice = true
+			}
+		}
+		if !twice || len(breaks) != 2 || preps != 1 || exports != 1 || len(dups) != 0 {
+			t.Fatalf("partial transfer of /%s: breaks %v, preps %d, exports %d, duplicates %v", dirB, breaks, preps, exports, dups)
+		}
+		peers.mu.Lock()
+		completed := finishedExport(peers, inoB)()
+		peers.mu.Unlock()
+		if !completed {
+			t.Fatalf("rank 0 cancelled the export of /%s after a resumed session: %v", dirB, sequenceB)
+		}
+		awaitSubtree(t, ctx, controlDir, "mds-peer-subtrees-b", "/"+dirB, 1)
+		t.Logf("rank 0 completed the export of /%s across two resumed transports; its subtree map gives it to mds.1", dirB)
+		peers.mu.Lock()
+		claims = slices.Clone(peers.claims)
+		peers.mu.Unlock()
+		if len(claims) != 2 {
+			t.Fatalf("consumer subtree claims %v", claims)
+		}
+	})
+	var subtrees []nativeSubtree
+	mdsPhase(t, "restart_stock_rank", func() {
+		// Stock restart: rank 0 fails, respawns and recovers with the Go rank.
+		if r := mdsRole(t, ctx, controlDir, "mds-peer-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
+			t.Fatal("fail the stock MDS", r.Error)
+		}
+		var stockAgain nativeMDSInfo
+		awaitFSDump(t, ctx, controlDir, "mds-peer-stock-recovered", func(d nativeFSDump) bool {
+			for _, fs := range d.Filesystems {
+				for _, info := range fs.MDSMap.Info {
+					if info.Rank == 0 && info.GID != stockGID && info.State == "up:active" {
+						stockAgain = info
+						return true
+					}
+				}
+			}
+			return false
+		})
+		t.Logf("stock mds.%s back at rank 0 as GID %d incarnation %d", stockAgain.Name, stockAgain.GID, stockAgain.Incarnation)
+		peers.mu.Lock()
+		resolves := peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil })
+		weak := peers.count(func(e mdsPeerEvent) bool {
+			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmds.CacheRejoinWeak
+		})
+		answered := slices.Clone(peers.sendNote)
+		peers.mu.Unlock()
+		first.rank.mu.Lock()
+		markDowns := slices.Clone(first.rank.markDowns)
+		first.rank.mu.Unlock()
+		t.Logf("stock restart: resolves %d, weak rejoins %d, consumer sends %v, mark-downs %v", resolves, weak, answered, markDowns)
+		if resolves == 0 || weak == 0 || len(markDowns) == 0 {
+			t.Fatalf("stock restart: resolves %d, weak rejoins %d, mark-downs %v", resolves, weak, markDowns)
+		}
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-debug-again", "debug", "7"); r.Error != "" {
+			t.Fatal("stock MDS debug level", r.Error)
+		}
+		subtrees = stockSubtrees(t, ctx, controlDir, "mds-peer-subtrees-restarted")
+		for _, dir := range []string{dirA, dirB} {
+			if a, b, ok := subtreeAuth(subtrees, "/"+dir); !ok || a != 1 || b != -2 {
+				t.Fatalf("after its restart rank 0 does not give /%s to mds.1: %+v", dir, subtrees)
+			}
+		}
+	})
+	mdsPhase(t, "match_peer_heartbeats", func() {
+		// Match independent rank-0 handler logs to the two separate counters.
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-services", "services"); r.Error != "" {
+			t.Fatal(r.Error)
+		}
+		serviceCtx, stopServices := context.WithTimeout(ctx, 90*time.Second)
+		defer stopServices()
+		peers.mu.Lock()
+		startEvent := len(peers.events)
+		peers.mu.Unlock()
+		updates := "0"
+		if testcluster.FixtureRelease(t).Number >= 21 {
+			updates = "0+0" // client and subvolume metrics (MetricAggregator.cc)
+		}
+		var ping, beat bool
+		for round := 0; !ping || !beat; round++ {
+			select {
+			case <-serviceCtx.Done():
+				t.Fatalf("stock responses: ping %t heartbeat %t", ping, beat)
+			case <-time.After(time.Second):
+			}
+			r := mdsRolePeer(t, ctx, controlDir, fmt.Sprintf("mds-peer-service-log-%d", round), "log")
+			if r.Error != "" {
+				t.Fatal(r.Error)
+			}
+			peers.mu.Lock()
+			for _, event := range peers.events[startEvent:] {
+				if event.Content == nil || event.Verdict != mdsPeerFresh {
+					continue
+				}
+				for _, line := range r.Log {
+					if v := event.Content.RankPing; !ping && v != nil && strings.HasSuffix(line, fmt.Sprintf("applying %s updates for rank=1 with sequence number %d", updates, v.Sequence)) {
+						ping = true
+						t.Log("stock:", line)
+					}
+					if v := event.Content.Heartbeat; !beat && v != nil && strings.Contains(line, fmt.Sprintf("got heartbeat %d from 1 ", v.Beat)) {
+						beat = true
+						t.Log("stock:", line)
+					}
+				}
+			}
+			peers.mu.Unlock()
+		}
+	})
+	var second *mdsRoleRank
+	defer func() {
+		if second != nil {
+			second.close()
+		}
+	}()
+	mdsPhase(t, "restart_go_rank", func() {
+		// Go restart with a fresh nonce: the instance is closed and failed.
+		first.close()
+		if r := mdsRole(t, ctx, controlDir, "mds-peer-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
+			t.Fatal("fail the Go MDS", r.Error)
+		}
+		second = start("go-2", claims)
+		gid2 := second.daemon.Identity().GlobalID
+		second.rank.until(t, ctx, "rank 1 in up:replay", func() bool {
+			rank, state, ok := second.rank.published()
+			return ok && rank == 1 && state == mdsStateReplay
+		})
+		if err := second.daemon.SetMessengerName(1); err != nil {
+			t.Fatal(err)
+		}
+		second.rank.want(mdsStateResolve)
+		second.rank.until(t, ctx, "up:resolve", func() bool { _, state, _ := second.rank.published(); return state == mdsStateResolve })
+		stock0, ok = second.rank.rankAddresses(0)
+		if !ok {
+			t.Fatal("rank 0 is not up in the new instance's map")
+		}
+		second.peers.send(ctx, stock0, "MMDSResolve", cephmds.PeerMessage{Resolve: second.peers.resolve()})
+		second.peers.until(t, ctx, "rank 0's MMDSResolve", func() bool {
+			return second.peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil }) != 0
+		})
+		second.rank.want(cephmds.StateReconnect)
+		second.rank.until(t, ctx, "up:reconnect", func() bool { _, state, _ := second.rank.published(); return state == cephmds.StateReconnect })
+		second.rank.want(mdsStateRejoin)
+		second.rank.until(t, ctx, "up:rejoin", func() bool { _, state, _ := second.rank.published(); return state == mdsStateRejoin })
+		second.peers.send(ctx, stock0, "MMDSCacheRejoin weak", cephmds.PeerMessage{CacheRejoin: &cephmds.CacheRejoin{Op: cephmds.CacheRejoinWeak}})
+		second.peers.until(t, ctx, "rank 0's rejoin ack and strong rejoin", func() bool {
+			ack := second.peers.count(func(e mdsPeerEvent) bool {
+				return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmds.CacheRejoinAck
+			})
+			strong := second.peers.count(func(e mdsPeerEvent) bool {
+				return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmds.CacheRejoinStrong
+			})
+			return ack != 0 && strong != 0
+		})
+		second.rank.want(cephmds.StateActive)
+		awaitFSDump(t, ctx, controlDir, "mds-peer-go-recovered", func(d nativeFSDump) bool {
+			info, fs, ok := d.find(gid2)
+			return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
+		})
+		time.Sleep(5 * time.Second)
+		second.peers.mu.Lock()
+		var firstSeq []string
+		seen := map[[2]uint64]bool{}
+		for _, e := range second.peers.events {
+			key := [2]uint64{uint64(e.Session), e.Generation}
+			if !seen[key] {
+				seen[key] = true
+				firstSeq = append(firstSeq, fmt.Sprintf("session %d generation %d first seq %d (%s)", e.Session, e.Generation, e.Sequence, e.Summary))
+				if e.Generation != 1 || e.Sequence != 1 {
+					second.peers.errors = append(second.peers.errors, fmt.Errorf("the new instance's session %d began at generation %d seq %d", e.Session, e.Generation, e.Sequence))
+				}
+			}
+		}
+		verdicts := map[string]int{}
+		for k, v := range second.peers.verdicts {
+			verdicts[k] = v
+		}
+		var restarted []string
+		for i, s := range second.peers.sessions {
+			id := s.Identity()
+			restarted = append(restarted, fmt.Sprintf("session %d dialed %t generation %d peer restarted %t", i, id.Dialed, id.Generation, id.PeerRestarted))
+		}
+		errs := slices.Clone(second.peers.errors)
+		second.peers.mu.Unlock()
+		t.Logf("new instance GID %d: sessions %v; first messages %v; stale-source verdicts %v", gid2, restarted, firstSeq, verdicts)
+		if len(errs) != 0 {
+			t.Fatal(errs)
+		}
+		subtrees = stockSubtrees(t, ctx, controlDir, "mds-peer-subtrees-go-restarted")
+		for _, dir := range []string{dirA, dirB} {
+			if a, b, ok := subtreeAuth(subtrees, "/"+dir); !ok || a != 1 || b != -2 {
+				t.Fatalf("after the Go restart rank 0 does not give /%s to mds.1: %+v", dir, subtrees)
+			}
+		}
+		first.peers.mu.Lock()
+		t.Logf("first instance stale-source verdicts %v", first.peers.verdicts)
+		first.peers.mu.Unlock()
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-log", "log"); r.Error == "" {
+			for _, line := range r.Log {
+				t.Log("stock:", line)
+			}
+		}
+	})
+	mdsPhase(t, "remove_filesystem", func() {
+		if r := mdsRolePeer(t, ctx, controlDir, "mds-peer-fs-fail", "fs-fail"); r.Error != "" {
+			t.Fatal("fail the filesystem", r.Error)
+		}
+		second.close()
+		finish, err := mgrPeerMDS(ctx, controlDir, "mds-peer-finish", "finish")
+		finished = true
+		if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
+			t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)
+		}
+		t.Logf("cleanup: filesystem and pools removed, %d MDS container(s) gone", finish.Cleanup.Containers)
+	})
 }
 
 // TestMDSPeerStaleSourceRule checks the consumer's stale-source rule of

@@ -98,20 +98,27 @@ func directoryGrant(t *testing.T, a *cephfsCapAgent, ino uint64) uint32 {
 	}
 }
 
+type asyncRestart struct {
+	native  *mdsCephFSCompletionControl
+	session *mds.Session
+	agent   *cephfsCapAgent
+	dirIno  uint64
+	epoch   uint32
+	create  func(uint64, string) mds.Request
+	submit  func(string, mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace)
+	req     func(*testing.T, string, ...string) nativeMDSCephFSCompletionReceipt
+	facts   map[string]any
+}
+
 // prepareAsyncRestart proves the normal namespace path, then leaves one
 // journaled CREATE outstanding locally with its reply suppressed.
-func prepareAsyncRestart(t *testing.T, ctx context.Context, nativeControl *mdsCephFSCompletionControl,
-	session *mds.Session, agent *cephfsCapAgent, dirIno uint64, epoch uint32,
-	create func(uint64, string) mds.Request,
-	submit func(string, mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace),
-	req func(*testing.T, string, ...string) nativeMDSCephFSCompletionReceipt,
-	facts map[string]any) (*mds.RequestCall, uint64) {
+func (a asyncRestart) prepareAsyncRestart(t *testing.T, ctx context.Context) (*mds.RequestCall, uint64) {
 	t.Helper()
-	gid := session.Status().GlobalID
+	gid := a.session.Status().GlobalID
 	var grant *mds.RequestCall
 	var numbers []cephmds.InodeRange
 	for _, name := range []string{"deleg-plain", "deleg-grant"} {
-		call, first, trace := submit(name, create(dirIno, name))
+		call, first, trace := a.submit(name, a.create(a.dirIno, name))
 		extra, err := first.DecodeCreateExtra()
 		if err != nil || first.Result != 0 || trace.Target == nil || extra.Ino != trace.Target.Ino {
 			t.Fatal("prime delegation", name, err, first.Result)
@@ -125,30 +132,30 @@ func prepareAsyncRestart(t *testing.T, ctx context.Context, nativeControl *mdsCe
 	}
 	preset := numbers[0].Start
 	async := func(name string, ino uint64) mds.Request {
-		r := create(dirIno, name)
+		r := a.create(a.dirIno, name)
 		r.Flags |= cephmds.RequestFlagAsync
-		r.Ino, r.Delegation, r.MDSMapEpoch = ino, grant, epoch
+		r.Ino, r.Delegation, r.MDSMapEpoch = ino, grant, a.epoch
 		return r
 	}
-	agent.open(dirIno, cephFileModeRDWR)
-	facts["create_directory_caps"] = directoryGrant(t, agent, dirIno)
-	_, first, trace := submit("async create", async("deleg-held", preset))
+	a.agent.open(a.dirIno, cephFileModeRDWR)
+	a.facts["create_directory_caps"] = directoryGrant(t, a.agent, a.dirIno)
+	_, first, trace := a.submit("async create", async("deleg-held", preset))
 	if first.Result != 0 || trace.Target == nil || trace.Target.Ino != preset {
 		t.Fatal("async create", first.Result, trace.Target)
 	}
-	if st, err := nativeControl.stat(ctx, "deleg-held"); err != nil || !st.Exists || st.Ino != preset {
+	if st, err := a.native.stat(ctx, "deleg-held"); err != nil || !st.Exists || st.Ino != preset {
 		t.Fatal("stock stat after create", st, err)
 	}
-	facts["unlink_directory_caps"] = directoryGrant(t, agent, dirIno)
-	_, unlinked, _ := submit("async unlink", mds.Request{Op: cephmds.OpUnlink, Flags: cephmds.RequestFlagAsync, Path: cephmds.FilePath{Ino: dirIno, Path: "deleg-held"}})
-	if st, err := nativeControl.stat(ctx, "deleg-held"); err != nil || unlinked.Result != 0 || st.Exists || st.Errno != 2 {
+	a.facts["unlink_directory_caps"] = directoryGrant(t, a.agent, a.dirIno)
+	_, unlinked, _ := a.submit("async unlink", mds.Request{Op: cephmds.OpUnlink, Flags: cephmds.RequestFlagAsync, Path: cephmds.FilePath{Ino: a.dirIno, Path: "deleg-held"}})
+	if st, err := a.native.stat(ctx, "deleg-held"); err != nil || unlinked.Result != 0 || st.Exists || st.Errno != 2 {
 		t.Fatal("stock stat after unlink", unlinked.Result, st, err)
 	}
-	facts["resend_directory_caps"] = directoryGrant(t, agent, dirIno)
-	req(t, "restart-arm")
-	req(t, "early-reply-off")
-	req(t, "log-pause")
-	pending, err := session.Submit(ctx, async("lost-file", preset+1))
+	a.facts["resend_directory_caps"] = directoryGrant(t, a.agent, a.dirIno)
+	a.req(t, "restart-arm")
+	a.req(t, "early-reply-off")
+	a.req(t, "log-pause")
+	pending, err := a.session.Submit(ctx, async("lost-file", preset+1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,19 +163,19 @@ func prepareAsyncRestart(t *testing.T, ctx context.Context, nativeControl *mdsCe
 	// the journal before suppressing the outbound completion.
 	sample := func(t *testing.T) mdsUnsafeWindowSample {
 		sent := time.Now()
-		r := req(t, "ops-in-flight", strconv.FormatUint(gid, 10))
+		r := a.req(t, "ops-in-flight", strconv.FormatUint(gid, 10))
 		return mdsUnsafeWindowSample{MDSGID: r.MDSGID, SentAt: sent, ReturnedAt: time.Now(), Ops: r.Ops}
 	}
 	window, err := awaitMDSUnsafeWindow(t, sample, gid, map[uint64]string{pending.Transaction(): mdsRequestNoEarlyReply})
-	if err != nil || window.Second.MDSGID != nativeControl.mds.GID {
+	if err != nil || window.Second.MDSGID != a.native.mds.GID {
 		t.Fatal("async journal window", err)
 	}
-	req(t, "blackhole-on")
-	req(t, "log-resume")
-	req(t, "flush-journal")
+	a.req(t, "blackhole-on")
+	a.req(t, "log-resume")
+	a.req(t, "flush-journal")
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		r := req(t, "observe", strconv.FormatUint(gid, 10))
+		r := a.req(t, "observe", strconv.FormatUint(gid, 10))
 		if record := r.record(gid); record != nil {
 			if ino, ok := record.created(pending.Transaction()); ok {
 				if ino != preset+1 {

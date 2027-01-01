@@ -322,7 +322,9 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MDS-role OSD session", err)
 	}
-	defer cleanuptest.Close(s)
+	// The blocklist phase may replace s. Keep the last generation live
+	// until the OSD replaces it in the next phase.
+	defer func() { cleanuptest.Close(s) }()
 	t.Logf("mds.%s GID %d opened osd.0 %s as MDS(%d), features %#x", name, daemon.Identity().GlobalID, osdAddress, s.MessengerName(), s.Features())
 
 	// The OSD keeps only the osd_op_history_size slowest recent requests
@@ -370,251 +372,274 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 			return reply
 		}
 	}
-	must("journal header")(request(s, "go.400.00000000", osd.Operation{Code: osd.WriteFull, Length: uint64(len(header)), Data: header}))
-	must("journal object")(request(s, "go.400.00000001",
-		osd.Operation{Code: osd.Create, Flags: osd.OperationFlags(1)},
-		osd.Operation{Code: osd.Write, Offset: 0, Length: uint64(len(entry)), Data: entry},
-		osd.Operation{Code: osd.Write, Offset: 8192, Length: uint64(len(entry)), Data: entry}))
-	must("journal zero and truncate")(request(s, "go.400.00000001",
-		osd.Operation{Code: osd.Zero, Offset: 16, Length: 32},
-		osd.Operation{Code: osd.Truncate, Offset: 10240}))
-	dirHeader := []byte{1, 2, 3, 0, 0xfe}
-	must("dirfrag omap")(request(s, "go.10000000000.00000000",
-		osd.Operation{Code: osd.Create},
-		osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: dirHeader}},
-		osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{
-			{Key: "a_head", Value: []byte("dentry-a")}, {Key: "b_head", Value: []byte("dentry-b")}, {Key: "c_head", Value: []byte{0, 1, 2}}}}}))
-	must("dirfrag key removal")(request(s, "go.10000000000.00000000",
-		osd.Operation{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"b_head"}}}))
-	backtrace := []byte("parent-backtrace-bytes")
-	must("backtrace")(request(s, "go.10000000000.00000000",
-		osd.Operation{Code: osd.SetXattr, Data: backtrace, Xattr: osd.XattrInput{Name: "parent"}}))
-	must("cleared omap")(request(s, "go.10000000001.00000000",
-		osd.Operation{Code: osd.Create},
-		osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "x", Value: []byte("y")}}}},
-		osd.Operation{Code: osd.ClearOmap}))
-	must("removed object create")(request(s, "go.purge.00000000", osd.Operation{Code: osd.Create}))
-	must("removed object")(request(s, "go.purge.00000000", osd.Operation{Code: osd.Delete}))
-
-	// The OSD's own record of the requests' identity. A completed op enters
-	// the history through the OSD's history service thread, not at once, so
-	// the history is read again until every request is in it.
-	identity := regexp.MustCompile(`osd_op\(mds\.(\d+)\.(\d+):(\d+) `)
-	seen := map[uint64]bool{}
-	for attempt := 1; ; attempt++ {
-		historic, err := adminOSD.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"dump_historic_ops"}`)})
-		if err != nil {
-			t.Fatal("dump_historic_ops", err)
-		}
-		var history struct {
-			Ops []struct {
-				Description string `json:"description"`
-			} `json:"ops"`
-		}
-		if err := json.Unmarshal(historic.Data, &history); err != nil {
-			t.Fatal("dump_historic_ops output", err)
-		}
-		clear(seen)
-		for _, op := range history.Ops {
-			if !strings.Contains(op.Description, namespace) {
-				continue
+	var (
+		dirHeader []byte
+		backtrace []byte
+	)
+	mdsPhase(t, "write_metadata", func() {
+		must("journal header")(request(s, "go.400.00000000", osd.Operation{Code: osd.WriteFull, Length: uint64(len(header)), Data: header}))
+		must("journal object")(request(s, "go.400.00000001",
+			osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate},
+			osd.Operation{Code: osd.Write, Offset: 0, Length: uint64(len(entry)), Data: entry},
+			osd.Operation{Code: osd.Write, Offset: 8192, Length: uint64(len(entry)), Data: entry}))
+		must("journal zero and truncate")(request(s, "go.400.00000001",
+			osd.Operation{Code: osd.Zero, Offset: 16, Length: 32},
+			osd.Operation{Code: osd.Truncate, Offset: 10240}))
+		dirHeader = []byte{1, 2, 3, 0, 0xfe}
+		must("dirfrag omap")(request(s, "go.10000000000.00000000",
+			osd.Operation{Code: osd.Create},
+			osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: dirHeader}},
+			osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{
+				{Key: "a_head", Value: []byte("dentry-a")}, {Key: "b_head", Value: []byte("dentry-b")}, {Key: "c_head", Value: []byte{0, 1, 2}}}}}))
+		must("dirfrag key removal")(request(s, "go.10000000000.00000000",
+			osd.Operation{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"b_head"}}}))
+		backtrace = []byte("parent-backtrace-bytes")
+		must("backtrace")(request(s, "go.10000000000.00000000",
+			osd.Operation{Code: osd.SetXattr, Data: backtrace, Xattr: osd.XattrInput{Name: "parent"}}))
+		must("cleared omap")(request(s, "go.10000000001.00000000",
+			osd.Operation{Code: osd.Create},
+			osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "x", Value: []byte("y")}}}},
+			osd.Operation{Code: osd.ClearOmap}))
+		must("removed object create")(request(s, "go.purge.00000000", osd.Operation{Code: osd.Create}))
+		must("removed object")(request(s, "go.purge.00000000", osd.Operation{Code: osd.Delete}))
+	})
+	mdsPhase(t, "match_osd_history", func() {
+		// The OSD's own record of the requests' identity. A completed op enters
+		// the history through the OSD's history service thread, not at once, so
+		// the history is read again until every request is in it.
+		identity := regexp.MustCompile(`osd_op\(mds\.(\d+)\.(\d+):(\d+) `)
+		seen := map[uint64]bool{}
+		for attempt := 1; ; attempt++ {
+			historic, err := adminOSD.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"dump_historic_ops"}`)})
+			if err != nil {
+				t.Fatal("dump_historic_ops", err)
 			}
-			m := identity.FindStringSubmatch(op.Description)
-			if m == nil || m[1] != fmt.Sprint(rank) || m[2] != fmt.Sprint(incarnation) {
-				t.Fatal("OSD request identity", op.Description)
+			var history struct {
+				Ops []struct {
+					Description string `json:"description"`
+				} `json:"ops"`
 			}
-			var tid uint64
-			if _, err := fmt.Sscan(m[3], &tid); err != nil {
+			if err := json.Unmarshal(historic.Data, &history); err != nil {
+				t.Fatal("dump_historic_ops output", err)
+			}
+			clear(seen)
+			for _, op := range history.Ops {
+				if !strings.Contains(op.Description, namespace) {
+					continue
+				}
+				m := identity.FindStringSubmatch(op.Description)
+				if m == nil || m[1] != fmt.Sprint(rank) || m[2] != fmt.Sprint(incarnation) {
+					t.Fatal("OSD request identity", op.Description)
+				}
+				var tid uint64
+				if _, err := fmt.Sscan(m[3], &tid); err != nil {
+					t.Fatal(err)
+				}
+				seen[tid] = true
+			}
+			missing := slices.DeleteFunc(slices.Clone(transactions), func(tid uint64) bool { return seen[tid] })
+			if len(missing) == 0 && len(seen) == len(transactions) {
+				break
+			}
+			if attempt == 40 {
+				t.Fatal("requests missing from the OSD's op history", missing, len(seen), len(history.Ops))
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		t.Logf("osd.0 dump_historic_ops: %d requests as mds.%d.%d:<TID>, TIDs %v", len(seen), rank, incarnation, slices.Sorted(func(yield func(uint64) bool) {
+			for tid := range seen {
+				if !yield(tid) {
+					return
+				}
+			}
+		}))
+	})
+	var (
+		wantJournal []byte
+		wantOmap    map[string][]byte
+	)
+	mdsPhase(t, "read_back_metadata", func() {
+		// The daemon reads back what it wrote.
+		read := must("journal read")(request(s, "go.400.00000001",
+			osd.Operation{Code: osd.Stat},
+			osd.Operation{Code: osd.Read, Offset: 0, Length: 16384}))
+		wantJournal = make([]byte, 10240)
+		copy(wantJournal, entry)
+		copy(wantJournal[8192:], entry)
+		clear(wantJournal[16:48])
+		if len(read.Operations) != 2 || !bytes.Equal(read.Operations[1].Data, wantJournal) {
+			t.Fatal("Go read of the journal object differs", len(read.Operations))
+		}
+		omap := must("dirfrag read")(request(s, "go.10000000000.00000000",
+			osd.Operation{Code: osd.GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 4096}},
+			osd.Operation{Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
+			osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"c_head", "b_head"}, MaxOutputBytes: 4096}},
+			osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "parent", MaxOutputBytes: 4096}}))
+		wantOmap = map[string][]byte{"a_head": []byte("dentry-a"), "c_head": {0, 1, 2}}
+		if len(omap.Operations) != 4 || !bytes.Equal(omap.Operations[0].Data, dirHeader) ||
+			fmt.Sprint(omapValues(t, omap.Operations[1].Data, true)) != fmt.Sprint(wantOmap) ||
+			fmt.Sprint(omapValues(t, omap.Operations[2].Data, false)) != fmt.Sprint(map[string][]byte{"c_head": {0, 1, 2}}) ||
+			!bytes.Equal(omap.Operations[3].Data, backtrace) {
+			t.Fatal("Go read of the dirfrag object differs", omap.Operations)
+		}
+		call := must("class call")(request(s, "go.400.00000000",
+			osd.Operation{Code: osd.Call, Data: []byte("MDS"), Class: osd.ClassInput{Class: "hello", Method: "say_hello", Mode: osd.CallRead, MaxOutputBytes: 64}}))
+		if string(call.Operations[0].Data) != "Hello, MDS!" {
+			t.Fatal("class call output", call.Operations[0].Data)
+		}
+	})
+	mdsPhase(t, "compare_native_reads", func() {
+		// Native librados and the rados CLI read the same state.
+		for _, o := range []struct {
+			object string
+			want   nativeMDSRoleObject
+		}{
+			{"go.400.00000000", nativeMDSRoleObject{Exists: true, Size: uint64(len(header)), Data: header, Omap: map[string][]byte{}}},
+			{"go.400.00000001", nativeMDSRoleObject{Exists: true, Size: uint64(len(wantJournal)), Data: wantJournal, Omap: map[string][]byte{}}},
+			{"go.10000000000.00000000", nativeMDSRoleObject{Exists: true, Data: []byte{}, Xattrs: map[string][]byte{"parent": backtrace}, Omap: wantOmap, OmapHeader: dirHeader}},
+			{"go.10000000001.00000000", nativeMDSRoleObject{Exists: true, Data: []byte{}, Omap: map[string][]byte{}}},
+			{"go.purge.00000000", nativeMDSRoleObject{}},
+		} {
+			got := nativeMDSObject(t, ctx, controlDir, "mds-objects-"+o.object, pool, namespace, o.object)
+			if got.Exists != o.want.Exists || got.Size != o.want.Size || !bytes.Equal(got.Data, o.want.Data) || !bytes.Equal(got.OmapHeader, o.want.OmapHeader) ||
+				fmt.Sprint(got.Omap) != fmt.Sprint(o.want.Omap) || len(got.Xattrs) != len(o.want.Xattrs) || !bytes.Equal(got.Xattrs["parent"], o.want.Xattrs["parent"]) {
+				t.Fatalf("native read of %s differs: %+v", o.object, got)
+			}
+		}
+		t.Logf("native librados read %d objects as the Go daemon wrote them in %s/%s", 5, pool, namespace)
+	})
+	mdsPhase(t, "read_only_key", func() {
+		// A key with only `osd allow r` gets EPERM for a write.
+		{
+			// Another daemon has its own address vector (another nonce): the
+			// OSD keeps one session per peer address vector and closes the
+			// older one when another arrives from the same vector.
+			roOptions := options("mds." + readOnly)
+			roOptions.Addresses = []ceph.Address{addresses[0]}
+			roOptions.Addresses[0].Nonce ^= 0x40000000
+			ro, err := mds.Dial(ctx, roOptions)
+			if err != nil {
 				t.Fatal(err)
 			}
-			seen[tid] = true
-		}
-		missing := slices.DeleteFunc(slices.Clone(transactions), func(tid uint64) bool { return seen[tid] })
-		if len(missing) == 0 && len(seen) == len(transactions) {
-			break
-		}
-		if attempt == 40 {
-			t.Fatal("requests missing from the OSD's op history", missing, len(seen), len(history.Ops))
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	t.Logf("osd.0 dump_historic_ops: %d requests as mds.%d.%d:<TID>, TIDs %v", len(seen), rank, incarnation, slices.Sorted(func(yield func(uint64) bool) {
-		for tid := range seen {
-			if !yield(tid) {
-				return
+			if err := ro.SetMessengerName(rank); err != nil {
+				t.Fatal(err)
 			}
+			rs, err := ro.OpenOSD(ctx, target)
+			if err != nil {
+				t.Fatal("read-only MDS key OSD session", err)
+			}
+			reply, err := request(rs, "go.400.00000002", osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) {
+				t.Fatal("write with osd allow r", err, reply.Code)
+			}
+			if got := nativeMDSObject(t, ctx, controlDir, "mds-objects-eperm", pool, namespace, "go.400.00000002"); got.Exists {
+				t.Fatal("refused write created the object")
+			}
+			read, err := request(rs, "go.400.00000000", osd.Operation{Code: osd.Read, Length: 4096})
+			if err != nil || !bytes.Equal(read.Operations[0].Data, header) {
+				t.Fatal("read with osd allow r", err)
+			}
+			t.Logf("mds.%s (osd allow r): write refused with %d, read allowed", readOnly, server.Code)
+			_ = rs.Close()
+			_ = ro.Close()
 		}
-	}))
-
-	// The daemon reads back what it wrote.
-	read := must("journal read")(request(s, "go.400.00000001",
-		osd.Operation{Code: osd.Stat},
-		osd.Operation{Code: osd.Read, Offset: 0, Length: 16384}))
-	wantJournal := make([]byte, 10240)
-	copy(wantJournal, entry)
-	copy(wantJournal[8192:], entry)
-	clear(wantJournal[16:48])
-	if len(read.Operations) != 2 || !bytes.Equal(read.Operations[1].Data, wantJournal) {
-		t.Fatal("Go read of the journal object differs", len(read.Operations))
-	}
-	omap := must("dirfrag read")(request(s, "go.10000000000.00000000",
-		osd.Operation{Code: osd.GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 4096}},
-		osd.Operation{Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
-		osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"c_head", "b_head"}, MaxOutputBytes: 4096}},
-		osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "parent", MaxOutputBytes: 4096}}))
-	wantOmap := map[string][]byte{"a_head": []byte("dentry-a"), "c_head": {0, 1, 2}}
-	if len(omap.Operations) != 4 || !bytes.Equal(omap.Operations[0].Data, dirHeader) ||
-		fmt.Sprint(omapValues(t, omap.Operations[1].Data, true)) != fmt.Sprint(wantOmap) ||
-		fmt.Sprint(omapValues(t, omap.Operations[2].Data, false)) != fmt.Sprint(map[string][]byte{"c_head": {0, 1, 2}}) ||
-		!bytes.Equal(omap.Operations[3].Data, backtrace) {
-		t.Fatal("Go read of the dirfrag object differs", omap.Operations)
-	}
-	call := must("class call")(request(s, "go.400.00000000",
-		osd.Operation{Code: osd.Call, Data: []byte("MDS"), Class: osd.ClassInput{Class: "hello", Method: "say_hello", Mode: osd.CallRead, MaxOutputBytes: 64}}))
-	if string(call.Operations[0].Data) != "Hello, MDS!" {
-		t.Fatal("class call output", call.Operations[0].Data)
-	}
-
-	// Native librados and the rados CLI read the same state.
-	for _, o := range []struct {
-		object string
-		want   nativeMDSRoleObject
-	}{
-		{"go.400.00000000", nativeMDSRoleObject{Exists: true, Size: uint64(len(header)), Data: header, Omap: map[string][]byte{}}},
-		{"go.400.00000001", nativeMDSRoleObject{Exists: true, Size: uint64(len(wantJournal)), Data: wantJournal, Omap: map[string][]byte{}}},
-		{"go.10000000000.00000000", nativeMDSRoleObject{Exists: true, Data: []byte{}, Xattrs: map[string][]byte{"parent": backtrace}, Omap: wantOmap, OmapHeader: dirHeader}},
-		{"go.10000000001.00000000", nativeMDSRoleObject{Exists: true, Data: []byte{}, Omap: map[string][]byte{}}},
-		{"go.purge.00000000", nativeMDSRoleObject{}},
-	} {
-		got := nativeMDSObject(t, ctx, controlDir, "mds-objects-"+o.object, pool, namespace, o.object)
-		if got.Exists != o.want.Exists || got.Size != o.want.Size || !bytes.Equal(got.Data, o.want.Data) || !bytes.Equal(got.OmapHeader, o.want.OmapHeader) ||
-			fmt.Sprint(got.Omap) != fmt.Sprint(o.want.Omap) || len(got.Xattrs) != len(o.want.Xattrs) || !bytes.Equal(got.Xattrs["parent"], o.want.Xattrs["parent"]) {
-			t.Fatalf("native read of %s differs: %+v", o.object, got)
+	})
+	mdsPhase(t, "blocklist_and_restore", func() {
+		// A blocklisted address gets EBLOCKLISTED.
+		addr := fmt.Sprintf("v2:%s/%d", addresses[0].Endpoint, addresses[0].Nonce)
+		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "add", "addr": addr})
+		unblocked := false
+		defer func() {
+			if !unblocked {
+				cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+				defer stop()
+				adminCommand(t, cleanup, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": addr})
+			}
+		}()
+		var blocked osd.Reply
+		ended := 0
+		for attempt := 1; ; attempt++ {
+			blocked, err = request(s, "go.400.00000003", osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{2}})
+			var server *osd.Error
+			if errors.As(err, &server) && server.Code == osd.Blocklisted {
+				break
+			}
+			if attempt < 10 && errors.Is(err, mds.ErrPeerExpired) && errors.Is(err, messenger.ErrNotSent) {
+				// The session ended under the blocklist; the request was not
+				// sent. Nothing is reopened automatically: the test opens a new
+				// session, as a consumer would.
+				ended++
+				t.Logf("OSD session generation %d ended after osd blocklist add: %v", s.Generation(), err)
+				next, err := daemon.OpenOSD(ctx, target)
+				if err != nil {
+					t.Fatal("OSD session while blocklisted", err)
+				}
+				cleanuptest.Close(s)
+				s = next
+				continue
+			}
+			if attempt == 10 || (err != nil && !errors.As(err, &server)) {
+				t.Fatal("blocklisted write", err, blocked.Code)
+			}
+			time.Sleep(time.Second)
 		}
-	}
-	t.Logf("native librados read %d objects as the Go daemon wrote them in %s/%s", 5, pool, namespace)
-
-	// A key with only `osd allow r` gets EPERM for a write.
-	{
-		// Another daemon has its own address vector (another nonce): the
-		// OSD keeps one session per peer address vector and closes the
-		// older one when another arrives from the same vector.
-		roOptions := options("mds." + readOnly)
-		roOptions.Addresses = []ceph.Address{addresses[0]}
-		roOptions.Addresses[0].Nonce ^= 0x40000000
-		ro, err := mds.Dial(ctx, roOptions)
+		t.Logf("blocklisted: %d OSD sessions ended before the OSD answered", ended)
+		t.Logf("after osd blocklist add %s: write refused with %d at map epoch %d", addr, blocked.Code, blocked.MapEpoch)
+		if got := nativeMDSObject(t, ctx, controlDir, "mds-objects-blocklisted", pool, namespace, "go.400.00000003"); got.Exists {
+			t.Fatal("blocklisted write created the object")
+		}
+		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": addr})
+		unblocked = true
+		for attempt := 1; ; attempt++ {
+			_, err = request(s, "go.400.00000003", osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{2}})
+			if err == nil {
+				break
+			}
+			var server *osd.Error
+			if attempt == 10 || !errors.As(err, &server) || server.Code != osd.Blocklisted {
+				t.Fatal("write after blocklist removal", err)
+			}
+			time.Sleep(time.Second)
+		}
+	})
+	var lossy *mds.ObjectSession
+	mdsPhase(t, "replace_lossy_session", func() {
+		// A second session of the same daemon to the same OSD replaces the
+		// first: the OSD registers lossy sessions by peer address vector
+		// (stateless_registered_server) and closes the existing one.
+		if err := s.Err(); err != nil {
+			t.Fatalf("OSD session generation %d ended before replacement: %v", s.Generation(), err)
+		}
+		lossy, err = daemon.OpenOSD(ctx, target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := ro.SetMessengerName(rank); err != nil {
-			t.Fatal(err)
+		select {
+		case <-s.Done():
+		case <-time.After(30 * time.Second):
+			t.Fatal("the OSD kept two sessions of one address vector")
 		}
-		rs, err := ro.OpenOSD(ctx, target)
-		if err != nil {
-			t.Fatal("read-only MDS key OSD session", err)
+		if _, err := request(s, "go.400.00000003", osd.Operation{Code: osd.Stat}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, mds.ErrPeerExpired) {
+			t.Fatal("request on the replaced session", err)
 		}
-		reply, err := request(rs, "go.400.00000002", osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
-		var server *osd.Error
+		t.Logf("OSD session generation %d replaced by generation %d: %v", s.Generation(), lossy.Generation(), s.Err())
+	})
+	mdsPhase(t, "lose_write_reply", func() {
+		// Connection loss after a write's frame reached the socket.
+		big := bytes.Repeat([]byte{0x3c}, 8192)
+		armed.Store(true)
+		reply, err := request(lossy, "go.400.00000004", osd.Operation{Code: osd.WriteFull, Length: uint64(len(big)), Data: big})
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) {
-			t.Fatal("write with osd allow r", err, reply.Code)
+		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 {
+			t.Fatal("write lost after its frame was sent", err, reply.Submission)
 		}
-		if got := nativeMDSObject(t, ctx, controlDir, "mds-objects-eperm", pool, namespace, "go.400.00000002"); got.Exists {
-			t.Fatal("refused write created the object")
+		<-lossy.Done()
+		got := nativeMDSObject(t, ctx, controlDir, "mds-objects-lost", pool, namespace, "go.400.00000004")
+		t.Logf("write TID %d lost after its frame: OutcomeUnknownError (%v); the native reader finds the object exists=%t size=%d", reply.Submission.Transaction, unknown.Cause, got.Exists, got.Size)
+		if got.Exists && !bytes.Equal(got.Data, big) {
+			t.Fatal("native state after the lost write is neither absent nor the write", got.Size)
 		}
-		read, err := request(rs, "go.400.00000000", osd.Operation{Code: osd.Read, Length: 4096})
-		if err != nil || !bytes.Equal(read.Operations[0].Data, header) {
-			t.Fatal("read with osd allow r", err)
-		}
-		t.Logf("mds.%s (osd allow r): write refused with %d, read allowed", readOnly, server.Code)
-		_ = rs.Close()
-		_ = ro.Close()
-	}
-
-	// A blocklisted address gets EBLOCKLISTED.
-	addr := fmt.Sprintf("v2:%s/%d", addresses[0].Endpoint, addresses[0].Nonce)
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "add", "addr": addr})
-	unblocked := false
-	defer func() {
-		if !unblocked {
-			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-			defer stop()
-			adminCommand(t, cleanup, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": addr})
-		}
-	}()
-	var blocked osd.Reply
-	ended := 0
-	for attempt := 1; ; attempt++ {
-		blocked, err = request(s, "go.400.00000003", osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{2}})
-		var server *osd.Error
-		if errors.As(err, &server) && server.Code == osd.Blocklisted {
-			break
-		}
-		if attempt < 10 && errors.Is(err, mds.ErrPeerExpired) && errors.Is(err, messenger.ErrNotSent) {
-			// The session ended under the blocklist; the request was not
-			// sent. Nothing is reopened automatically: the test opens a new
-			// session, as a consumer would.
-			ended++
-			t.Logf("OSD session generation %d ended after osd blocklist add: %v", s.Generation(), err)
-			if s, err = daemon.OpenOSD(ctx, target); err != nil {
-				t.Fatal("OSD session while blocklisted", err)
-			}
-			defer cleanuptest.Close(s)
-			continue
-		}
-		if attempt == 10 || (err != nil && !errors.As(err, &server)) {
-			t.Fatal("blocklisted write", err, blocked.Code)
-		}
-		time.Sleep(time.Second)
-	}
-	t.Logf("blocklisted: %d OSD sessions ended before the OSD answered", ended)
-	t.Logf("after osd blocklist add %s: write refused with %d at map epoch %d", addr, blocked.Code, blocked.MapEpoch)
-	if got := nativeMDSObject(t, ctx, controlDir, "mds-objects-blocklisted", pool, namespace, "go.400.00000003"); got.Exists {
-		t.Fatal("blocklisted write created the object")
-	}
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": addr})
-	unblocked = true
-	for attempt := 1; ; attempt++ {
-		_, err = request(s, "go.400.00000003", osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{2}})
-		if err == nil {
-			break
-		}
-		var server *osd.Error
-		if attempt == 10 || !errors.As(err, &server) || server.Code != osd.Blocklisted {
-			t.Fatal("write after blocklist removal", err)
-		}
-		time.Sleep(time.Second)
-	}
-
-	// A second session of the same daemon to the same OSD replaces the
-	// first: the OSD registers lossy sessions by peer address vector
-	// (stateless_registered_server) and closes the existing one.
-	lossy, err := daemon.OpenOSD(ctx, target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-s.Done():
-	case <-time.After(30 * time.Second):
-		t.Fatal("the OSD kept two sessions of one address vector")
-	}
-	if _, err := request(s, "go.400.00000003", osd.Operation{Code: osd.Stat}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, mds.ErrPeerExpired) {
-		t.Fatal("request on the replaced session", err)
-	}
-	t.Logf("OSD session generation %d replaced by generation %d: %v", s.Generation(), lossy.Generation(), s.Err())
-
-	// Connection loss after a write's frame reached the socket.
-	big := bytes.Repeat([]byte{0x3c}, 8192)
-	armed.Store(true)
-	reply, err := request(lossy, "go.400.00000004", osd.Operation{Code: osd.WriteFull, Length: uint64(len(big)), Data: big})
-	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 {
-		t.Fatal("write lost after its frame was sent", err, reply.Submission)
-	}
-	<-lossy.Done()
-	got := nativeMDSObject(t, ctx, controlDir, "mds-objects-lost", pool, namespace, "go.400.00000004")
-	t.Logf("write TID %d lost after its frame: OutcomeUnknownError (%v); the native reader finds the object exists=%t size=%d", reply.Submission.Transaction, unknown.Cause, got.Exists, got.Size)
-	if got.Exists && !bytes.Equal(got.Data, big) {
-		t.Fatal("native state after the lost write is neither absent nor the write", got.Size)
-	}
+	})
 }

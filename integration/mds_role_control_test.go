@@ -415,26 +415,27 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 	}
 
-	// A wrong key is refused explicitly by the MON.
-	wrong := make([]byte, 44)
-	binary.LittleEndian.PutUint16(wrong, 2)
-	binary.LittleEndian.PutUint16(wrong[10:], 32)
-	if _, err := rand.Read(wrong[12:]); err != nil {
-		t.Fatal(err)
-	}
-	wrongOptions := options("mds." + name)
-	if wrongOptions.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
-		t.Fatal(err)
-	}
-	if d, err := mds.Dial(ctx, wrongOptions); err == nil {
-		_ = d.Close()
-		t.Fatal("wrong MDS key admitted")
-	} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
-		t.Fatal("wrong MDS key was not an explicit MON refusal", err)
-	} else {
-		t.Logf("wrong key for mds.%s: MON refused method %d with code %d", name, rejection.Method, rejection.Code)
-	}
-
+	mdsPhase(t, "reject_wrong_key", func() {
+		// A wrong key is refused explicitly by the MON.
+		wrong := make([]byte, 44)
+		binary.LittleEndian.PutUint16(wrong, 2)
+		binary.LittleEndian.PutUint16(wrong[10:], 32)
+		if _, err := rand.Read(wrong[12:]); err != nil {
+			t.Fatal(err)
+		}
+		wrongOptions := options("mds." + name)
+		if wrongOptions.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
+			t.Fatal(err)
+		}
+		if d, err := mds.Dial(ctx, wrongOptions); err == nil {
+			_ = d.Close()
+			t.Fatal("wrong MDS key admitted")
+		} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
+			t.Fatal("wrong MDS key was not an explicit MON refusal", err)
+		} else {
+			t.Logf("wrong key for mds.%s: MON refused method %d with code %d", name, rejection.Method, rejection.Code)
+		}
+	})
 	fsid := admin.Snapshot().FSID
 	var fsidBytes [16]byte
 	if raw, err := hexUUID(fsid.String()); err != nil {
@@ -449,38 +450,39 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
 	}
 
-	// A key without mds caps authenticates, and its boot beacon is ignored.
-	func() {
-		d, err := mds.Dial(ctx, options("mds."+capless))
-		if err != nil {
-			t.Fatal("capless MDS key", err)
-		}
-		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
-		c.base.GlobalID = d.Identity().GlobalID
-		run, stop := context.WithCancel(ctx)
-		defer cleanuptest.Close(d)
-		defer stop()
-		go c.run(run)
-		c.until(t, run, "a capless MON session", func() bool { return c.handle != nil })
-		seq, err := c.sendCaplessBeacon(run)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sleepUntil(t, run, time.Now().Add(8*time.Second))
-		c.mu.Lock()
-		replies, maps := len(c.replies), slices.ContainsFunc(c.maps, func(m mds.RoleMap) bool { return m.Self != nil })
-		errs := slices.Clone(c.errors)
-		c.mu.Unlock()
-		if len(errs) != 0 {
-			t.Fatal("capless beacon observation", errs)
-		}
-		dump := fsDump(t, ctx, controlDir, "mds-role-capless")
-		if _, _, present := dump.find(d.Identity().GlobalID); replies != 0 || maps || present {
-			t.Fatalf("a beacon without mds caps was not ignored: %d replies, own map entry %t, in fs dump %t", replies, maps, present)
-		}
-		t.Logf("mds.%s (GID %d, no mds caps): boot beacon seq %d unanswered, absent from FSMap epoch %d", capless, d.Identity().GlobalID, seq, dump.Epoch)
-	}()
-
+	mdsPhase(t, "ignore_capless_beacon", func() {
+		// A key without mds caps authenticates, and its boot beacon is ignored.
+		func() {
+			d, err := mds.Dial(ctx, options("mds."+capless))
+			if err != nil {
+				t.Fatal("capless MDS key", err)
+			}
+			c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
+			c.base.GlobalID = d.Identity().GlobalID
+			run, stop := context.WithCancel(ctx)
+			defer cleanuptest.Close(d)
+			defer stop()
+			go c.run(run)
+			c.until(t, run, "a capless MON session", func() bool { return c.handle != nil })
+			seq, err := c.sendCaplessBeacon(run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sleepUntil(t, run, time.Now().Add(8*time.Second))
+			c.mu.Lock()
+			replies, maps := len(c.replies), slices.ContainsFunc(c.maps, func(m mds.RoleMap) bool { return m.Self != nil })
+			errs := slices.Clone(c.errors)
+			c.mu.Unlock()
+			if len(errs) != 0 {
+				t.Fatal("capless beacon observation", errs)
+			}
+			dump := fsDump(t, ctx, controlDir, "mds-role-capless")
+			if _, _, present := dump.find(d.Identity().GlobalID); replies != 0 || maps || present {
+				t.Fatalf("a beacon without mds caps was not ignored: %d replies, own map entry %t, in fs dump %t", replies, maps, present)
+			}
+			t.Logf("mds.%s (GID %d, no mds caps): boot beacon seq %d unanswered, absent from FSMap epoch %d", capless, d.Identity().GlobalID, seq, dump.Epoch)
+		}()
+	})
 	daemon, err := mds.Dial(ctx, options("mds."+name))
 	if err != nil {
 		t.Fatal(err)
@@ -550,60 +552,64 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	go consumer.run(run)
 	go consumer.beacons(run)
 
-	// Boot to standby, seen by the MON and by the daemon.
-	dump := awaitFSDump(t, ctx, controlDir, "mds-role-standby", func(d nativeFSDump) bool {
-		info, fs, ok := d.find(gid)
-		return ok && fs == 0 && info.State == "up:standby"
-	})
-	info, _, _ := dump.find(gid)
-	if info.Name != name || !sameNativeAddresses(info.Addrs.Addrvec, addresses) {
-		t.Fatalf("native standby entry %+v, want the messenger address %v", info, addresses)
-	}
-	t.Logf("FSMap epoch %d: mds.%s GID %d up:standby at %v", dump.Epoch, name, gid, info.Addrs.Addrvec)
-	consumer.until(t, ctx, "its standby entry", func() bool {
-		self, null := consumer.lastSelf()
-		return self != nil && !null && self.GID == gid && self.State == mdsStateStandby && self.Rank == -1
-	})
-	// The consumer now beacons in the standby state the MON published.
-	standbySeq := consumer.beat(ctx, nil)
-	if standbySeq == 0 {
-		t.Fatal("standby beacon not sent")
-	}
-	consumer.until(t, ctx, "the reply to a standby beacon", func() bool { _, ok := consumer.replies[standbySeq]; return ok })
-	t.Logf("standby beacon seq %d answered with the same seq", standbySeq)
-
-	// A beacon with another FSID is ignored.
-	consumer.mu.Lock()
-	consumer.paused = true
-	consumer.mu.Unlock()
-	foreign := consumer.beat(ctx, func(b *cephmds.Beacon) { b.FSID[0] ^= 0xff })
-	if foreign == 0 {
-		t.Fatal("foreign-FSID beacon not sent")
-	}
-	after := consumer.beat(ctx, nil)
-	consumer.until(t, ctx, "a reply after the foreign-FSID beacon", func() bool { _, ok := consumer.replies[after]; return ok })
-	consumer.mu.Lock()
-	_, answered := consumer.replies[foreign]
-	consumer.paused = false
-	consumer.mu.Unlock()
-	if answered {
-		t.Fatal("the MON answered a beacon with another FSID")
-	}
-	t.Logf("beacon seq %d with another FSID ignored; seq %d answered", foreign, after)
-
-	// The MGR loaded the boot sys_info as this daemon's metadata.
-	for attempt := 1; ; attempt++ {
-		status := mdsRole(t, ctx, controlDir, fmt.Sprintf("mds-role-status-%d", attempt), "fs-status")
-		if status.Error == "" && bytes.Contains(status.Output, []byte(version)) && bytes.Contains(status.Output, []byte(name)) {
-			t.Logf("fs status reports mds.%s with %q", name, version)
-			break
+	var dump nativeFSDump
+	mdsPhase(t, "become_standby", func() {
+		// Boot to standby, seen by the MON and by the daemon.
+		dump = awaitFSDump(t, ctx, controlDir, "mds-role-standby", func(d nativeFSDump) bool {
+			info, fs, ok := d.find(gid)
+			return ok && fs == 0 && info.State == "up:standby"
+		})
+		info, _, _ := dump.find(gid)
+		if info.Name != name || !sameNativeAddresses(info.Addrs.Addrvec, addresses) {
+			t.Fatalf("native standby entry %+v, want the messenger address %v", info, addresses)
 		}
-		if attempt == 30 {
-			t.Fatalf("fs status never reported the daemon's metadata: %s %s", status.Error, status.Output)
+		t.Logf("FSMap epoch %d: mds.%s GID %d up:standby at %v", dump.Epoch, name, gid, info.Addrs.Addrvec)
+		consumer.until(t, ctx, "its standby entry", func() bool {
+			self, null := consumer.lastSelf()
+			return self != nil && !null && self.GID == gid && self.State == mdsStateStandby && self.Rank == -1
+		})
+		// The consumer now beacons in the standby state the MON published.
+		standbySeq := consumer.beat(ctx, nil)
+		if standbySeq == 0 {
+			t.Fatal("standby beacon not sent")
 		}
-		time.Sleep(2 * time.Second)
-	}
-
+		consumer.until(t, ctx, "the reply to a standby beacon", func() bool { _, ok := consumer.replies[standbySeq]; return ok })
+		t.Logf("standby beacon seq %d answered with the same seq", standbySeq)
+	})
+	mdsPhase(t, "ignore_foreign_fsid", func() {
+		// A beacon with another FSID is ignored.
+		consumer.mu.Lock()
+		consumer.paused = true
+		consumer.mu.Unlock()
+		foreign := consumer.beat(ctx, func(b *cephmds.Beacon) { b.FSID[0] ^= 0xff })
+		if foreign == 0 {
+			t.Fatal("foreign-FSID beacon not sent")
+		}
+		after := consumer.beat(ctx, nil)
+		consumer.until(t, ctx, "a reply after the foreign-FSID beacon", func() bool { _, ok := consumer.replies[after]; return ok })
+		consumer.mu.Lock()
+		_, answered := consumer.replies[foreign]
+		consumer.paused = false
+		consumer.mu.Unlock()
+		if answered {
+			t.Fatal("the MON answered a beacon with another FSID")
+		}
+		t.Logf("beacon seq %d with another FSID ignored; seq %d answered", foreign, after)
+	})
+	mdsPhase(t, "publish_metadata", func() {
+		// The MGR loaded the boot sys_info as this daemon's metadata.
+		for attempt := 1; ; attempt++ {
+			status := mdsRole(t, ctx, controlDir, fmt.Sprintf("mds-role-status-%d", attempt), "fs-status")
+			if status.Error == "" && bytes.Contains(status.Output, []byte(version)) && bytes.Contains(status.Output, []byte(name)) {
+				t.Logf("fs status reports mds.%s with %q", name, version)
+				break
+			}
+			if attempt == 30 {
+				t.Fatalf("fs status never reported the daemon's metadata: %s %s", status.Error, status.Output)
+			}
+			time.Sleep(2 * time.Second)
+		}
+	})
 	// MGR session: open until configured, then a report.
 	consumer.until(t, ctx, "an available MgrMap", func() bool { return consumer.mgr != nil && consumer.mgr.Available })
 	consumer.mu.Lock()
@@ -634,163 +640,172 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 	}
 	defer cleanuptest.Close(mgr)
-	packed := func(values ...uint64) []byte {
-		e, p := wire.Encoder{}, wire.Encoder{}
-		for _, v := range values {
-			p.U64(v)
-		}
-		e.Struct(1, 1, p.Data)
-		return e.Data
-	}
-	if err := mgr.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: name, Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
-		t.Fatal("MMgrReport", err)
-	}
-	time.Sleep(3 * time.Second)
-	select {
-	case <-mgr.Done():
-		t.Fatal("the MGR closed the session after the report", mgr.Err())
-	default:
-	}
-
-	// `ceph tell mds.<name>` through libcephfs.
-	tell := mdsRole(t, ctx, controlDir, "mds-role-tell", "tell", name)
-	tellsMu.Lock()
-	received := slices.Clone(tells)
-	tellsMu.Unlock()
-	if tell.Error != "" || tell.Tell == nil || tell.Tell.Return != 0 || tell.Tell.Output != "[]" || len(received) != 1 || !strings.Contains(received[0], "session ls") || !strings.HasPrefix(received[0], "client.admin ") {
-		t.Fatalf("tell through libcephfs: %+v %+v, messenger received %v", tell, tell.Tell, received)
-	}
-	t.Logf("libcephfs mds_command reached the messenger: %s", received[0])
-
-	// MRemoveSnaps for a pool that does not exist, and a MON command.
-	consumer.mu.Lock()
-	h := consumer.handle
-	consumer.mu.Unlock()
-	snaps := cephmds.RemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
-	if err := h.SendRemoveSnaps(ctx, snaps); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.SendCommand(ctx, 77, []string{`{"prefix":"fsid"}`}, nil); err != nil {
-		t.Fatal(err)
-	}
-	low := fsDump(t, ctx, controlDir, "mds-role-version-before").Epoch
-	if err := h.QueryMapVersion(ctx, 78, "fsmap"); err != nil {
-		t.Fatal(err)
-	}
-	consumer.until(t, ctx, "the MRemoveSnaps, version and command replies", func() bool {
-		_, command := consumer.commands[77]
-		return len(consumer.snaps) != 0 && command && consumer.version != nil
-	})
-	consumer.mu.Lock()
-	fsVersion := *consumer.version
-	snapReply, commandReply, commandOutput := consumer.snaps[0], consumer.commands[77], string(consumer.output[77])
-	consumer.mu.Unlock()
-	checkDaemonRange(t, "fsmap", fsVersion, low, fsDump(t, ctx, controlDir, "mds-role-version-after").Epoch)
-	if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid.String()) {
-		t.Fatalf("MON replies: snaps %+v, command %+v %q", snapReply, commandReply, commandOutput)
-	}
-
-	// Renewal: tickets renewed in session and rotating secrets refreshed
-	// while the daemon stays a standby.
-	renewed := time.Now().Add(3*ttl + time.Minute)
-	for daemon.State().Renewals == 0 {
-		if !pollAgain(renewed, time.Second) {
-			break
-		}
-	}
-	keysAfter, err := daemon.WaitRotatingKeys(ctx, keysBefore.Generation)
-	if s := daemon.State(); err != nil || s.Renewals == 0 || s.Err != nil {
-		t.Fatal("ticket renewal or rotating refresh", s.Renewals, err, s.Err)
-	}
-	beforeRenewal := consumer.beat(ctx, nil)
-	consumer.until(t, ctx, "a beacon reply after renewal", func() bool { _, ok := consumer.replies[beforeRenewal]; return ok })
-	t.Logf("renewals %d, rotating generation %d -> %d (max version %d)", daemon.State().Renewals, keysBefore.Generation, keysAfter.Generation, keysAfter.MaxVersion)
-
-	// Connection loss: close the MON connection under the daemon.
-	firstSession := daemon.State().Monitor.Generation
-	connsMu.Lock()
-	for _, conn := range conns {
-		_ = conn.Close()
-	}
-	connsMu.Unlock()
-	consumer.until(t, ctx, "a reply on the replacement MON session", func() bool {
-		for _, generation := range consumer.replies {
-			if generation > firstSession {
-				return true
+	mdsPhase(t, "report_to_manager", func() {
+		packed := func(values ...uint64) []byte {
+			e, p := wire.Encoder{}, wire.Encoder{}
+			for _, v := range values {
+				p.U64(v)
 			}
+			e.Struct(1, 1, p.Data)
+			return e.Data
 		}
-		return false
-	})
-	if daemon.Identity().GlobalID != gid || daemon.State().Err != nil {
-		t.Fatal("reconnection changed the daemon", daemon.Identity(), daemon.State().Err)
-	}
-	awaitFSDump(t, ctx, controlDir, "mds-role-reconnected", func(d nativeFSDump) bool {
-		info, fs, ok := d.find(gid)
-		return ok && fs == 0 && info.State == "up:standby"
-	})
-	t.Logf("MON session %d replaced by %d under GID %d; still up:standby", firstSession, daemon.State().Monitor.Generation, gid)
-
-	// Rank identity: the MON assigns rank 0 to the Go GID.
-	if r := mdsRole(t, ctx, controlDir, "mds-role-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
-		t.Fatal("fail the stock MDS", r.Error)
-	}
-	var ranked mds.RoleMap
-	consumer.until(t, ctx, "rank 0", func() bool {
-		for _, m := range consumer.maps {
-			if m.Self != nil && m.Self.GID == gid && m.Self.Rank == 0 {
-				ranked = m
-				return true
-			}
+		if err := mgr.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: name, Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
+			t.Fatal("MMgrReport", err)
 		}
-		return false
+		time.Sleep(3 * time.Second)
+		select {
+		case <-mgr.Done():
+			t.Fatal("the MGR closed the session after the report", mgr.Err())
+		default:
+		}
 	})
-	if ranked.Self.State != mdsStateReplay || ranked.Update.Map.Name != started.Filesystem || ranked.NullEpoch {
-		t.Fatalf("rank assignment %+v in %q epoch %d", *ranked.Self, ranked.Update.Map.Name, ranked.Update.Epoch)
-	}
-	t.Logf("MDSMap %s epoch %d: GID %d rank %d state %d incarnation %d", ranked.Update.Map.Name, ranked.Update.Epoch, gid, ranked.Self.Rank, ranked.Self.State, ranked.Self.Incarnation)
-	if err := daemon.SetMessengerName(0); err != nil {
-		t.Fatal(err)
-	}
-	consumer.mu.Lock()
-	h = consumer.handle
-	consumer.mu.Unlock()
-	if err := h.SendLoadTargets(ctx, cephmds.LoadTargets{GlobalID: gid, Targets: []int32{0}}); err != nil {
-		t.Fatal(err)
-	}
-	dump = awaitFSDump(t, ctx, controlDir, "mds-role-ranked", func(d nativeFSDump) bool {
-		info, fs, ok := d.find(gid)
-		return ok && fs == started.FSCID && info.Rank == 0 && info.State == "up:replay" && slices.Equal(info.ExportTargets, []int{0})
+	mdsPhase(t, "receive_tell", func() {
+		// `ceph tell mds.<name>` through libcephfs.
+		tell := mdsRole(t, ctx, controlDir, "mds-role-tell", "tell", name)
+		tellsMu.Lock()
+		received := slices.Clone(tells)
+		tellsMu.Unlock()
+		if tell.Error != "" || tell.Tell == nil || tell.Tell.Return != 0 || tell.Tell.Output != "[]" || len(received) != 1 || !strings.Contains(received[0], "session ls") || !strings.HasPrefix(received[0], "client.admin ") {
+			t.Fatalf("tell through libcephfs: %+v %+v, messenger received %v", tell, tell.Tell, received)
+		}
+		t.Logf("libcephfs mds_command reached the messenger: %s", received[0])
 	})
-	t.Logf("FSMap epoch %d: GID %d rank 0 up:replay in filesystem %d, export_targets [0]", dump.Epoch, gid, started.FSCID)
-
-	// The Go GID is failed; a non-boot beacon from it is then answered with
-	// the null map.
-	if r := mdsRole(t, ctx, controlDir, "mds-role-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
-		t.Fatal("fail the Go MDS", r.Error)
-	}
-	consumer.until(t, ctx, "the null MDSMap of the largest epoch", func() bool {
-		return slices.ContainsFunc(consumer.maps, func(m mds.RoleMap) bool {
-			return m.NullEpoch && m.Update.Epoch == math.MaxUint32 && m.Self == nil
+	var h *mds.MonitorSession
+	mdsPhase(t, "query_monitor", func() {
+		// MRemoveSnaps for a pool that does not exist, and a MON command.
+		consumer.mu.Lock()
+		h = consumer.handle
+		consumer.mu.Unlock()
+		snaps := cephmds.RemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
+		if err := h.SendRemoveSnaps(ctx, snaps); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.SendCommand(ctx, 77, []string{`{"prefix":"fsid"}`}, nil); err != nil {
+			t.Fatal(err)
+		}
+		low := fsDump(t, ctx, controlDir, "mds-role-version-before").Epoch
+		if err := h.QueryMapVersion(ctx, 78, "fsmap"); err != nil {
+			t.Fatal(err)
+		}
+		consumer.until(t, ctx, "the MRemoveSnaps, version and command replies", func() bool {
+			_, command := consumer.commands[77]
+			return len(consumer.snaps) != 0 && command && consumer.version != nil
 		})
+		consumer.mu.Lock()
+		fsVersion := *consumer.version
+		snapReply, commandReply, commandOutput := consumer.snaps[0], consumer.commands[77], string(consumer.output[77])
+		consumer.mu.Unlock()
+		checkDaemonRange(t, "fsmap", fsVersion, low, fsDump(t, ctx, controlDir, "mds-role-version-after").Epoch)
+		if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid.String()) {
+			t.Fatalf("MON replies: snaps %+v, command %+v %q", snapReply, commandReply, commandOutput)
+		}
 	})
-	t.Log("the MON answered the failed GID's beacon with the null MDSMap")
-	stopRun()
-	if restored := mdsRole(t, ctx, controlDir, "mds-role-restore", "restore"); restored.Error != "" {
-		t.Fatal("the stock MDS did not take rank 0 back", restored.Error)
-	} else {
-		t.Logf("stock MDS active again: %v", restored.Active)
-	}
-	if s := daemon.State(); s.Err != nil {
-		t.Fatal("daemon ended", s.Err)
-	}
-	_ = daemon.Close()
+	mdsPhase(t, "renew_tickets", func() {
+		// Renewal: tickets renewed in session and rotating secrets refreshed
+		// while the daemon stays a standby.
+		renewed := time.Now().Add(3*ttl + time.Minute)
+		for daemon.State().Renewals == 0 {
+			if !pollAgain(renewed, time.Second) {
+				break
+			}
+		}
+		keysAfter, err := daemon.WaitRotatingKeys(ctx, keysBefore.Generation)
+		if s := daemon.State(); err != nil || s.Renewals == 0 || s.Err != nil {
+			t.Fatal("ticket renewal or rotating refresh", s.Renewals, err, s.Err)
+		}
+		beforeRenewal := consumer.beat(ctx, nil)
+		consumer.until(t, ctx, "a beacon reply after renewal", func() bool { _, ok := consumer.replies[beforeRenewal]; return ok })
+		t.Logf("renewals %d, rotating generation %d -> %d (max version %d)", daemon.State().Renewals, keysBefore.Generation, keysAfter.Generation, keysAfter.MaxVersion)
+	})
+	mdsPhase(t, "replace_monitor_connection", func() {
+		// Connection loss: close the MON connection under the daemon.
+		firstSession := daemon.State().Monitor.Generation
+		connsMu.Lock()
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+		connsMu.Unlock()
+		consumer.until(t, ctx, "a reply on the replacement MON session", func() bool {
+			for _, generation := range consumer.replies {
+				if generation > firstSession {
+					return true
+				}
+			}
+			return false
+		})
+		if daemon.Identity().GlobalID != gid || daemon.State().Err != nil {
+			t.Fatal("reconnection changed the daemon", daemon.Identity(), daemon.State().Err)
+		}
+		awaitFSDump(t, ctx, controlDir, "mds-role-reconnected", func(d nativeFSDump) bool {
+			info, fs, ok := d.find(gid)
+			return ok && fs == 0 && info.State == "up:standby"
+		})
+		t.Logf("MON session %d replaced by %d under GID %d; still up:standby", firstSession, daemon.State().Monitor.Generation, gid)
+	})
+	mdsPhase(t, "take_rank_zero", func() {
+		// Rank identity: the MON assigns rank 0 to the Go GID.
+		if r := mdsRole(t, ctx, controlDir, "mds-role-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
+			t.Fatal("fail the stock MDS", r.Error)
+		}
+		var ranked mds.RoleMap
+		consumer.until(t, ctx, "rank 0", func() bool {
+			for _, m := range consumer.maps {
+				if m.Self != nil && m.Self.GID == gid && m.Self.Rank == 0 {
+					ranked = m
+					return true
+				}
+			}
+			return false
+		})
+		if ranked.Self.State != mdsStateReplay || ranked.Update.Map.Name != started.Filesystem || ranked.NullEpoch {
+			t.Fatalf("rank assignment %+v in %q epoch %d", *ranked.Self, ranked.Update.Map.Name, ranked.Update.Epoch)
+		}
+		t.Logf("MDSMap %s epoch %d: GID %d rank %d state %d incarnation %d", ranked.Update.Map.Name, ranked.Update.Epoch, gid, ranked.Self.Rank, ranked.Self.State, ranked.Self.Incarnation)
+		if err := daemon.SetMessengerName(0); err != nil {
+			t.Fatal(err)
+		}
+		consumer.mu.Lock()
+		h = consumer.handle
+		consumer.mu.Unlock()
+		if err := h.SendLoadTargets(ctx, cephmds.LoadTargets{GlobalID: gid, Targets: []int32{0}}); err != nil {
+			t.Fatal(err)
+		}
+		dump = awaitFSDump(t, ctx, controlDir, "mds-role-ranked", func(d nativeFSDump) bool {
+			info, fs, ok := d.find(gid)
+			return ok && fs == started.FSCID && info.Rank == 0 && info.State == "up:replay" && slices.Equal(info.ExportTargets, []int{0})
+		})
+		t.Logf("FSMap epoch %d: GID %d rank 0 up:replay in filesystem %d, export_targets [0]", dump.Epoch, gid, started.FSCID)
+	})
+	mdsPhase(t, "restore_stock_rank", func() {
+		// The Go GID is failed; a non-boot beacon from it is then answered with
+		// the null map.
+		if r := mdsRole(t, ctx, controlDir, "mds-role-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
+			t.Fatal("fail the Go MDS", r.Error)
+		}
+		consumer.until(t, ctx, "the null MDSMap of the largest epoch", func() bool {
+			return slices.ContainsFunc(consumer.maps, func(m mds.RoleMap) bool {
+				return m.NullEpoch && m.Update.Epoch == math.MaxUint32 && m.Self == nil
+			})
+		})
+		t.Log("the MON answered the failed GID's beacon with the null MDSMap")
+		stopRun()
+		if restored := mdsRole(t, ctx, controlDir, "mds-role-restore", "restore"); restored.Error != "" {
+			t.Fatal("the stock MDS did not take rank 0 back", restored.Error)
+		} else {
+			t.Logf("stock MDS active again: %v", restored.Active)
+		}
+		if s := daemon.State(); s.Err != nil {
+			t.Fatal("daemon ended", s.Err)
+		}
+		_ = daemon.Close()
 
-	finish, err := mgrPeerMDS(ctx, controlDir, "mds-role-finish", "finish")
-	finished = true
-	if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
-		t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)
-	}
-	t.Logf("cleanup: filesystem and pools removed, pool deletion %q, %d MDS container(s) gone", finish.Cleanup.PoolDeletionAfter, finish.Cleanup.Containers)
+		finish, err := mgrPeerMDS(ctx, controlDir, "mds-role-finish", "finish")
+		finished = true
+		if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
+			t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)
+		}
+		t.Logf("cleanup: filesystem and pools removed, pool deletion %q, %d MDS container(s) gone", finish.Cleanup.PoolDeletionAfter, finish.Cleanup.Containers)
+	})
 }
 
 // hexUUID parses the canonical FSID text into its 16 bytes.
