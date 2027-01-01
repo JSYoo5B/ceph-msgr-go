@@ -231,11 +231,12 @@ tests passed. If finalization failed, look in the job log for that attempt.
 A retry cannot recover an artifact that was never finalized.
 
 If the log says the artifact was successfully finalized but the readback
-cannot find its ID, the artifact list may be behind. The job retries the
-lookup of that same ID after two seconds and then after eight more seconds.
-A lookup error followed by a successful readback and result check needs
-no test rerun. A third lookup failure fails the job. A failure after the
-download starts, a digest mismatch or an invalid result fails immediately.
+cannot find its ID, the artifact list may be behind. The downloader can
+miss the ID in the initial list or in a second lookup after creating the
+destination. If no file arrived, the job retries the same ID after two
+seconds and then after eight more seconds. A third failure fails the job.
+The job downloads the ZIP intact. A partial file, a digest mismatch, a
+damaged ZIP or an invalid result fails the job without another read.
 Use the ID in the upload log to check the archive separately.
 
 ## Tested releases
@@ -356,8 +357,13 @@ oldest recorded run per patch and flags cases that have never run.
 Record reads retained results from every attempt of the same workflow run.
 It compares the plan with the run's jobs across all attempts. A reused job
 keeps its start and end times, so its first appearance identifies the upload.
-Each new execution needs its own results. If the latest result of a planned
-job is missing or incomplete, Record leaves the ledger and checkpoint unchanged.
+Record also lists the run's artifacts independently of the download. Each
+unrecorded upload must have a nonempty download directory. An interrupted
+job can upload diagnostics before it writes `results.json`. Those diagnostics
+stay available but add no observation when a later execution supplies the
+report. A missing download, an invalid report from any unrecorded attempt
+or a missing report for a planned job's latest execution leaves the ledger
+and checkpoint unchanged.
 A recorded failure is a valid observation and keeps its retry priority.
 Record commits the last native attempt counted for that run in `attempts.json`
 alongside the ledger. Retrying Record alone recovers unpublished results.

@@ -29,9 +29,9 @@ runs:
       env:
         ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
       run: test -n "$ARTIFACT_ID"
-    # The ID lookup lists artifacts once. A new ID can be absent for
-    # that first lookup. The pinned action creates the destination only
-    # after finding the ID, before extraction and digest verification.
+    # The downloader creates the directory between its list and ID lookups.
+    # Save the ZIP intact so even an invalid archive leaves a file before
+    # digest verification. Only an absent or empty destination can retry.
     - name: Read back the finalized artifact (1/3)
       id: readback
       continue-on-error: true
@@ -39,17 +39,18 @@ runs:
       with:
         artifact-ids: ${{ steps.upload.outputs.artifact-id }}
         digest-mismatch: error
+        skip-decompress: true
         merge-multiple: true
         path: ${{ runner.temp }}/saved
     - name: Retry only a failed lookup
       if: steps.readback.outcome == 'failure'
       shell: bash
       run: |
-        if [[ -e "$RUNNER_TEMP/saved" ]]; then
+        if [[ -e "$RUNNER_TEMP/saved" ]] && ! rmdir "$RUNNER_TEMP/saved"; then
           echo "::error::Artifact download or digest check failed after lookup. See the preceding step."
           exit 1
         fi
-        echo "::warning::Artifact lookup failed after upload. Retrying the same ID in 2 seconds."
+        echo "::warning::No archive received after upload. Retrying the same ID in 2 seconds."
         sleep 2
     - name: Read back the finalized artifact (2/3)
       if: steps.readback.outcome == 'failure'
@@ -59,17 +60,18 @@ runs:
       with:
         artifact-ids: ${{ steps.upload.outputs.artifact-id }}
         digest-mismatch: error
+        skip-decompress: true
         merge-multiple: true
         path: ${{ runner.temp }}/saved
     - name: Retry only a failed lookup
       if: steps.retry.outcome == 'failure'
       shell: bash
       run: |
-        if [[ -e "$RUNNER_TEMP/saved" ]]; then
+        if [[ -e "$RUNNER_TEMP/saved" ]] && ! rmdir "$RUNNER_TEMP/saved"; then
           echo "::error::Artifact download or digest check failed after lookup. See the preceding step."
           exit 1
         fi
-        echo "::warning::Artifact lookup failed after upload. Retrying the same ID in 8 seconds."
+        echo "::warning::No archive received after upload. Retrying the same ID in 8 seconds."
         sleep 8
     - name: Read back the finalized artifact (3/3)
       if: steps.retry.outcome == 'failure'
@@ -77,10 +79,12 @@ runs:
       with:
         artifact-ids: ${{ steps.upload.outputs.artifact-id }}
         digest-mismatch: error
+        skip-decompress: true
         merge-multiple: true
         path: ${{ runner.temp }}/saved
     - name: Check the saved results against the plan
       shell: bash
       env:
         JOB: ${{ inputs.job }}
-      run: python3 .github/scripts/native_results.py "$JOB" "$RUNNER_TEMP/saved/results.json"
+        DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+      run: python3 .github/scripts/native_results.py "$JOB" "$RUNNER_TEMP/saved" "$DIGEST"

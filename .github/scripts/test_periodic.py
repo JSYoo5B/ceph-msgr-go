@@ -76,6 +76,40 @@ class Plan(unittest.TestCase):
 
 
 class Record(unittest.TestCase):
+    def test_diagnostics_only_upload_needs_a_complete_retry(self):
+        job, = periodic.tests.matrix([("20.2.6", [periodic.tests.job(["A"], "rotation", "20.2.6")])])
+        rows = [{"name": title, "run_attempt": n, "started_at": f"start {n}", "completed_at": f"end {n}"}
+                for title, n in [("Plan", 1), (job["title"], 1), (job["title"], 2)]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, retry = [root / f"attempt-{n}-{job['artifact']}" for n in (1, 2)]
+            uploads = [{"artifacts": [{"name": path.name} for path in (first, retry)]}]
+            checkpoint = {}
+
+            def collect():
+                return periodic.unrecorded(root, "123", checkpoint, [job], [{"jobs": rows}], uploads)
+
+            for path in (first, retry):
+                path.mkdir()
+                (path / "fixture.log").write_text("interrupted")
+            report = {**job, "finished": "2027-01-01T12:00:00Z", "results": {"A": {"result": "pass", "seconds": 5}}}
+            (first / "results.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "attempt-2-20.2.6 rotation"):
+                collect()
+            (retry / "results.json").write_text(json.dumps(report))
+            (first / "results.json").write_text("{")
+            with self.assertRaises(json.JSONDecodeError):
+                collect()
+            (first / "results.json").unlink()
+            (first / "fixture.log").unlink()
+            with self.assertRaisesRegex(ValueError, "attempt-1-20.2.6 rotation"):
+                collect()
+            (first / "fixture.log").write_text("interrupted")
+            self.assertEqual(checkpoint, {})
+            self.assertEqual(collect(), [report])
+            self.assertEqual(checkpoint, {"123": 2})
+            self.assertEqual(collect(), [])
+
     def test_record_only_retry_and_partial_native_reruns(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(periodic, "automatic", return_value=RELEASES):
             root = Path(directory)
@@ -87,10 +121,12 @@ class Record(unittest.TestCase):
 
             plan = [rotation("18.2.4"), rotation("19.2.8")]
             latest = {"Plan": 1, **{job["title"]: 1 for job in plan}}
+            retained = []
 
             def save(attempt, release, result, finished):
                 path = root / "results" / ("attempt-%d-%s rotation" % (attempt, release))
                 path.mkdir(parents=True, exist_ok=True)
+                retained.append({"name": path.name})
                 job = {**rotation(release), "finished": finished, "results": {"Test00": {"result": result, "seconds": 10}}}
                 (path / "results.json").write_text(json.dumps(job))
 
@@ -102,9 +138,11 @@ class Record(unittest.TestCase):
                 copies = [{**row, "run_attempt": max(latest.values())} for row in rows
                           if row["run_attempt"] < max(latest.values())]
                 jobs.write_text(json.dumps([{"jobs": copies}, {"jobs": rows}]))
+                uploads = root / "uploads.json"
+                uploads.write_text(json.dumps([{"artifacts": retained[:2]}, {"artifacts": retained[2:]}]))
                 periodic.main(["record", "--ledger", str(ledger), "--table", str(table),
                                "--run-id", run, "--artifacts", str(root / "results"),
-                               "--plan", json.dumps(plan), "--jobs", str(jobs)])
+                               "--plan", json.dumps(plan), "--jobs", str(jobs), "--uploads", str(uploads)])
                 return json.loads(ledger.read_text())
 
             # Record failed before publishing. Attempt 2 has no native jobs.
@@ -135,6 +173,14 @@ class Record(unittest.TestCase):
                 retry()
             self.assertEqual(json.loads((root / "attempts.json").read_text()), {"123": 1})
             save(10, "18.2.4", "pass", "2026-12-31T12:00:00Z")
+            # A later pass cannot hide the loss of an unpublished failure.
+            failure = root / "results" / "attempt-3-18.2.4 rotation"
+            failure.rename(root / "missing")
+            with self.assertRaisesRegex(ValueError, "attempt-3-18.2.4 rotation"):
+                retry()
+            self.assertEqual(json.loads(ledger.read_text()), first)
+            self.assertEqual(json.loads((root / "attempts.json").read_text()), {"123": 1})
+            (root / "missing").rename(failure)
             damaged = root / "results" / "attempt-10-18.2.4 rotation" / "results.json"
             original = damaged.read_bytes()
             damaged.write_bytes(b"{")
@@ -157,6 +203,7 @@ class Record(unittest.TestCase):
             # count without restoring a failure from before the latest pass.
             for path in (root / "results").glob("*/results.json"):
                 path.unlink()
+            retained.clear()
             plan.pop()
             latest = {"Plan": 1, plan[0]["title"]: 1}
             save(1, "18.2.4", "fail", "2026-12-31T11:00:00Z")
@@ -179,8 +226,8 @@ class Record(unittest.TestCase):
                 result = {job["cases"][0]: {"result": "fail" if n == 1 else "pass", "seconds": 5}}
                 (path / "results.json").write_text(json.dumps({**job, "finished": "2027-01-01T12:00:00Z", "results": result}))
             with self.assertRaisesRegex(ValueError, "missing job"):
-                periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs[:-1]}])
-            saved = periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs}])
+                periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs[:-1]}], [])
+            saved = periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs}], [])
             self.assertEqual([row["cases"] for row in saved], [["A"], ["B"]])
             self.assertEqual(saved[0]["results"]["A"]["result"], "fail")
 

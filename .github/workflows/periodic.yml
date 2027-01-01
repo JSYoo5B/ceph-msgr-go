@@ -116,17 +116,19 @@ jobs:
           # Record may be the only job retried. Keep each attempt in its own directory.
           pattern: attempt-*-*
           path: results
-      - name: List all attempts of each native job
+      - name: List all attempts and their retained artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/jobs.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/uploads.json"
       - name: Add the results
         env:
           PLAN: ${{ needs.plan.outputs.jobs }}
         run: |
           python3 .github/scripts/periodic.py record --ledger history/periodic.json --table history/README.md \
-            --run-id "$GITHUB_RUN_ID" --artifacts results --plan "$PLAN" --jobs "$RUNNER_TEMP/jobs.json"
+            --run-id "$GITHUB_RUN_ID" --artifacts results --plan "$PLAN" --jobs "$RUNNER_TEMP/jobs.json" \
+            --uploads "$RUNNER_TEMP/uploads.json"
           cat history/README.md >> "$GITHUB_STEP_SUMMARY"
           cd history
           git config user.name 'github-actions[bot]'
