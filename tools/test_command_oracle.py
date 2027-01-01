@@ -43,16 +43,21 @@ class CommandOracles(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "integration/cluster.sh").read_text()
         start = script.index("\n", script.index("python3 - /out/tell-oracle-mon.json")) + 1
         check = compile(script[start:script.index("\nPY\n", start)], "cluster.sh", "exec")
-        pin = native_env.RELEASES["quincy"]
-        version = self.out / "version.json"
-        version.write_text("{}")
-        fields = dict(version=pin["version"], release="quincy", release_type=ProbeString("stable"))
-        with patch.object(native_env, "selected_release", return_value=pin), \
-                patch.object(sys, "argv", ["-", str(version)]), patch.object(sys, "path", sys.path.copy()), \
-                patch.object(json, "loads", return_value=fields):
+        mon, mgr = native_env.RELEASES["squid"], native_env.RELEASES["quincy"]
+        pins = {"mon.a": mon, "mgr.b": mgr}
+        fields = {}
+        for daemon, pin in pins.items():
+            fields[daemon.encode()] = dict(version=pin["version"], release=pin["family"], release_type=ProbeString("stable"))
+            (self.out / daemon).write_bytes(daemon.encode())
+        argv = ["-", str(self.out / "mon.a"), str(self.out / "mgr.b"), "b"]
+        with patch.object(native_env, "observed_release", side_effect=lambda name, out: pins[name]), \
+                patch.object(sys, "argv", argv), patch.object(sys, "path", sys.path.copy()), \
+                patch.object(json, "loads", side_effect=fields.__getitem__):
             exec(check, {})
+            with patch.dict(fields, {b"mgr.b": fields[b"mon.a"]}), self.assertRaisesRegex(SystemExit, "differs from selected release"):
+                exec(check, {})
             for invalid in ("", "a" * 129, "a\x1f", "a\x7f", "aé"):
-                fields["release_type"] = ProbeString(invalid)
+                fields[b"mgr.b"]["release_type"] = ProbeString(invalid)
                 with self.subTest(invalid), self.assertRaisesRegex(SystemExit, "bounded printable"):
                     exec(check, {})
 
