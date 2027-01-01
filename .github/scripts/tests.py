@@ -605,6 +605,10 @@ def run_case(case, release, evidence, deadline, served=()):
     """Start the cluster of one case and run its tests. Returns its record."""
     compared = "osd_native_clients" in case.words and release == DEFAULT
     environment = {name: value for name, value in os.environ.items() if not name.startswith("CEPH_MSGR_")}
+    # An exported tree has no Git metadata. The soak fixture validates
+    # this revision and checks it against HEAD when running in a checkout.
+    if "osd_soak" in case.words and "CEPH_MSGR_TEST_SOURCE_SHA" in os.environ:
+        environment["CEPH_MSGR_TEST_SOURCE_SHA"] = os.environ["CEPH_MSGR_TEST_SOURCE_SHA"]
     environment.update(case_environment(case, release), CEPH_MSGR_TEST_DIAGNOSTICS=str(evidence),
                        CEPH_MSGR_JOB_DEADLINE=str(int(deadline)), **(native_clients() if compared else {}))
     print("\n=== %s on %s" % (case.name, release), flush=True)

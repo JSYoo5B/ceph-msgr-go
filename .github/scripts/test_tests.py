@@ -934,6 +934,15 @@ esac""" % (root, root)}.items():
         self.assertEqual(self.environment["CEPH_MSGR_TEST_RUN"], "^TestCephAIntegration$")
         self.assertNotIn("CEPH_MSGR_TEST_OSD", self.environment, "nothing is inherited")
 
+    def test_only_a_soak_inherits_the_exported_revision(self):
+        key = "CEPH_MSGR_TEST_SOURCE_SHA"
+        with mock.patch.dict(os.environ, {key: "a" * 40}):
+            self.assertEqual(self.run_job(self.PASSED, words=["osd_soak=4m"]), [])
+            self.assertEqual(self.environment[key], "a" * 40)
+            self.assertNotIn("CEPH_MSGR_TEST_OSD", self.environment)
+            self.assertEqual(self.run_job(self.PASSED), [])
+            self.assertNotIn(key, self.environment)
+
     def test_a_failure_says_how_to_run_it_again(self):
         problems = self.run_job(self.PASSED.replace("--- PASS", "    --- FAIL: TestCephAIntegration/sub (0.10s)\n--- FAIL"), code=1)
         self.assertEqual(problems, ["TestCephAIntegration/sub: fail", "TestCephAIntegration: fail"])

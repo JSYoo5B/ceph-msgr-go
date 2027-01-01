@@ -547,8 +547,8 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 		{name: "FAILOK clear on missing object then set creates", object: absent[1], absent: true, results: []int32{-2, 0},
 			ops:   []osd.Operation{{Code: osd.ClearOmap, Flags: osd.FailOK}, set(cephosd.OmapEntry{Key: "created", Value: []byte("1")})},
 			apply: func(o string) { models[o], headers[o] = map[string][]byte{"created": []byte("1")}, []byte{} }},
-		{name: "remove on missing object is known ENOENT", object: absent[2], code: -2, ops: []osd.Operation{remove("a")}},
-		{name: "clear on missing object is known ENOENT", object: absent[2], code: -2, ops: []osd.Operation{clear}},
+		{name: "remove on missing object is known ENOENT", object: absent[2], code: -2, results: []int32{-2}, ops: []osd.Operation{remove("a")}},
+		{name: "clear on missing object is known ENOENT", object: absent[2], code: -2, results: []int32{-2}, ops: []osd.Operation{clear}},
 		{name: "header before clear", object: main, ops: []osd.Operation{setHeader([]byte("before-clear"))}, apply: func(o string) { headers[o] = []byte("before-clear") }},
 		{name: "clear removes values and header", object: main, ops: []osd.Operation{clear}, apply: func(o string) { models[o], headers[o] = map[string][]byte{}, []byte{} }},
 		{name: "header read after clear is empty", object: main, ops: []osd.Operation{getHeader}, reads: func(t *testing.T, reply osd.Reply, before omapWriteState) {
