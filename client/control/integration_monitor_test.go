@@ -17,9 +17,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephRepeatedMonitorRecoveryIntegration checks valid responses across

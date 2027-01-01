@@ -29,20 +29,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-)
-
-// MDS daemon states (MDSMap::DaemonState, include/ceph_fs.h).
-const (
-	mdsStateBoot     = -4
-	mdsStateStandby  = -5
-	mdsStateCreating = -6
-	mdsStateStarting = -7
-	mdsStateReplay   = 8
-	mdsStateResolve  = 9
-	mdsStateRejoin   = 11
 )
 
 // mdsRoleReceipt is the public receipt of the fixture control mds-role
@@ -190,7 +178,7 @@ func (c *mdsRoleConsumer) record(m mds.ControlMessage) {
 		if !m.MDSMap.NullEpoch && m.MDSMap.Update.Epoch > c.epoch {
 			c.epoch = m.MDSMap.Update.Epoch
 		}
-		if self := m.MDSMap.Self; self != nil && self.State != c.state && self.State != mdsStateBoot {
+		if self := m.MDSMap.Self; self != nil && self.State != c.state && self.State != cephmds.StateBoot {
 			// The consumer follows the state the MON published.
 			c.state = self.State
 		}
@@ -458,7 +446,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal("capless MDS key", err)
 			}
-			c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
+			c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: beaconBase(capless), state: cephmds.StateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 			c.base.GlobalID = d.Identity().GlobalID
 			run, stop := context.WithCancel(ctx)
 			defer cleanuptest.Close(d)
@@ -546,7 +534,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 	}()
 
-	consumer := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
+	consumer := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, base: beaconBase(name), state: cephmds.StateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 	consumer.base.GlobalID = gid
 	run, stopRun := context.WithCancel(ctx)
 	defer stopRun()
@@ -567,7 +555,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		t.Logf("FSMap epoch %d: mds.%s GID %d up:standby at %v", dump.Epoch, name, gid, info.Addrs.Addrvec)
 		consumer.until(t, ctx, "its standby entry", func() bool {
 			self, null := consumer.lastSelf()
-			return self != nil && !null && self.GID == gid && self.State == mdsStateStandby && self.Rank == -1
+			return self != nil && !null && self.GID == gid && self.State == cephmds.StateStandby && self.Rank == -1
 		})
 		// The consumer now beacons in the standby state the MON published.
 		standbySeq := consumer.beat(ctx, nil)
@@ -758,7 +746,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 			}
 			return false
 		})
-		if ranked.Self.State != mdsStateReplay || ranked.Update.Map.Name != started.Filesystem || ranked.NullEpoch {
+		if ranked.Self.State != cephmds.StateReplay || ranked.Update.Map.Name != started.Filesystem || ranked.NullEpoch {
 			t.Fatalf("rank assignment %+v in %q epoch %d", *ranked.Self, ranked.Update.Map.Name, ranked.Update.Epoch)
 		}
 		t.Logf("MDSMap %s epoch %d: GID %d rank %d state %d incarnation %d", ranked.Update.Map.Name, ranked.Update.Epoch, gid, ranked.Self.Rank, ranked.Self.State, ranked.Self.Incarnation)

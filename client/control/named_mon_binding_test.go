@@ -3,12 +3,13 @@ package control
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T) {

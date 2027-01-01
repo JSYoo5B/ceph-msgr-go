@@ -8,18 +8,17 @@ import (
 	"sync"
 	"time"
 
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MaxServices bounds the service registrations one client holds open. Further opens return messenger.ErrLimitExceeded.
+// MaxServices limits the number of open registrations per client. Further
+// opens return messenger.ErrLimitExceeded.
 const MaxServices = 16
 
 var (

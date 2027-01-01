@@ -3,17 +3,17 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -155,7 +155,7 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	if err := wrong.FlushJournal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, pw, mdsproto.SessionRequestFlushMDLog)
+	mdsSessionNext(t, pw, cephmds.SessionRequestFlushMDLog)
 	closed := make(chan error, 1)
 	go func() { closed <- wrong.Close(ctx) }()
 	mdsSessionNext(t, pw, cephmds.SessionRequestClose)

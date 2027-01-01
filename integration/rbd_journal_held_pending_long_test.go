@@ -509,14 +509,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		if len(before) != entry.Offset {
 			t.Fatal("a pending entry's offset is not its journal object's size", entry.Object)
 		}
-		// The entry's bytes are the input's after the soft limit and the
-		// bufferlist's length.
 		// The epoch each append names: the one the subject read, eight above
 		// it for an append held for its map.
 		named := h.SentAtEpoch
 		if hold == rbdJournalHoldMap {
 			named += rbdJournalForcedPendingEpochs
 		}
+		// The entry's bytes are the input's after the soft limit and the
+		// bufferlist's length.
 		p.Calls = append(p.Calls, rbdJournalHeldCall{Label: fmt.Sprintf("journal_append_%d", i), Phase: phases[i], Entry: entry, Hold: hold, NamedEpoch: named, BeforeSize: o.Size,
 			BeforeSHA256: rbdDigest(before), AppliedSHA256: rbdDigest(append(slices.Clone(before), input[12:]...))})
 		inputs = append(inputs, input)
@@ -632,8 +632,6 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		}
 		return true
 	}
-	// settle records what the caller of entry i was told, once its call
-	// returned within bound.
 	// told records what the caller of entry i was told about its one
 	// invocation.
 	told := func(i int, reply osd.Reply, err error) {
@@ -646,6 +644,8 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			p.Calls[i].Outcome.OperationCode = &reply.Operations[0].Result
 		}
 	}
+	// settle records what the caller of entry i was told, once its call
+	// returned within bound.
 	settle := func(t *testing.T, i int, bound time.Duration) {
 		t.Helper()
 		c := calls[i]

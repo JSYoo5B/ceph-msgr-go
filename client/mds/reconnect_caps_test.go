@@ -3,16 +3,16 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // This is a synthetic peer fixture, not a native interoperability claim.
@@ -220,8 +220,8 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 }
 
 func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *testing.T) {
-	for _, op := range []uint32{cephmds.SessionClose, mdsproto.SessionReject} {
-		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
+	for _, op := range []uint32{cephmds.SessionClose, cephmds.SessionReject} {
+		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", cephmds.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
 			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {

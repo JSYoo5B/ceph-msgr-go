@@ -3,12 +3,12 @@ package mds
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -24,7 +24,7 @@ func testBeacon(state int32) cephmds.Beacon {
 			ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}},
 			Incompatible:       cephmds.FeatureSet{Mask: 0x6, Names: []cephmds.NamedFeature{{ID: 1, Name: "base v0.20"}, {ID: 2, Name: "client writeable ranges"}}},
 		},
-		Health:      []cephmds.HealthMetric{{Type: 3, Severity: cephmds.HealthWarn, Message: "slow", Metadata: map[string]string{"b": "2", "a": "1"}}},
+		Health:      []cephmds.HealthMetric{{Type: 3, Severity: ceph.HealthWarn, Message: "slow", Metadata: map[string]string{"b": "2", "a": "1"}}},
 		MDSFeatures: 0x3fff, FS: "cephfs",
 	}
 	b.FSID[0], b.FSID[15] = 0xaa, 0x55

@@ -2,10 +2,11 @@ package daemontest
 
 import (
 	"bytes"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestRotatingReplyKeepsEachSecret(t *testing.T) {

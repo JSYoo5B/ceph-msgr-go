@@ -5,15 +5,16 @@ import (
 )
 
 // OSD reply completion flags (CEPH_OSD_FLAG_ACK, _ONNVRAM, _ONDISK) of an
-// MOSDOpReply. They are native OSD flags, not Messenger ACKs; ONDISK is a
-// server completion report whose persistence depends on its store.
+// MOSDOpReply and the one-byte MOSDRepOp and MOSDRepOpReply fields.
+// A stock replica reports ONDISK from its store's commit callback. These
+// untyped bits fit both field widths and are independent of Messenger ACKs.
 const (
 	// FlagAck identifies the Ack completion flag.
-	FlagAck uint64 = 0x0001
+	FlagAck = 0x0001
 	// FlagOnNVRAM identifies the OnNVRAM completion flag.
-	FlagOnNVRAM uint64 = 0x0002
+	FlagOnNVRAM = 0x0002
 	// FlagOnDisk identifies the OnDisk completion flag.
-	FlagOnDisk uint64 = 0x0004
+	FlagOnDisk = 0x0004
 )
 
 // NoSnap is CEPH_NOSNAP: the head snap id, and the head entry ID in a

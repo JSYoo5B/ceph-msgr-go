@@ -31,21 +31,12 @@ type MonGetOSDMap struct {
 	IncrementalFirst, IncrementalLast uint32
 }
 
-// MonSubscription is one MMonSubscribe entry: the topic, the requested
-// start (0 for the latest full map, otherwise the next epoch wanted) and
-// the raw flags (CEPH_SUBSCRIBE_ONETIME is 1).
-type MonSubscription struct {
-	Topic string
-	Start uint64
-	Flags uint8
-}
-
 // MonSubscribe is a received MMonSubscribe 3/1 (SUBSCRIBE2, which every
 // session of this role negotiates): entries in ascending topic order and
 // the sender's hostname. A stock MON adds or replaces only the named
 // topics; an omitted topic is not an unsubscription.
 type MonSubscribe struct {
-	Entries  []MonSubscription
+	Entries  []SubscribeItem
 	Hostname string
 }
 

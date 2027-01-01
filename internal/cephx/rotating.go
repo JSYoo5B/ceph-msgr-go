@@ -1,10 +1,10 @@
 package cephx
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"slices"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,11 +22,12 @@ import (
 // Auth.cc). The native set holds three keys: previous, current and next.
 
 const (
-	// requestAuthSessionKey and requestRotatingKey are the CephX request
+	// requestAuthSessionKey and RequestRotatingKey are the CephX request
 	// types of CephxProtocol.h (CEPHX_GET_AUTH_SESSION_KEY, _ROTATING_KEY).
 	requestAuthSessionKey uint16 = 0x0100
-	requestRotatingKey    uint16 = 0x0400
-	usageRotatingSecret   uint32 = 0x20
+	// RequestRotatingKey identifies a request for rotating service secrets.
+	RequestRotatingKey  uint16 = 0x0400
+	usageRotatingSecret uint32 = 0x20
 	// rotatingKeyCount is Auth.h KEY_ROTATE_NUM.
 	rotatingKeyCount = 3
 	// maxRotatingKeys bounds a decoded set. The native set never exceeds
@@ -42,7 +43,7 @@ var ErrRotating = ceph.ErrRotating
 // CephX request header alone.
 func RotatingRequest() []byte {
 	e := wire.Encoder{}
-	e.U16(requestRotatingKey)
+	e.U16(RequestRotatingKey)
 	return e.Data
 }
 
@@ -82,7 +83,7 @@ func DecodeRotatingReply(resultBL []byte, principal Key) (RotatingSecrets, error
 	if err := d.Err(); err != nil {
 		return RotatingSecrets{}, err
 	}
-	if typ != requestRotatingKey {
+	if typ != RequestRotatingKey {
 		return RotatingSecrets{}, ErrRotating
 	}
 	if status != 0 {

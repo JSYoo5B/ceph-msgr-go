@@ -3,14 +3,14 @@ package mds
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -71,7 +71,7 @@ func sameMDSRoleMessage(t *testing.T, name string, got, native message.Message) 
 func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 	vectors := mdsRoleVectors(t)
 	fsid := [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
-	health := []cephmds.HealthMetric{{Type: 1, Severity: cephmds.HealthWarn, Message: "behind on trimming", Metadata: map[string]string{"num_segments": "42", "max_segments": "8"}}}
+	health := []cephmds.HealthMetric{{Type: 1, Severity: ceph.HealthWarn, Message: "behind on trimming", Metadata: map[string]string{"num_segments": "42", "max_segments": "8"}}}
 	for _, tc := range []struct {
 		name    string
 		state   int32

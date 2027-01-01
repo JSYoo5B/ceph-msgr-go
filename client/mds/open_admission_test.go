@@ -2,9 +2,10 @@ package mds
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
 )
 
 func TestOpeningAdmissionLeavesSessionUnlocked(t *testing.T) {

@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
 	"math"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func (s *gcmState) seal(p []byte) ([]byte, error) {

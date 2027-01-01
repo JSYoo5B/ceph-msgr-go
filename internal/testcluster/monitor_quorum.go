@@ -20,9 +20,8 @@ type MonitorElectionMember struct {
 	Rank uint32 `json:"rank"`
 }
 
-// MonitorElectionExpectation is what a test asks the fixture's settled
-// election barrier for: the
-// cluster, the MON map epoch and members, the quorum names and the phase.
+// MonitorElectionExpectation specifies the cluster, MON map epoch and
+// members, quorum names and phase required at the election barrier.
 // Label "baseline" is the full owned quorum before a fault, "degraded" the
 // majority that remains while the test holds the other MONs stopped or
 // paused, and "restarted" or "resumed" the full owned quorum after the

@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -119,10 +118,10 @@ func DecodeMonSubscribe(m message.Message, limit uint32) (s cephmon.MonSubscribe
 		return s, err
 	}
 	n := d.Count(4+9, codec.MaxMonEntries)
-	s.Entries = make([]cephmon.MonSubscription, 0, n)
+	s.Entries = make([]cephmon.SubscribeItem, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		e := cephmon.MonSubscription{Topic: d.String(), Start: d.U64(), Flags: d.U8()}
-		if i > 0 && e.Topic <= s.Entries[i-1].Topic {
+		e := cephmon.SubscribeItem{What: d.String(), Start: d.U64(), Flags: d.U8()}
+		if i > 0 && e.What <= s.Entries[i-1].What {
 			d.Fail(fmt.Errorf("%w: topics are not strictly ascending", message.ErrFrame))
 		}
 		s.Entries = append(s.Entries, e)

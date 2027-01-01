@@ -8,10 +8,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func setChunkWireInput(op Operation) osdproto.SetChunkInput {
@@ -209,7 +208,13 @@ func copyFromWireInput(op Operation) osdproto.CopyFromInput {
 	if in == (CopyFromInput{}) {
 		return osdproto.CopyFromInput{}
 	}
-	out := osdproto.CopyFromInput{Object: in.SourceName, Locator: cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1}, Snap: in.SourceSnapshot, Version: in.SourceVersion, SourceFadvise: uint32(in.SourceFadvise)}
+	out := osdproto.CopyFromInput{
+		Object:        in.SourceName,
+		Locator:       cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1},
+		Snap:          in.SourceSnapshot,
+		Version:       in.SourceVersion,
+		SourceFadvise: uint32(in.SourceFadvise),
+	}
 	if in.TruncateSequence != 0 || in.TruncateSize != 0 {
 		out.Flags = osdproto.CopyFromTruncateSequence
 		out.TruncateSequence, out.TruncateSize = in.TruncateSequence, in.TruncateSize

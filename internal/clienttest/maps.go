@@ -5,13 +5,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MonMap returns a MonMap message front for release and fsid with one MON.
 func MonMap(release uint8, fsid [16]byte) []byte {
-	return MonMapAddresses(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}})
+	return MonMapAddresses(release, fsid, []ceph.Address{{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}})
 }
 
 // MonMapAddresses returns a MonMap message front whose MON has addresses.
@@ -69,7 +68,7 @@ func MonMapAuthEpoch(release uint8, fsid [16]byte, addresses []ceph.Address, epo
 // EpochMonMap returns a Tentacle MonMap message front for fsid {1} with an
 // explicit epoch and auth epoch.
 func EpochMonMap(epoch, authEpoch uint32) []byte {
-	return MonMapAuthEpoch(20, [16]byte{1}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, epoch, authEpoch)
+	return MonMapAuthEpoch(20, [16]byte{1}, []ceph.Address{{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, epoch, authEpoch)
 }
 
 // MgrMap returns a MgrMap message front whose available active MGR "a" has
@@ -80,7 +79,7 @@ func MgrMap(epoch uint32, id uint64, port uint16) []byte {
 
 // Manager encodes the MgrMap published by this MON.
 func (p Release) Manager(epoch uint32, id uint64, port uint16) []byte {
-	return p.managerMap(epoch, id, true, []ceph.Address{{Type: 2, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), port)}})
+	return p.managerMap(epoch, id, true, []ceph.Address{{Type: ceph.AddressMsgr2, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), port)}})
 }
 
 // MgrMapAddresses returns a MgrMap message front whose available active MGR

@@ -26,10 +26,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // MON-role quorum, synchronization and service messages against stock
@@ -185,28 +184,28 @@ type monServicePlan struct {
 	Log                 cephmon.LogEntry
 }
 
-func (f *fakeMon) pushService(id mon.PeerIdentity, s cephmon.MonSubscription, send func(uint64, mon.Outbound)) {
+func (f *fakeMon) pushService(id mon.PeerIdentity, s cephmon.SubscribeItem, send func(uint64, mon.Outbound)) {
 	plan := f.plan
-	epoch := plan.Epochs[s.Topic]
+	epoch := plan.Epochs[s.What]
 	if epoch != 0 && s.Start > uint64(epoch) {
 		return
 	}
-	if s.Topic == "mdsmap" {
+	if s.What == "mdsmap" {
 		if strings.HasPrefix(id.Entity, "mds.") {
-			send(0, mon.NewOutbound(cephmon.MonMDSMap{FSID: f.fsid, Epoch: epoch, Map: plan.Maps[s.Topic], FSName: "cephfs"}))
+			send(0, mon.NewOutbound(cephmon.MonMDSMap{FSID: f.fsid, Epoch: epoch, Map: plan.Maps[s.What], FSName: "cephfs"}))
 		}
 		return
 	}
 	if !strings.HasPrefix(id.Entity, "mgr.") {
 		return
 	}
-	switch s.Topic {
+	switch s.What {
 	case "mgrdigest":
 		send(0, mon.NewOutbound(mon.MgrDigest{MonStatus: plan.Status, Health: plan.Health}))
 	case "fsmap":
-		send(0, mon.NewOutbound(mon.FSMap{Epoch: epoch, Map: plan.Maps[s.Topic]}))
+		send(0, mon.NewOutbound(mon.FSMap{Epoch: epoch, Map: plan.Maps[s.What]}))
 	case "servicemap":
-		send(0, mon.NewOutbound(mon.ServiceMap{Map: plan.Maps[s.Topic]}))
+		send(0, mon.NewOutbound(mon.ServiceMap{Map: plan.Maps[s.What]}))
 	case "log-info":
 		if s.Start == 0 {
 			send(0, mon.NewOutbound(mon.LogPush{Batch: cephmon.LogBatch{Version: 1, FSID: f.fsid, Entries: []cephmon.LogEntry{plan.Log}}}))
@@ -322,8 +321,8 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 			}
 		case cephmon.MonSubscribe:
 			for _, s := range v.Entries {
-				f.note("subscribe " + s.Topic)
-				switch s.Topic {
+				f.note("subscribe " + s.What)
+				switch s.What {
 				case "mdsmap", "mgrdigest", "fsmap", "servicemap", "log-info":
 					f.pushService(id, s, send)
 				case "mgrmap":
@@ -334,7 +333,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 					if !strings.HasPrefix(id.Entity, "mgr.") {
 						continue
 					}
-					prefix := strings.TrimPrefix(s.Topic, "kv:")
+					prefix := strings.TrimPrefix(s.What, "kv:")
 					if s.Start == 0 {
 						full := cephmon.KVData{Prefix: prefix, Version: 10}
 						if prefix == "mgr/" {

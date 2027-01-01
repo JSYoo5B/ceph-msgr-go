@@ -70,7 +70,7 @@ func (u FSMapUpdate) StandbyCommand(ctx context.Context, owner *control.Client, 
 
 func (u FSMapUpdate) containsStandby(target StandbyTarget) bool {
 	a := target.Address
-	if u.Epoch == 0 || target.GID == 0 || a.Type != 2 || !a.Endpoint.IsValid() || a.Endpoint.Port() == 0 ||
+	if u.Epoch == 0 || target.GID == 0 || a.Type != ceph.AddressMsgr2 || !a.Endpoint.IsValid() || a.Endpoint.Port() == 0 ||
 		a.Endpoint.Addr().IsUnspecified() || a.Endpoint.Addr().Zone() != "" || a.ScopeID != 0 || a.FlowInfo != 0 {
 		return false
 	}

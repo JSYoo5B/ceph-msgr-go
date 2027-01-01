@@ -8,7 +8,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -55,7 +54,7 @@ func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
 	if p.DeltaUB != nil {
 		size += 8
 	}
-	if 41+size > uint64(limit) {
+	if message.HeaderSize+size > uint64(limit) {
 		return message.Message{}, fmt.Errorf("%w: ping of %d bytes: %w", cephosd.ErrOSDControlContent, size, wire.ErrLimit)
 	}
 	e := wire.Encoder{Data: make([]byte, 0, size)}

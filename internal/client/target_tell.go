@@ -39,6 +39,15 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if !command.FitsCommand(input, t.Limit) {
 		return result, fmt.Errorf("ceph: target command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
+	object, err := command.TargetObject(input.JSON)
+	if err != nil {
+		return result, err
+	}
+	if t.Validate != nil {
+		if err := t.Validate(object); err != nil {
+			return result, err
+		}
+	}
 	lease, err := c.Reserve(ctx, t.Context.Done(), uint64(len(input.JSON))+uint64(len(input.Input)))
 	if err != nil {
 		return result, err
@@ -57,15 +66,6 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	s := t.Session
 	if err := s.Err(); err != nil {
 		return result, err
-	}
-	object, err := command.TargetObject(input.JSON)
-	if err != nil {
-		return result, err
-	}
-	if t.Validate != nil {
-		if err := t.Validate(object); err != nil {
-			return result, err
-		}
 	}
 	if _, err := c.Monitor(operation); err != nil {
 		return result, TargetError(t.Context, err)

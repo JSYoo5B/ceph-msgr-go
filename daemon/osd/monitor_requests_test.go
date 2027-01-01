@@ -7,14 +7,13 @@ import (
 	"testing"
 	"time"
 
-	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )

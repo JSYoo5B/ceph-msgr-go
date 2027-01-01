@@ -3,12 +3,12 @@ package osd
 import (
 	"bytes"
 	"fmt"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -249,10 +249,6 @@ const (
 	NotifyIdentityWireSize = 16
 )
 
-// messageHeaderSize is the Messenger message header the frame limit counts
-// with the segments, as the repository's other bounded encoders do.
-const messageHeaderSize = 41
-
 // serverReplyFixedFront is the MOSDOpReply 8/2 front without the object
 // name, the operations and the redirect: the object name's length, pg_t,
 // flags, result, bad replay version, map epoch, operation count, retry
@@ -287,9 +283,7 @@ func encodeRedirect(e *wire.Encoder, r Redirect) {
 // find the operation (Objecter::handle_osd_op_reply). The operations'
 // output is the data segment, in operation order.
 func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if r.PG.Pool > math.MaxInt64 || len(r.Operations) > math.MaxUint16 || r.RetryAttempt < -1 {
 		return message.Message{}, ErrRequest
 	}
@@ -310,7 +304,7 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (message
 	if err != nil {
 		return message.Message{}, err
 	}
-	if _, err := boundedBytes(limit, messageHeaderSize, front, output); err != nil {
+	if _, err := boundedBytes(limit, message.HeaderSize, front, output); err != nil {
 		return message.Message{}, err
 	}
 	var redirect wire.Encoder
@@ -358,9 +352,7 @@ const watchNotifyFixedFront = 1 + 1 + 8 + 8 + 8 + 4 + 4 + 8
 // and missed watchers are its data segment (Notify::maybe_complete_notify);
 // the other opcodes carry none.
 func EncodeWatchNotify(n cephosd.WatchNotifyEvent, limit uint32) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	var data wire.Encoder
 	switch n.Opcode {
 	case cephosd.WatchEventNotify, cephosd.WatchEventDisconnect:
@@ -397,7 +389,7 @@ func EncodeWatchNotify(n cephosd.WatchNotifyEvent, limit uint32) (message.Messag
 	default:
 		return message.Message{}, cephosd.ErrOperation
 	}
-	if _, err := boundedBytes(limit, messageHeaderSize+watchNotifyFixedFront, uint64(len(n.Payload)), uint64(len(data.Data))); err != nil {
+	if _, err := boundedBytes(limit, message.HeaderSize+watchNotifyFixedFront, uint64(len(n.Payload)), uint64(len(data.Data))); err != nil {
 		return message.Message{}, err
 	}
 	e := wire.Encoder{}

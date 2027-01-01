@@ -202,7 +202,7 @@ func TestCephMDSRoleReplayIntegration(t *testing.T) {
 		b := cephmds.Beacon{FSID: r.admin.Snapshot().FSID, GlobalID: gid, Name: d.Identity().Name, FS: r.fs.Filesystem, MDSFeatures: stock.Features,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: mdsSysInfo(t, r.addresses[0].Endpoint.String())}
-		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: b, state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
+		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: b, state: cephmds.StateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 		run, cancel := context.WithCancel(ctx)
 		defer cancel()
 		go c.run(run)
@@ -219,7 +219,7 @@ func TestCephMDSRoleReplayIntegration(t *testing.T) {
 			if state == cephmds.StateStandbyReplay && (!present || active.State != "up:active" || active.Rank != own.Rank) {
 				t.Fatal("missing followed rank", active)
 			}
-			if state == mdsStateReplay && present {
+			if state == cephmds.StateReplay && present {
 				t.Fatal("failed rank still present", active)
 			}
 			c.until(t, observe, label, func() bool {
@@ -264,7 +264,7 @@ func TestCephMDSRoleReplayIntegration(t *testing.T) {
 		if err := old.Close(); err != nil {
 			t.Fatal(err)
 		}
-		next, promoted := phase("replay", mdsStateReplay, 0)
+		next, promoted := phase("replay", cephmds.StateReplay, 0)
 		defer cleanuptest.Close(next)
 		if promoted.ClientIncarnation <= req.ClientIncarnation {
 			t.Fatal("takeover incarnation", req.ClientIncarnation, promoted.ClientIncarnation)

@@ -1,9 +1,6 @@
 package integration_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -18,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // nativeMDSCephFSConsumerPlan is the consumer-request plan of the completion

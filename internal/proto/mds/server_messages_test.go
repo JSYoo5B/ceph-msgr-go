@@ -4,16 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"net/netip"
+	"reflect"
+	"strings"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net/netip"
-	"reflect"
-
-	"strings"
-	"testing"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -364,7 +363,7 @@ func sampleOutbound() map[string]cephmds.ClientOutbound {
 			CapAuths:        []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1, 2}, Path: "volumes", FilesystemName: "cephfs", RootSquash: true, Readable: true}},
 			OldestClientTID: NoOldestClientTID}},
 		"session-recall": {Session: &cephmds.ClientSession{Op: cephmds.SessionRecallState, MaxCaps: 100, OldestClientTID: NoOldestClientTID}},
-		"session-reject": {Session: &cephmds.ClientSession{Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted"}, Flags: SessionFlagBlocklisted, OldestClientTID: NoOldestClientTID}},
+		"session-reject": {Session: &cephmds.ClientSession{Op: cephmds.SessionReject, Metadata: map[string]string{"error_string": "blocklisted"}, Flags: cephmds.SessionFlagBlocklisted, OldestClientTID: NoOldestClientTID}},
 		"reply": {TID: 0x53, Reply: &cephmds.ClientReply{ReplyHead: cephmds.ReplyHead{Op: cephmds.OpMkdir, Result: -2, MDSMapEpoch: 9, Safe: true, IsTarget: true},
 			Trace: []byte("trace"), Extra: []byte("extra"), Snap: []byte("snap")}},
 		"forward": {TID: 0x53, Forward: &cephmds.RequestForward{DestinationMDS: 1, Forward: 2, MustResend: true}},
@@ -502,7 +501,7 @@ func TestEncodeClientOutboundRefusals(t *testing.T) {
 			serverTestFeatures &^ (1 << 28), true},
 		"reclaim reply unset address": {cephmds.ClientOutbound{ReclaimReply: &cephmds.ReclaimReply{Addresses: []ceph.Address{{Type: 2}}}}, serverTestFeatures, false},
 		"forward without resend":      {cephmds.ClientOutbound{Forward: &cephmds.RequestForward{DestinationMDS: 1}}, serverTestFeatures, false},
-		"session v1 with flags":       {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: SessionReject, Flags: SessionFlagBlocklisted}}, serverTestFeatures, false},
+		"session v1 with flags":       {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionReject, Flags: cephmds.SessionFlagBlocklisted}}, serverTestFeatures, false},
 		"session v1 with cap auths":   {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, CapAuths: []cephmds.CapAuth{{}}}}, serverTestFeatures, false},
 		"session zero features":       {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: make([]byte, 8)}}, serverTestFeatures, false},
 		"session partial bitset":      {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: []byte{1}}}, serverTestFeatures, false},

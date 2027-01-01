@@ -13,11 +13,10 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -241,7 +240,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	if err := checkOSDAddresses(options.Addresses); err != nil {
 		return fail(err)
 	}
-	if !slices.ContainsFunc(options.Addresses, func(a ceph.Address) bool { return a.Type == 2 }) {
+	if !slices.ContainsFunc(options.Addresses, func(a ceph.Address) bool { return a.Type == ceph.AddressMsgr2 }) {
 		return fail(errors.New("ceph: an OSD cluster address vector needs a msgr2 address"))
 	}
 	options.Addresses = slices.Clone(options.Addresses)
@@ -543,7 +542,7 @@ func (c *Cluster) Dial(ctx context.Context, addresses []ceph.Address) (*ClusterP
 	}
 	// A new peer takes a slot under MaxPeers while it is established.
 	key := messenger.LinkKey(addresses)
-	if key.Type != 2 {
+	if key.Type != ceph.AddressMsgr2 {
 		return nil, errors.New("ceph: an OSD cluster peer needs a msgr2 address")
 	}
 	reserved := false

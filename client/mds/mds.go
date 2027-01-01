@@ -1,8 +1,6 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 	"errors"
 	"fmt"
@@ -12,11 +10,11 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -85,7 +83,7 @@ type Connection struct {
 	cancel     context.CancelFunc
 	setupDone  chan struct{}
 	closeOnce  sync.Once
-	// client.mu guards setupErr, session publication, cephfs and closed.
+	// client.Core.Mu guards setupErr, session publication, cephfs and closed.
 	setupErr                       error
 	session                        *messenger.Session
 	cephfs                         *Session

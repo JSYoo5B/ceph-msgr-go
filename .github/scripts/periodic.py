@@ -21,6 +21,7 @@ from pathlib import Path
 import random
 import sys
 
+import native_results
 import tests
 
 JOBS = 6               # of one run; periodic.yml starts three runs a day, each with one job after another
@@ -87,20 +88,68 @@ def record(ledger, results, today):
     return ledger
 
 
-def unrecorded(directory, run_id, attempts):
-    """Read all unpublished native attempts of this run, including failed jobs."""
+def native_attempts(pages):
+    """Map each execution to the attempt that produced its artifact.
+
+    A partial rerun also lists the jobs it reused, under new IDs and the
+    new attempt number. Those copies keep the original execution times.
+    """
+    original = {}
+    for page in pages:
+        for row in page["jobs"]:
+            key = (row["name"], row["started_at"], row["completed_at"])
+            number = row["run_attempt"]
+            original[key] = min(number, original.get(key, number))
+    latest = {}
+    for (name, _, _), number in original.items():
+        latest[name] = max(number, latest.get(name, 0))
+    return latest
+
+
+def unrecorded(directory, run_id, attempts, plan, pages):
+    """Require each job's own latest attempt, then count all unpublished results."""
     previous = attempts.get(run_id, 0)
-    paths = []
+    paths = {}
     for path in directory.glob("attempt-*-*/results.json"):
-        attempt = int(path.parent.name.split("-", 2)[1])
+        _, number, artifact = path.parent.name.split("-", 2)
+        attempt = int(number)
         if attempt > previous:
-            paths.append((attempt, path))
+            paths[attempt, artifact] = path
     if not paths and not previous:
         raise ValueError("no native results found for Periodic run " + run_id)
+
+    # A Record-only retry has no new native jobs. A partial retry has a
+    # different latest attempt for each job. Never substitute a former pass.
+    latest = native_attempts(pages)
+    if not plan or "Plan" not in latest:
+        raise ValueError("missing Periodic plan")
+    expected = {job["artifact"]: job for job in plan}
+    if len(expected) != len(plan):
+        raise ValueError("duplicate Periodic artifact")
+    for artifact, job in expected.items():
+        attempt = latest.get(job["title"])
+        if not attempt or attempt < latest["Plan"]:
+            raise ValueError("missing job " + job["title"])
+        if attempt > previous and (attempt, artifact) not in paths:
+            raise ValueError("missing results for attempt-%d-%s" % (attempt, artifact))
+
     results = []
-    for attempt, path in sorted(paths):
-        results.append(json.loads(path.read_text(encoding="utf-8")))
-        attempts[run_id] = attempt
+    for (attempt, artifact), path in sorted(paths.items()):
+        if attempt >= latest["Plan"]:
+            job = expected.get(artifact)
+            if not job or attempt > latest[job["title"]]:
+                raise ValueError("unexpected Periodic artifact " + path.parent.name)
+        else:
+            # Rerunning Plan can change the rotation. Keep the cases of the
+            # earlier job instead of comparing them to the new selection.
+            if not artifact.endswith(" rotation"):
+                raise ValueError("unexpected Periodic artifact " + path.parent.name)
+            release = artifact.removesuffix(" rotation")
+            job, = tests.matrix([(release, [tests.job([], "rotation", release)])])
+            del job["cases"]
+        results.append(native_results.read(path, job, allow_failures=True))
+    if paths:
+        attempts[run_id] = max(paths)[0]
     return results
 
 
@@ -135,6 +184,8 @@ def main(argv=None):
     child.add_argument("--table", type=Path, required=True)
     child.add_argument("--run-id")
     child.add_argument("--artifacts", type=Path)
+    child.add_argument("--plan", type=json.loads)
+    child.add_argument("--jobs", type=Path, help="pages of Actions jobs across all attempts")
     child.add_argument("results", type=Path, nargs="*")
     args = parser.parse_args(argv)
     ledger = json.loads(args.ledger.read_text(encoding="utf-8")) if args.ledger.is_file() else {}
@@ -144,12 +195,14 @@ def main(argv=None):
         tests.write_output("jobs", json.dumps(tests.matrix(
             (release, [{**tests.job(chosen, "rotation", release), "cases": chosen}]) for release, chosen in planned)))
         return 0
-    if args.run_id or args.artifacts:
-        if not args.run_id or not args.artifacts or args.results:
-            parser.error("use --run-id and --artifacts together instead of result paths")
+    inputs = (args.run_id, args.artifacts, args.plan, args.jobs)
+    if any(value is not None for value in inputs):
+        if not all(inputs) or args.results:
+            parser.error("use --run-id, --artifacts, --plan and --jobs together instead of result paths")
         checkpoint = args.ledger.with_name("attempts.json")
         attempts = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {}
-        results = unrecorded(args.artifacts, args.run_id, attempts)
+        pages = json.loads(args.jobs.read_text(encoding="utf-8"))
+        results = unrecorded(args.artifacts, args.run_id, attempts, args.plan, pages)
         if not results:
             return 0
     else:

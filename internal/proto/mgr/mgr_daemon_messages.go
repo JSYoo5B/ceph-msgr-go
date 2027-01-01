@@ -9,7 +9,6 @@ import (
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -418,7 +417,7 @@ func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit u
 		size += 4 + uint64(max(len(m.Payload), 6))
 	}
 	// The message header counts against limit with the front.
-	if 41+size > uint64(limit) {
+	if message.HeaderSize+size > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}

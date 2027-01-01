@@ -15,10 +15,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 // These fixtures call private connectMonitor themselves. Keep the autonomous
@@ -195,7 +194,7 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 			stopAdmission()
 			want := map[string]error{"release": ceph.ErrRelease, "malformed": message.ErrFrame, "timeout": context.DeadlineExceeded}
 			if failure == "FSID" {
-				if admissionErr == nil || admissionErr.Error() != "ceph: monitor FSID mismatch" {
+				if !errors.Is(admissionErr, ceph.ErrFSIDMismatch) {
 					t.Fatal("expected candidate FSID mismatch", admissionErr)
 				}
 			} else if failure == "missing" {

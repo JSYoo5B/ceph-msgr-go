@@ -10,7 +10,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -150,10 +149,8 @@ func peerWithin(limit uint32, parts ...[]byte) error {
 // peerWithinSize refuses a front of at least size bytes that, framed, would
 // exceed the frame limit.
 func peerWithinSize(limit uint32, size uint64) error {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if size+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if size+message.HeaderSize > uint64(limit) {
 		return fmt.Errorf("%w: %w", cephmds.ErrPeerMessageContent, wire.ErrLimit)
 	}
 	return nil
@@ -161,10 +158,8 @@ func peerWithinSize(limit uint32, size uint64) error {
 
 // peerMessage frames an encoded front with typ's pinned header.
 func peerMessage(typ uint16, tid uint64, front []byte, limit uint32) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(front))+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if uint64(len(front))+message.HeaderSize > uint64(limit) {
 		return message.Message{}, fmt.Errorf("%w: %w", cephmds.ErrPeerMessageContent, wire.ErrLimit)
 	}
 	h := peerHeaders[typ]
@@ -677,10 +672,8 @@ func EncodeMDSMapMessage(fsid ceph.FSID, rawMap []byte, mapFSName string, limit 
 	e.U32(m.Epoch)
 	e.Bytes(rawMap)
 	e.String(mapFSName)
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(e.Data))+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if uint64(len(e.Data))+message.HeaderSize > uint64(limit) {
 		return message.Message{}, contentError("%w", wire.ErrLimit)
 	}
 	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Priority: peerPriority, Front: e.Data}, nil

@@ -3,10 +3,11 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdJournalConsumerSample is a consistent record of one consumer run with

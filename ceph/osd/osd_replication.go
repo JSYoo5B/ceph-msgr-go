@@ -2,21 +2,6 @@ package osd
 
 import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 
-// Acknowledgement flags of MOSDRepOp.acks_wanted and MOSDRepOpReply.ack_type
-// (include/rados.h). A stock primary asks for ACK and ONDISK
-// (ReplicatedBackend::generate_subop) and advances its commit wait only on a
-// reply with ONDISK (ReplicatedBackend::do_repop_reply), which a stock
-// replica sends from its ObjectStore commit callback
-// (ReplicatedBackend::repop_commit).
-const (
-	// OSDFlagAck identifies the Ack completion flag.
-	OSDFlagAck uint8 = 0x1
-	// OSDFlagOnNVRAM identifies the OnNVRAM completion flag.
-	OSDFlagOnNVRAM uint8 = 0x2
-	// OSDFlagOnDisk identifies the OnDisk completion flag.
-	OSDFlagOnDisk uint8 = 0x4
-)
-
 // OSDRepOp is MOSDRepOp 3/1; only version 3 is admitted, the only version
 // MOSDRepOp::encode_payload writes and the minimum MOSDRepOp::finish_decode
 // asserts. Three correlation values are separate fields: TID is the
@@ -85,7 +70,7 @@ type OSDRepOpReply struct {
 // replying shard from. MinEpoch is op's minimum epoch, as
 // ReplicatedBackend::repop_commit passes it. AckType, Result, MapEpoch and
 // LastCompleteOnDisk are the consumer's: a stock replica replies
-// OSDFlagOnDisk once its store committed the transaction.
+// FlagOnDisk once its store committed the transaction.
 func (op OSDRepOp) Reply(from ceph.PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk ceph.EVersion) OSDRepOpReply {
 	return OSDRepOpReply{TID: op.TID, MapEpoch: mapEpoch, MinEpoch: op.MinEpoch, ReqID: op.ReqID,
 		PG: SPGID{PG: op.PG.PG, Shard: op.From.Shard}, AckType: ackType, Result: result, LastCompleteOnDisk: lastCompleteOnDisk, From: from}

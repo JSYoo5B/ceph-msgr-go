@@ -4,16 +4,6 @@ import (
 	"errors"
 )
 
-// Health check severities (health_status_t).
-const (
-	// HealthError reports an error.
-	HealthError uint8 = 0
-	// HealthWarn reports a warning.
-	HealthWarn uint8 = 1
-	// HealthOK reports healthy status.
-	HealthOK uint8 = 2
-)
-
 // HealthCheck is one health_check_map_t entry, keyed by Code. Detail is
 // the ordered detail list. The MON replaces the checks of its MGR stat
 // service with a report's, so a check absent from the next accepted report

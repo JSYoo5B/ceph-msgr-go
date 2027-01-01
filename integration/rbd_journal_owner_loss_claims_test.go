@@ -2,10 +2,11 @@ package integration_test
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 const rbdJournalOwnerLossSampleAddress = "10.0.0.9:0/11"

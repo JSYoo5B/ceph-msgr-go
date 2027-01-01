@@ -224,7 +224,19 @@ passes on the second attempt is flaky and needs an issue.
 Each job saves an artifact such as `attempt-1-20.2.6 osd role (crc)` for
 14 days. A retry writes a new artifact and preserves the first attempt. It holds `results.json` with the result and
 time of every case, and one directory per case with the logs and observations
-that the fixture kept.
+that the fixture kept. Before a job can pass, it downloads its own upload by
+artifact ID and checks the job details, finish time and a timed pass for
+every planned case. A failed upload leaves the job failed even when the
+tests passed. If finalization failed, look in the job log for that attempt.
+A retry cannot recover an artifact that was never finalized.
+
+If the log says the artifact was successfully finalized but the readback
+cannot find its ID, the artifact list may be behind. The job retries the
+lookup of that same ID after two seconds and then after eight more seconds.
+A lookup error followed by a successful readback and result check needs
+no test rerun. A third lookup failure fails the job. A failure after the
+download starts, a digest mismatch or an invalid result fails immediately.
+Use the ID in the upload log to check the archive separately.
 
 ## Tested releases
 
@@ -342,7 +354,12 @@ using the longest observed time per case, four minutes for an unknown
 case and 20 for an unknown suite. The report shows the age of the
 oldest recorded run per patch and flags cases that have never run.
 Record reads retained results from every attempt of the same workflow run.
-It commits the last native attempt counted for that run in `attempts.json`
+It compares the plan with the run's jobs across all attempts. A reused job
+keeps its start and end times, so its first appearance identifies the upload.
+Each new execution needs its own results. If the latest result of a planned
+job is missing or incomplete, Record leaves the ledger and checkpoint unchanged.
+A recorded failure is a valid observation and keeps its retry priority.
+Record commits the last native attempt counted for that run in `attempts.json`
 alongside the ledger. Retrying Record alone recovers unpublished results.
 A partial native rerun adds only new observations. A late result increments
 the count and preserves any more recent outcome and date.

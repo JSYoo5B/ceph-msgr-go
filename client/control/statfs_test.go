@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -19,7 +20,7 @@ func TestStatfsClusterAndPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
-	want := StatfsResult{Version: 41, KB: 1000, KBUsed: 300, KBAvail: 700, Objects: 12}
+	want := cephmon.StatfsReplyResult{FSID: fsid, Version: 41, KB: 1000, KBUsed: 300, KBAvail: 700, Objects: 12}
 	got, err := c.Statfs(ctx, nil)
 	if err != nil || got != want {
 		t.Fatalf("cluster statfs %+v %v", got, err)

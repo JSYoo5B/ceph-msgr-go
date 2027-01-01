@@ -217,12 +217,60 @@ class Rules(unittest.TestCase):
         self.assertIn("      max-parallel: ${{ inputs.parallel }}\n      matrix:\n        job: ${{ fromJSON(inputs.jobs) }}\n", called)
         self.assertIn("          ref: ${{ inputs.ref }}\n", called)
 
+    def test_a_native_job_checks_its_own_upload_before_passing(self):
+        action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
+        upload = action.split("uses: actions/download-artifact@", 1)[0]
+        self.assertIn("if: always()", upload)
+        self.assertIn("id: upload", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn('test -n "$ARTIFACT_ID"', upload)
+        self.assertIn("ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}", upload)
+        steps = action.split("\n    - ")[1:]
+        reads = [step for step in steps if "uses: actions/download-artifact@" in step]
+        self.assertEqual(len(reads), 3)
+        self.assertEqual([step for step in steps if "continue-on-error" in step], reads[:-1])
+        for step in reads:
+            self.assertIn("artifact-ids: ${{ steps.upload.outputs.artifact-id }}", step)
+            self.assertIn("digest-mismatch: error", step)
+            self.assertIn("merge-multiple: true", step)
+            self.assertIn("path: ${{ runner.temp }}/saved", step)
+        self.assertNotIn("if:", reads[0])
+        for index, delay in enumerate((2, 8)):
+            first, retry = reads[index:index + 2]
+            self.assertIn("continue-on-error: true", first)
+            identifier = re.search(r"^      id: (\w+)$", first, re.MULTILINE)[1]
+            condition = "if: steps.%s.outcome == 'failure'" % identifier
+            wait = steps[steps.index(first) + 1]
+            self.assertIn("      " + condition, wait.splitlines())
+            self.assertIn("      " + condition, retry.splitlines())
+            self.assertEqual(steps[steps.index(first) + 2], retry)
+            script = wait.split("run: |\n", 1)[1]
+            with tempfile.TemporaryDirectory() as directory:
+                for extracted in (False, True):
+                    if extracted:
+                        Path(directory, "saved").mkdir()
+                    # A failed digest check leaves extracted files. Never
+                    # let another download overwrite them and pass.
+                    result = subprocess.run(["bash", "-e", "-c", 'sleep() { echo "$1"; }\n' + script],
+                                            env={"RUNNER_TEMP": directory}, capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, not extracted)
+                    self.assertEqual(str(delay) in result.stdout.splitlines(), not extracted)
+        # The last read and the content check must both fail the job on error.
+        self.assertEqual(steps[-2], reads[-1])
+        self.assertNotIn("if:", steps[-1])
+        self.assertIn('native_results.py "$JOB" "$RUNNER_TEMP/saved/results.json"', steps[-1])
+
     def test_attempts_preserve_diagnostics_and_only_new_results_are_counted(self):
         action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
         self.assertNotIn("overwrite: true", action)
         self.assertIn("name: attempt-${{ github.run_attempt }}-${{ fromJSON(inputs.job).artifact }}", action)
         record = jobs(WORKFLOWS["periodic.yml"])["record"]
         self.assertIn("pattern: attempt-*-*", record)
+        self.assertIn("actions: read", record)
+        self.assertIn("--paginate --slurp", record)
+        self.assertIn("jobs?filter=all", record)
+        self.assertIn("PLAN: ${{ needs.plan.outputs.jobs }}", record)
+        self.assertIn('--plan "$PLAN" --jobs "$RUNNER_TEMP/jobs.json"', record)
         self.assertIn('--run-id "$GITHUB_RUN_ID" --artifacts results', record)
         self.assertIn("git add periodic.json README.md attempts.json", record)
         self.assertIn("git diff --cached --quiet", record)

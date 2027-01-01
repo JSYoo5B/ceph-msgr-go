@@ -8,13 +8,15 @@ import (
 // Command is one raw Ceph command. The caller owns its construction and the
 // interpretation of the result. Each channel that sends one (MON and MGR
 // commands, MON and MGR tells, named MON and MGR tells, OSD and PG commands,
-// MDS commands) stands alone: one that works proves nothing about another. A command is an unknown outcome exactly when its transmission had
-// started; an unavailable or wrong target found before that returns its
+// MDS commands) stands alone: one that works proves nothing about another. An
+// unknown outcome is possible only after transmission starts. An
+// unavailable or wrong target found before that returns its
 // cause, and a daemon's refusal is a completed reply carrying the signed code
 // in a CommandError, never retried. No channel has a typed administrative
 // API, wildcard target expansion, local admin socket or HTTP module endpoint.
 type Command struct {
-	// JSON is one Ceph command object with a non-empty string prefix.
+	// JSON is one Ceph command object with a nonblank string under the
+	// case-sensitive key "prefix". Validation precedes byte and slot admission.
 	JSON  json.RawMessage
 	Input []byte
 }

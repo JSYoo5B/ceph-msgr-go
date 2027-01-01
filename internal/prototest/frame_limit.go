@@ -2,9 +2,10 @@ package prototest
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-	"testing"
 )
 
 // CheckFrameLimit requires a valid encoding exactly at the complete frame

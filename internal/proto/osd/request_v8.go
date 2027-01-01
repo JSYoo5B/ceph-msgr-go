@@ -2,7 +2,6 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -13,8 +12,8 @@ const featureServerSquidMask uint64 = 1<<49 | 1<<57
 
 // RoutedRequest separates the caller-selected actual PG and raw object hash.
 // Shard -1 is native NO_SHARD for replicated requests. Nonnegative raw shard
-// IDs are framing primitives only; this codec does not implement EC I/O.
-// Public Request selects this encoder only for the replicated-PG profile.
+// IDs identify caller-selected shards on erasure-coded placements. The
+// client supplies routing information and the OSD performs the I/O.
 type RoutedRequest struct {
 	Request
 	PG    PG

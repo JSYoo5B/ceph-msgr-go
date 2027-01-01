@@ -735,9 +735,7 @@ func TestReobserveAbsent(t *testing.T) {
 		r.Observation.Before.Epoch, r.Observation.After.Epoch, r.Observation.Query.Epoch = epoch, epoch, epoch
 		return r
 	}
-	// The hosted sample: the MON published epoch 28 with the PG's sets
-	// unchanged, and the primary still answered from epoch 27. The oracle
-	// refused it.
+	// Refuse a primary behind the placement epoch even if the PG sets agree.
 	lagging := func(interval uint32) pgIntervalReceipt {
 		r := held(28)
 		r.Observation.Query.Epoch, r.Observation.Query.SameIntervalSince = 27, interval

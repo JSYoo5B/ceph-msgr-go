@@ -1,8 +1,9 @@
 package policy
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
-
-import "github.com/JSYoo5B/ceph-msgr-go/messenger"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // Features is the base mask of every session: the transport and map
 // encodings used by MON/MGR sessions. Do not substitute CEPH_FEATURES_ALL:

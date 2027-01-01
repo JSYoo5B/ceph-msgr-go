@@ -15,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -45,8 +44,11 @@ type AcceptPolicy struct {
 	// method allowed; its refusals are answered with AUTH_BAD_METHOD
 	// (AuthRefusal).
 	Verifier func(peerType uint8, mode ConnectionMode) Verifier
-	// HandshakeLimit bounds every frame before publication; MessageLimit
-	// replaces it on the published transport.
+	// HandshakeLimit bounds logical segment bytes per frame before
+	// publication, including unauthenticated traffic. MessageLimit applies
+	// after publication. Zero on either selects wire.DefaultLimit (16 MiB).
+	// Match the effective MessageLimit of every Lossless registry so a
+	// queued frame cannot exceed the accepted transport's limit.
 	HandshakeLimit, MessageLimit uint32
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
 	// admitted. It identifies the published connection. Zero signals exhaustion.
@@ -216,7 +218,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	a.peer.Mode = policy.Mode
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
-		a.socketPeer = ceph.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
+		a.socketPeer = ceph.Address{Type: ceph.AddressMsgr2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
 	}
 	defer func() {
 		// Release an unfinished claim. An existing link retains the new

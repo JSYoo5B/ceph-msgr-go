@@ -20,8 +20,9 @@ import (
 // (regenerate with `encode-osd-mapext` and `encode-osd-checksum`, see
 // runNativeEncoder in integration/fixture). The checksum suite has one request
 // and four logical replies for each of CRC32C, xxHash32 and xxHash64, with
-// xxHash64 seed and result bits above uint32. The current CHECKSUM receipt
-// binds the byte-identical regenerated segments to the shared SDK. The
+// xxHash64 seed and result bits above uint32. Run
+// python3 tools/native_vectors.py compare osd_checksum 20.2.4 to compare
+// regenerated segments with the recorded segments_sha256 digests. The
 // native wrappers feed logical outputs to the real reply encoder, so the vectors
 // prove wire format, not allocation layout or hash execution; actual
 // daemon/native-librados acceptance is covered by the opt-in integration tests.

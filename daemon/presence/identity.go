@@ -7,10 +7,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// The identity, state and terminal causes of the daemon-role core as
-// the role APIs report them. The
-// core itself, one daemon identity's MON control channel and the registry
-// of its acceptors and sessions, is internal to this module.
+// The role APIs expose the daemon's identity, state and terminal errors. The
+// daemon core manages its MON control channel, acceptors and sessions
+// internally.
 
 // ErrIdentityChanged ends a Daemon whose MON session would carry a
 // different global ID than the one it was admitted with: a MON assigned a

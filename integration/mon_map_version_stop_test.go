@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The CRC relay first observes a transmitted MMonGetVersion and its exact
@@ -73,7 +73,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	before := client.Snapshot()
 	relay.arm()
 	type outcome struct {
-		version control.MapVersionResult
+		version cephmon.MapVersion
 		err     error
 	}
 	result := make(chan outcome, 1)
@@ -140,7 +140,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		t.Fatal("pending request did not end after MON stop", ctx.Err())
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (control.MapVersionResult{}) {
+	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (cephmon.MapVersion{}) {
 		t.Fatal("connected "+action+" did not preserve an uncertain peer loss and empty result", lost)
 	}
 	var ended mapVersionRelayEnd

@@ -53,7 +53,7 @@ func CommandReplyFor(request uint16, transaction uint64, result ceph.Result, lim
 	default:
 		return message.Message{}, fmt.Errorf("%w: type %d is not a command", message.ErrFrame, request)
 	}
-	if 41+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
+	if message.HeaderSize+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}

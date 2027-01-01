@@ -81,15 +81,30 @@ class Record(unittest.TestCase):
             root = Path(directory)
             ledger, table = root / "periodic.json", root / "README.md"
 
+            def rotation(release):
+                job = periodic.tests.job(["Test00"], "rotation", release)
+                return periodic.tests.matrix([(release, [job])])[0]
+
+            plan = [rotation("18.2.4"), rotation("19.2.8")]
+            latest = {"Plan": 1, **{job["title"]: 1 for job in plan}}
+
             def save(attempt, release, result, finished):
                 path = root / "results" / ("attempt-%d-%s rotation" % (attempt, release))
                 path.mkdir(parents=True, exist_ok=True)
-                job = {"release": release, "finished": finished, "results": {"Test00": {"result": result, "seconds": 10}}}
+                job = {**rotation(release), "finished": finished, "results": {"Test00": {"result": result, "seconds": 10}}}
                 (path / "results.json").write_text(json.dumps(job))
 
             def retry(run="123"):
+                jobs = root / "jobs.json"
+                rows = [{"name": title, "run_attempt": number, "started_at": f"start {number}",
+                         "completed_at": f"end {number}"} for title, number in latest.items()]
+                # The API also lists reused jobs under the new attempt.
+                copies = [{**row, "run_attempt": max(latest.values())} for row in rows
+                          if row["run_attempt"] < max(latest.values())]
+                jobs.write_text(json.dumps([{"jobs": copies}, {"jobs": rows}]))
                 periodic.main(["record", "--ledger", str(ledger), "--table", str(table),
-                               "--run-id", run, "--artifacts", str(root / "results")])
+                               "--run-id", run, "--artifacts", str(root / "results"),
+                               "--plan", json.dumps(plan), "--jobs", str(jobs)])
                 return json.loads(ledger.read_text())
 
             # Record failed before publishing. Attempt 2 has no native jobs.
@@ -97,15 +112,28 @@ class Record(unittest.TestCase):
                 retry()
             self.assertFalse(ledger.exists())
             save(1, "18.2.4", "fail", "2026-12-29T12:00:00Z")
+            with self.assertRaisesRegex(ValueError, "attempt-1-19.2.8 rotation"):
+                retry()
+            self.assertFalse((root / "attempts.json").exists())
             save(1, "19.2.8", "pass", "2026-12-29T12:10:00Z")
             first = retry()
             self.assertEqual(first["18.2.4"]["Test00"]["last"], "2026-12-29")
             patch, cases = periodic.plan(first, RELEASES, "retry", jobs=1)[0]
             self.assertEqual((patch, cases[0]), ("18.2.4", "Test00"))
             self.assertEqual(retry(), first, "retry after push must not count the same jobs twice")
+            # An already published pass cannot stand in for a new execution.
+            latest[plan[1]["title"]] = 2
+            with self.assertRaisesRegex(ValueError, "attempt-2-19.2.8 rotation"):
+                retry()
+            latest[plan[1]["title"]] = 1
             # Two native attempts accumulated since publication. A numerical
             # sort must put attempt 10 after 3, and neither reran the other patch.
             save(3, "18.2.4", "fail", "2026-12-30T12:00:00Z")
+            latest[plan[0]["title"]] = 10
+            # The unpublished failure cannot fill a missing retry.
+            with self.assertRaisesRegex(ValueError, "attempt-10-18.2.4 rotation"):
+                retry()
+            self.assertEqual(json.loads((root / "attempts.json").read_text()), {"123": 1})
             save(10, "18.2.4", "pass", "2026-12-31T12:00:00Z")
             damaged = root / "results" / "attempt-10-18.2.4 rotation" / "results.json"
             original = damaged.read_bytes()
@@ -113,19 +141,48 @@ class Record(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 retry()
             self.assertEqual(json.loads(ledger.read_text()), first)
+            for change in ({"results": {}}, {"cases": ["Other"]}, {"release": "19.2.8"}):
+                damaged.write_text(json.dumps({**json.loads(original), **change}))
+                with self.assertRaises(ValueError):
+                    retry()
+                self.assertEqual(json.loads(ledger.read_text()), first)
+                self.assertEqual(json.loads((root / "attempts.json").read_text()), {"123": 1})
             damaged.write_bytes(original)
-            latest = retry()
-            self.assertEqual(latest["18.2.4"]["Test00"]["runs"], 3)
-            self.assertEqual(latest["18.2.4"]["Test00"]["result"], "pass")
-            self.assertEqual(latest["19.2.8"], first["19.2.8"])
-            self.assertEqual(retry(), latest)
+            published = retry()
+            self.assertEqual(published["18.2.4"]["Test00"]["runs"], 3)
+            self.assertEqual(published["18.2.4"]["Test00"]["result"], "pass")
+            self.assertEqual(published["19.2.8"], first["19.2.8"])
+            self.assertEqual(retry(), published)
             # Another run has its own attempt 1. Its delayed result must
             # count without restoring a failure from before the latest pass.
             for path in (root / "results").glob("*/results.json"):
                 path.unlink()
+            plan.pop()
+            latest = {"Plan": 1, plan[0]["title"]: 1}
             save(1, "18.2.4", "fail", "2026-12-31T11:00:00Z")
             delayed = retry("124")["18.2.4"]["Test00"]
-            self.assertEqual(delayed, {**latest["18.2.4"]["Test00"], "runs": 4})
+            self.assertEqual(delayed, {**published["18.2.4"]["Test00"], "runs": 4})
+
+    def test_a_new_plan_preserves_the_previous_selection(self):
+        def rotation(name):
+            job = periodic.tests.job([name], "rotation", "20.2.6")
+            return periodic.tests.matrix([("20.2.6", [job])])[0]
+
+        before, after = rotation("A"), rotation("B")
+        jobs = [{"name": title, "run_attempt": n, "started_at": f"start {n}", "completed_at": f"end {n}"}
+                for n in [1, 2] for title in ("Plan", after["title"])]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for n, job in enumerate([before, after], 1):
+                path = root / ("attempt-%d-%s" % (n, job["artifact"]))
+                path.mkdir()
+                result = {job["cases"][0]: {"result": "fail" if n == 1 else "pass", "seconds": 5}}
+                (path / "results.json").write_text(json.dumps({**job, "finished": "2027-01-01T12:00:00Z", "results": result}))
+            with self.assertRaisesRegex(ValueError, "missing job"):
+                periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs[:-1]}])
+            saved = periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs}])
+            self.assertEqual([row["cases"] for row in saved], [["A"], ["B"]])
+            self.assertEqual(saved[0]["results"]["A"]["result"], "fail")
 
     def test_the_last_result_counts_with_the_earlier_runs(self):
         ledger = {"20.2.6": {"TestA": {"runs": 1, "last": "a", "result": "pass", "seconds": 90}}}

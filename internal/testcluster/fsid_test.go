@@ -1,8 +1,9 @@
 package testcluster
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestDaemonFSID(t *testing.T) {

@@ -2,14 +2,14 @@ package mds
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func (s *Session) pushEventLocked(event SessionEvent) error {
@@ -64,9 +64,9 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 		if s.reconnectFrom != 0 && s.state == SessionOpening {
 			cause = fmt.Errorf("%w: %w", ErrSessionReconnectDenied, ErrSessionClosed)
 		}
-	case mdsproto.SessionReject:
+	case cephmds.SessionReject:
 		reason := update.Metadata["error_string"]
-		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mdsproto.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
+		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&cephmds.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
 	case cephmds.SessionRenewCaps:
 		if s.state == SessionOpening {
 			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", message.ErrFrame)
