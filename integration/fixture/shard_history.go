@@ -501,7 +501,7 @@ func (c *fixtureCluster) controlOSDShardHistoryRequest(ctx context.Context, out 
 	if engine.docker, err = testcontainers.NewDockerClientWithOpts(ctx); err != nil {
 		return fmt.Errorf("create shard-history Docker client: %w", err)
 	}
-	receipt, captureErr := captureShardHistories(ctx, c.profile.release().Commit, engine, out, before, owned, lost)
+	receipt, captureErr := captureShardHistories(ctx, c.profile.roleRelease(osdCeph).Commit, engine, out, before, owned, lost)
 	closeErr := engine.docker.Close()
 	raw, err := json.Marshal(receipt)
 	if err == nil {

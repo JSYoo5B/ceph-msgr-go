@@ -327,7 +327,7 @@ func (c *fixtureCluster) controlOSDShardBytesRequest(ctx context.Context, out st
 	if engine.docker, err = testcontainers.NewDockerClientWithOpts(ctx); err != nil {
 		return fmt.Errorf("create shard-bytes Docker client: %w", err)
 	}
-	receipt, captureErr := captureShardBytesAll(ctx, c.profile.release().Commit, engine, out, before, owned)
+	receipt, captureErr := captureShardBytesAll(ctx, c.profile.roleRelease(osdCeph).Commit, engine, out, before, owned)
 	closeErr := engine.docker.Close()
 	raw, err := json.Marshal(receipt)
 	if err == nil {

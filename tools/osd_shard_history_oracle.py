@@ -75,7 +75,6 @@ import osd_pg_history_oracle as history
 MAX_SHARD_BYTES = 64 << 10
 MAX_RECORD_BYTES = 64 << 10
 MAX_SHARDS = 8
-SOURCE_COMMIT = native_env.ORACLE_RELEASE["commit"]
 SHARD_KEYS = {"index", "osd", "spg", "absent", "lost", "reader_isolated", "stopped", "paused", "resumed", "paused_ms", "store_archive_bytes", "whoami",
               "unsupported_layout", "info_exit_code", "info_bytes", "info_stderr", "info_file", "log_exit_code", "log_bytes",
               "log_stderr", "log_file", "reader_removed"}
@@ -346,7 +345,7 @@ def snapshot(before_raw, after, capture_raw, dumps, targets, nonprimary=(), lost
     receipt.update(pgid=pgid, acting=acting)
     if before != after:
         failures.append("placement or epoch changed between the before and after brackets")
-    if (not isinstance(capture, dict) or capture.get("schema_version") != 1 or capture.get("source_commit") != SOURCE_COMMIT
+    if (not isinstance(capture, dict) or capture.get("schema_version") != 1 or capture.get("source_commit") != native_env.observed_release("osd")["commit"]
             or not isinstance(capture.get("shards"), list)):
         failures.append("the capture record has an unexpected shape or provenance")
         return finish()
