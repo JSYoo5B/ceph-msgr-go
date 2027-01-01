@@ -97,7 +97,7 @@ var operationRules = map[uint16]operationRule{
 }
 
 // CALL selects its mode from the method declaration.
-func (r operationRule) requestMode(op Operation) uint64 {
+func (r operationRule) requestMode(op *Operation) uint64 {
 	if op.Code == ceph.OSDOpCall {
 		if op.Class.Mode == ClassWrite {
 			return FlagWrite
@@ -106,7 +106,7 @@ func (r operationRule) requestMode(op Operation) uint64 {
 	}
 	return r.mode
 }
-func (op Operation) fields() variant {
+func (op *Operation) fields() variant {
 	var used variant
 	if !omapInputEmpty(op.Omap) {
 		used |= fieldOmap

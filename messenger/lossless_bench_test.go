@@ -24,6 +24,7 @@ func BenchmarkLinkOwnership(b *testing.B) {
 		b.Run(size.name+"/send", func(b *testing.B) {
 			l := benchmarkReadyLink()
 			ctx := b.Context()
+			b.SetBytes(int64(m.FrameSize() - message.HeaderSize))
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
@@ -37,6 +38,7 @@ func BenchmarkLinkOwnership(b *testing.B) {
 		b.Run(size.name+"/receive", func(b *testing.B) {
 			l := benchmarkReadyLink()
 			msg := m
+			b.SetBytes(int64(m.FrameSize() - message.HeaderSize))
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {

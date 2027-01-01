@@ -50,11 +50,12 @@ func wireRequest(request Request) (osdproto.Request, error) {
 		IgnoreOverlay:      request.IgnoreOverlay,
 		RetryAttempt:       request.RetryAttempt,
 	}
-	for i, op := range request.Operations {
+	for i := range request.Operations {
+		op := &request.Operations[i]
 		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
 			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to SetRedirect alone", osdproto.ErrRequest)
 		}
-		input.Operations[i] = requestOperation(op)
+		input.Operations[i] = requestOperation(*op)
 	}
 
 	return input, nil
@@ -65,7 +66,8 @@ func wireRequest(request Request) (osdproto.Request, error) {
 func (o *Connection) checkTargetOptions(request Request, input osdproto.Request) error {
 	restricted := request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure
 	tier := osdproto.IsTierRequest(input.Operations)
-	for _, op := range request.Operations {
+	for i := range request.Operations {
+		op := &request.Operations[i]
 		cache := osdproto.IsCacheOperation(uint16(op.Code))
 		if !o.client.options.EnableOSDCachePools && (cache || request.IgnoreCache && !tier || op.CopyFrom.SourceIgnoreOverlay || op.CopyFrom.SourceIgnoreCache) {
 			return fmt.Errorf("%w: cache operations require EnableOSDCachePools", ceph.ErrFeatures)

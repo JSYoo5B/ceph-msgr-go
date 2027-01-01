@@ -59,11 +59,6 @@ def measurement(line):
         return None
     name, count, *fields = line.split()
     metrics = dict(zip(fields[1::2], map(float, fields[::2]), strict=True))
-    # Existing framing and ownership cases label the payload size.
-    if name.startswith(("BenchmarkLinkOwnership/", "BenchmarkMessageFrame/")):
-        size = {"empty": 0, "small": 117, "4MiB": 117 + (4 << 20)}.get(name.split("/")[1])
-        if size and metrics.get("ns/op"):
-            metrics["MB/s"] = size * 1000 / metrics["ns/op"]
     if not {"ns/op", "B/op", "allocs/op"} <= metrics.keys():
         return None
     return dict(name=name, iterations=int(count), **metrics)

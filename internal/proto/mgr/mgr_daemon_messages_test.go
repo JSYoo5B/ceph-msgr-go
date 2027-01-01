@@ -75,36 +75,36 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 	first := report9([][]byte{counterType("b", 0x0a, 8, 0), counterType("c", 0x05, 5, 1)}, packed(11, 21, 22, 23))
 	second := report9([][]byte{counterType("z", 0x02, 2, 0)}, packed(31, 32, 33, 41), "b")
 	var schema MgrCounterSchema
-	values, err := schema.Apply(decodeReport(t, first))
+	values, err := schema.Apply(decodeReport(t, first), 0)
 	want := []cephmgr.MgrCounterValue{{Path: "b", Type: 0x0a, Value: 11}, {Path: "c", Type: 0x05, Value: 21, AvgCount: 22, AvgCount2: 23}}
 	if err != nil || !reflect.DeepEqual(values, want) {
 		t.Fatal("first report", values, err)
 	}
-	values, err = schema.Apply(decodeReport(t, second))
+	values, err = schema.Apply(decodeReport(t, second), 0)
 	want = []cephmgr.MgrCounterValue{{Path: "c", Type: 0x05, Value: 31, AvgCount: 32, AvgCount2: 33}, {Path: "z", Type: 0x02, Value: 41}}
 	if err != nil || !reflect.DeepEqual(values, want) || !reflect.DeepEqual(schema.Declared(), []string{"c", "z"}) {
 		t.Fatal("second report", values, err, schema.Declared())
 	}
 	var fresh MgrCounterSchema
-	if _, err := fresh.Apply(decodeReport(t, second)); !errors.Is(err, cephmgr.ErrMgrCounterSchema) || len(fresh.Declared()) != 0 {
+	if _, err := fresh.Apply(decodeReport(t, second), 0); !errors.Is(err, cephmgr.ErrMgrCounterSchema) || len(fresh.Declared()) != 0 {
 		t.Fatal("a fresh connection must not read a report that relies on earlier declarations", err)
 	}
 	// A failing report leaves the schema unchanged.
 	short := report9(nil, packed(1))
-	if _, err := schema.Apply(decodeReport(t, short)); !errors.Is(err, cephmgr.ErrMgrCounterSchema) || !reflect.DeepEqual(schema.Declared(), []string{"c", "z"}) {
+	if _, err := schema.Apply(decodeReport(t, short), 0); !errors.Is(err, cephmgr.ErrMgrCounterSchema) || !reflect.DeepEqual(schema.Declared(), []string{"c", "z"}) {
 		t.Fatal("short packed body", err, schema.Declared())
 	}
 	long := report9(nil, packed(1, 2, 3, 4, 5))
-	if _, err := schema.Apply(decodeReport(t, long)); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
+	if _, err := schema.Apply(decodeReport(t, long), 0); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
 		t.Fatal("a version-1 packed body with a tail must be refused", err)
 	}
 	// A redeclared path keeps its first type, as std::map::insert does.
 	redeclare := report9([][]byte{counterType("z", 0x05, 2, 0)}, packed(1, 2, 3, 4))
-	values, err = schema.Apply(decodeReport(t, redeclare))
+	values, err = schema.Apply(decodeReport(t, redeclare), 0)
 	if err != nil || len(values) != 2 || values[1].Type != 0x02 || values[1].Value != 4 {
 		t.Fatal("redeclared path", values, err)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: []byte{1}}); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: []byte{1}}, 0); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
 		t.Fatal("a packed buffer without its envelope must be refused", err)
 	}
 }
@@ -281,10 +281,10 @@ func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("p%05d", i)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare(paths...), Packed: zeros(len(paths))}); err != nil {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare(paths...), Packed: zeros(len(paths))}, 0); err != nil {
 		t.Fatal("filling below the bound", err)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare("q0", "q1"), Packed: zeros(len(paths) + 2)}); !refused(err) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare("q0", "q1"), Packed: zeros(len(paths) + 2)}, 0); !refused(err) {
 		t.Fatal("two new paths past the type bound", err)
 	}
 	if got := schema.Declared(); len(got) != len(paths) || len(schema.types) != len(paths) || slices.Contains(got, "q0") {
@@ -293,27 +293,27 @@ func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
 	// Exactly at the bound; p00000 redeclared as LONGRUNAVG keeps its
 	// first (scalar) type, so it still packs one u64.
 	redeclared := append(declare("q0"), cephmgr.MgrPerfCounterType{Path: "p00000", Type: MgrPerfCounterLongRunAvg})
-	values, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: redeclared, Packed: zeros(len(paths) + 1)})
+	values, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: redeclared, Packed: zeros(len(paths) + 1)}, 0)
 	if err != nil || len(values) != MaxMgrCounterSchemaTypes || values[0].Type != 0x02 {
 		t.Fatal("a report exactly at the bound", len(values), err)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: zeros(len(paths)), Undeclare: []string{"q0"}}); err != nil {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: zeros(len(paths)), Undeclare: []string{"q0"}}, 0); err != nil {
 		t.Fatal("withdrawal", err)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare("q1"), Packed: zeros(len(paths) + 1)}); !refused(err) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare("q1"), Packed: zeros(len(paths) + 1)}, 0); !refused(err) {
 		t.Fatal("a withdrawn path must still count toward the bound", err)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: zeros(len(paths))}); err != nil || slices.Contains(schema.Declared(), "q1") {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: zeros(len(paths))}, 0); err != nil || slices.Contains(schema.Declared(), "q1") {
 		t.Fatal("the schema after the refusals", err)
 	}
 
 	var bytesSchema MgrCounterSchema
 	half := MaxMgrCounterSchemaPathBytes / 2
 	a, b := strings.Repeat("a", half), strings.Repeat("b", half)
-	if _, err := bytesSchema.Apply(cephmgr.MgrDaemonReport{Declare: declare(a, b), Packed: zeros(2)}); err != nil {
+	if _, err := bytesSchema.Apply(cephmgr.MgrDaemonReport{Declare: declare(a, b), Packed: zeros(2)}, 0); err != nil {
 		t.Fatal("path bytes exactly at the bound", err)
 	}
-	if _, err := bytesSchema.Apply(cephmgr.MgrDaemonReport{Declare: declare("c"), Packed: zeros(3)}); !refused(err) {
+	if _, err := bytesSchema.Apply(cephmgr.MgrDaemonReport{Declare: declare("c"), Packed: zeros(3)}, 0); !refused(err) {
 		t.Fatal("one path byte past the bound", err)
 	}
 	if got := bytesSchema.Declared(); len(got) != 2 || bytesSchema.pathBytes != MaxMgrCounterSchemaPathBytes {

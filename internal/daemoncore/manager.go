@@ -190,7 +190,7 @@ func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, li
 		return daemon.NotSent(err)
 	}
 	next := s.counters.Clone()
-	if _, err := next.Apply(r); err != nil {
+	if _, err := next.Apply(r, limit); err != nil {
 		return daemon.NotSent(fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err))
 	}
 	message, err := mgr.EncodeMgrDaemonReport(r, limit)

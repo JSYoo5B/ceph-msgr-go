@@ -41,7 +41,8 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	if err != nil {
 		return result, err
 	}
-	for _, op := range request.Operations {
+	for i := range request.Operations {
+		op := &request.Operations[i]
 		if osdproto.IsWatchOperation(uint16(op.Code)) {
 			if owner == nil || owner.connection != o || owner.cookie != op.Watch.Cookie || owner.request.Object != request.Object || owner.request.ClientIncarnation != request.ClientIncarnation {
 				return result, cephosd.ErrOperation
@@ -179,18 +180,21 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 }
 
 func (result *Reply) fillObjectOutputs(ops []osdproto.Operation, decoded osdproto.Reply) {
-	result.fillOutputs(decoded)
+	if decoded.Result >= 0 {
+		result.fillOutputs(decoded)
+		return
+	}
 	if osdproto.ChecksumCompound(ops) {
 		// Decode prefix values only after the complete compound validates,
 		// including a valid signed error after an earlier checksum output.
-		for i := 0; i < osdproto.ChecksumCompoundPrefix(decoded); i++ {
+		for i := range osdproto.ChecksumCompoundPrefix(decoded) {
 			if op := decoded.Operations[i]; op.Code == ceph.OSDOpChecksum {
 				result.Operations[i].Checksum = publicChecksum(op.Checksum, op.Data)
 			}
 		}
 	}
 	if osdproto.SparseReadCompound(ops) {
-		for i := 0; i < osdproto.SparseReadCompoundPrefix(decoded); i++ {
+		for i := range osdproto.SparseReadCompoundPrefix(decoded) {
 			if op := decoded.Operations[i]; op.Code == ceph.OSDOpSparseRead {
 				result.Operations[i].SparseRead = publicSparseRead(op.Data)
 			}

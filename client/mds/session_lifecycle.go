@@ -268,6 +268,10 @@ func (s *Session) closeResult(cause error) error {
 
 func (s *Session) setStateLocked(state SessionState) {
 	s.state = state
+	s.notifyLocked()
+}
+
+func (s *Session) notifyLocked() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }

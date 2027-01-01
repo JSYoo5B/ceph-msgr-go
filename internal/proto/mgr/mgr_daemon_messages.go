@@ -285,28 +285,43 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemon
 type MgrCounterSchema struct {
 	types     map[string]uint8
 	pathBytes int
-	declared  map[string]struct{}
+	paths     []string // immutable, in packed order
 }
 
-// Clone returns an independent copy of the schema, so that a report can be
-// applied to the copy and the copy kept only if the report is sent.
-func (s *MgrCounterSchema) Clone() MgrCounterSchema {
-	return MgrCounterSchema{types: maps.Clone(s.types), pathBytes: s.pathBytes, declared: maps.Clone(s.declared)}
-}
+// Clone returns an independent schema. Apply replaces shared storage only
+// when a report changes the declarations.
+func (s *MgrCounterSchema) Clone() MgrCounterSchema { return *s }
 
-// Declared returns the connection's current counter paths in packed order.
+// Declared returns a private copy of the active paths in packed order.
 func (s *MgrCounterSchema) Declared() []string {
-	out := make([]string, 0, len(s.declared))
-	for p := range s.declared {
-		out = append(out, p)
-	}
-	slices.Sort(out)
-	return out
+	return append([]string{}, s.paths...)
 }
 
-// Apply reads one report's packed counters and, on success, commits its
-// declarations and withdrawals.
-func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounterValue, error) {
+func (s *MgrCounterSchema) reportPaths(r cephmgr.MgrDaemonReport) []string {
+	if len(r.Declare) == 0 && len(r.Undeclare) == 0 {
+		return s.paths
+	}
+	active := make(map[string]struct{}, len(s.paths)+len(r.Declare))
+	for _, p := range s.paths {
+		active[p] = struct{}{}
+	}
+	for _, t := range r.Declare {
+		active[t.Path] = struct{}{}
+	}
+	for _, p := range r.Undeclare {
+		delete(active, p)
+	}
+	paths := make([]string, 0, len(active))
+	for path := range active {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+// Apply reads one report under the session frame limit (zero selects the
+// default) and commits declarations and withdrawals only on success.
+func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport, limit uint32) ([]cephmgr.MgrCounterValue, error) {
 	types := s.types
 	var added map[string]uint8
 	addedBytes := 0
@@ -325,28 +340,14 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 		return nil, fmt.Errorf("%w: %d retained and %d new counter types, %d and %d path bytes: %w",
 			cephmgr.ErrMgrCounterSchemaLimit, len(types), len(added), s.pathBytes, addedBytes, wire.ErrLimit)
 	}
-	declared := make(map[string]struct{}, len(s.declared)+len(r.Declare))
-	for p := range s.declared {
-		declared[p] = struct{}{}
-	}
-	for _, t := range r.Declare {
-		declared[t.Path] = struct{}{}
-	}
 	typeOf := func(path string) uint8 {
 		if t, ok := types[path]; ok {
 			return t
 		}
 		return added[path]
 	}
-	for _, p := range r.Undeclare {
-		delete(declared, p)
-	}
-	paths := make([]string, 0, len(declared))
-	for p := range declared {
-		paths = append(paths, p)
-	}
-	slices.Sort(paths)
-	d := wire.NewDecoder(r.Packed)
+	paths := s.reportPaths(r)
+	d := wire.NewDecoderLimit(r.Packed, codec.Limit(limit))
 	version, packed := d.Struct(1)
 	values := make([]cephmgr.MgrCounterValue, 0, len(paths))
 	for _, p := range paths {
@@ -369,15 +370,15 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 		}
 	}
 	if len(added) != 0 {
-		if s.types == nil {
-			s.types = make(map[string]uint8, len(added))
-		}
-		for p, t := range added {
-			s.types[p] = t
+		if len(s.types) == 0 {
+			s.types = added
+		} else {
+			s.types = maps.Clone(s.types)
+			maps.Copy(s.types, added)
 		}
 		s.pathBytes += addedBytes
 	}
-	s.declared = declared
+	s.paths = paths
 	return values, nil
 }
 

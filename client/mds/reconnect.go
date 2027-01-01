@@ -249,7 +249,7 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extende
 	}
 	// The minimum encoded frame also bounds the number of entries before
 	// allocating the duplicate-TID table or any message-owned buffers.
-	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(cephmds.Caps{}) {
+	if uint64(len(chosen)) > uint64(limit)/mdsproto.CapsFrameBytes(cephmds.Caps{}) {
 		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 	}
 	if extended {
@@ -273,7 +273,7 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extende
 			return nil, errors.New("ceph: MDS reconnect cap flush needs dirty inode metadata, distinct original TID, valid oldest TID and reset cap sequences")
 		}
 		seen[flush.FlushTID] = true
-		total += mdsCapsFrameBytes(caps)
+		total += mdsproto.CapsFrameBytes(caps)
 		if total > uint64(limit) {
 			return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 		}

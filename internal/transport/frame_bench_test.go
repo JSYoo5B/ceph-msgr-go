@@ -25,6 +25,7 @@ func BenchmarkMessageFrame(b *testing.B) {
 				if mode == "secure" {
 					enableFrameCrypto(b, w, nil)
 				}
+				b.SetBytes(int64(m.FrameSize() - message.HeaderSize))
 				b.ReportAllocs()
 				b.ResetTimer()
 				for range b.N {
@@ -34,6 +35,7 @@ func BenchmarkMessageFrame(b *testing.B) {
 				}
 			})
 			b.Run(name+"/read", func(b *testing.B) {
+				b.SetBytes(int64(m.FrameSize() - message.HeaderSize))
 				benchmarkFrameRead(b, f, mode == "secure")
 			})
 		}

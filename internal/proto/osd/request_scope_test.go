@@ -106,7 +106,7 @@ func TestOperationSizeFields(t *testing.T) {
 		{"zero wrap", Operation{Code: ceph.OSDOpZero, Length: 1}, func(o *Operation) { o.Offset = math.MaxUint64 }, ErrRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			check := func(op Operation) error { _, err := operationSize(op, []Operation{op}, 1024, new(uint64)); return err }
+			check := func(op Operation) error { _, err := operationSize(&op, []Operation{op}, 1024, new(uint64)); return err }
 			if err := check(tc.op); err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func TestOperationSizeFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	empty := Operation{Code: ceph.OSDOpCompareExtent}
-	if _, err := operationSize(empty, []Operation{empty}, 1024, new(uint64)); !errors.Is(err, ErrRequest) {
+	if _, err := operationSize(&empty, []Operation{empty}, 1024, new(uint64)); !errors.Is(err, ErrRequest) {
 		t.Fatal(err)
 	}
 }
@@ -321,10 +321,10 @@ func TestCopyVectorShape(t *testing.T) {
 	}
 	assert := Operation{Code: ceph.OSDOpAssertVersion, Version: 1}
 	get := Operation{Code: OpCopyGet, CopyGet: cephosd.CopyGet{MaxBytes: 4096}}
-	if _, err := operationSize(get, []Operation{assert, get}, 8192, new(uint64)); err != nil {
+	if _, err := operationSize(&get, []Operation{assert, get}, 8192, new(uint64)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := operationSize(get, []Operation{assert, assert, get}, 8192, new(uint64)); !errors.Is(err, cephosd.ErrOperation) {
+	if _, err := operationSize(&get, []Operation{assert, assert, get}, 8192, new(uint64)); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal(err)
 	}
 }

@@ -65,7 +65,7 @@ func TestRegisteredOperationContracts(t *testing.T) {
 	seen := make(map[uint16]bool)
 	for _, op := range examples {
 		ops := []Operation{op}
-		_, size, err := ValidateOperations(ops, wire.DefaultLimit)
+		_, size, err := prepareOperations(&ops, wire.DefaultLimit)
 		if err != nil {
 			t.Errorf("validate %#x: %v", op.Code, err)
 			continue
@@ -76,10 +76,10 @@ func TestRegisteredOperationContracts(t *testing.T) {
 			t.Fatal(err)
 		}
 		data := appendOperationData(nil, ops)
-		const countSize = 2
+		const countSize, payloadLengthSize = 2, 4
 		if len(e.Data) != countSize+opWireSize || binary.LittleEndian.Uint16(e.Data) != 1 ||
 			binary.LittleEndian.Uint16(e.Data[countSize:]) != op.Code ||
-			uint64(binary.LittleEndian.Uint32(e.Data[len(e.Data)-4:])) != size || uint64(len(data)) != size {
+			uint64(binary.LittleEndian.Uint32(e.Data[len(e.Data)-payloadLengthSize:])) != size || uint64(len(data)) != size {
 			t.Errorf("operation %#x has inconsistent input, size %d, data %d, front %x", op.Code, size, len(data), e.Data)
 		}
 		budget, err := operationReplyBudget(wire.DefaultLimit, 0, ops)
