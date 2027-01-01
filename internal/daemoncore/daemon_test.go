@@ -8,9 +8,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// TestMgrDaemonIgnoresFatalCauseOfReplacedSession checks that only the
+// TestDaemonIgnoresFatalCauseOfReplacedSession checks that only the
 // current MON session's cause can end the daemon.
-func TestMgrDaemonIgnoresFatalCauseOfReplacedSession(t *testing.T) {
+func TestDaemonIgnoresFatalCauseOfReplacedSession(t *testing.T) {
 	replaced, current := &messenger.Session{}, &messenger.Session{}
 	d := &Daemon{changed: make(chan struct{}), wake: make(chan struct{}, 1), cancel: func() {}, sessions: map[*messenger.Session]struct{}{}, mon: current, monReady: true}
 	d.sessionClosed(replaced, ceph.ErrRelease)

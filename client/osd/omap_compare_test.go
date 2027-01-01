@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -22,7 +23,7 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	check := func(name string, want error, ops ...Operation) {
 		t.Helper()
 		input := osdValidationRequest()
@@ -106,7 +107,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 		{name: "ordinary failed comparison in successful vector", ops: []Operation{compare, set}, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}, invalid: true},
 		{name: "comparison returns data", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{"00"}, invalid: true},
 		{name: "comparison reply changed input length", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{31}, outputs: []string{""}, invalid: true},
-		{name: "comparison reply changed offset", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
+		{name: "comparison reply changed offset", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[replyFirstUnion:], 1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -116,7 +117,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation, input.Operations = 67, tc.ops
 			if len(tc.ops) > 1 {
@@ -134,10 +135,10 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if len(tc.ops) > 1 {
 				mode |= osdproto.FlagWrite
 			}
-			if request.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
+			if request.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(request.Front[requestFlagsOffset:]) != uint32(mode|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 				t.Fatal("OMAP comparison request type/mode/completion flags differ")
 			}
-			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {
+			if tc.input != "" && !bytes.Equal(request.Data, prototest.Hex(t, tc.input)) {
 				t.Fatalf("source literal comparison bytes changed: %x", request.Data)
 			}
 			replyOps := make([]Operation, len(tc.ops))
@@ -146,17 +147,17 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			for i, op := range tc.ops {
 				replyOps[i] = op
 				replyOps[i].Length = tc.lengths[i]
-				outputs[i] = osdOmapLiteral(t, tc.outputs[i])
+				outputs[i] = prototest.Hex(t, tc.outputs[i])
 				if tc.results != nil {
 					results[i] = tc.results[i]
 				}
 			}
-			m := osdXattrSyntheticReply(t, replyOps, outputs, results, tc.code, tc.flags)
+			m := syntheticOSDReply(t, replyOps, outputs, results, tc.code, tc.flags)
 			if tc.edit != nil {
 				tc.edit(&m)
 			}
 			m.Transaction = request.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

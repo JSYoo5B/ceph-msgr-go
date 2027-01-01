@@ -65,7 +65,7 @@ func TestListenRefusesMissingHostAndRoleCallbacks(t *testing.T) {
 		})
 	}
 }
-func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
+func TestListenerCanceledWaitsConsumeNothing(t *testing.T) {
 	l := NewCommandListener(presence.ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}).l
 	t.Cleanup(func() { _ = l.Close() })
 	p := &presence.Peer{}
@@ -79,7 +79,7 @@ func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
 		t.Fatal("the queued peer was consumed", got, err)
 	}
 }
-func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
+func TestListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
 	l := NewCommandListener(presence.ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}).l
 	t.Cleanup(func() { _ = l.Close() })
 	p := &presence.Peer{}

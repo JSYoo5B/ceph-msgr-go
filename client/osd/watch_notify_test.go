@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -27,7 +28,7 @@ func watchSyntheticEvent(opcode uint8, cookie, id uint64, payload, data []byte) 
 	e.Bytes(payload)
 	e.U32(0)
 	e.U64(42)
-	return message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
 }
 
 // Build the reply independently of the request encoder. Unused union bytes stay zero.
@@ -47,8 +48,8 @@ func syntheticWatchUnion(op Operation) []byte {
 }
 
 func watchSyntheticReply(t *testing.T, request message.Message, op Operation, data []byte) message.Message {
-	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{0}, 0, cephosd.FlagOnDisk|cephosd.FlagAck)
-	copy(m.Front[68:96], syntheticWatchUnion(op))
+	m := syntheticOSDReply(t, []Operation{op}, [][]byte{data}, []int32{0}, 0, cephosd.FlagOnDisk|cephosd.FlagAck)
+	copy(m.Front[replyFirstUnion:replyFirstPayloadLen], syntheticWatchUnion(op))
 	m.Transaction = request.Transaction
 	return m
 }
@@ -88,7 +89,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	// An event carrying the outstanding request TID cannot complete WATCH.
 	event := watchSyntheticEvent(cephosd.WatchEventNotify, stream.cookie, 99, []byte{0, 255, 1}, nil)
 	event.Transaction = req.Transaction
-	if err := osdMapsWrite(peer, event); err != nil {
+	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	synctest.Wait()
@@ -97,7 +98,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 		t.Fatal("event completed registration call")
 	default:
 	}
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, op, nil)); err != nil {
+	if err := peer.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	registered := <-done
@@ -120,7 +121,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	if !bytes.Equal(req.Data, []byte{99, 0, 0, 0, 0, 0, 0, 0, byte(stream.cookie), 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 255}) {
 		t.Fatal("explicit ACK bytes differ", req.Data)
 	}
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: NotifyAckOperation}, nil)); err != nil {
+	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: NotifyAckOperation}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-ack; err != nil {
@@ -134,7 +135,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { _, e := registered.w.Unwatch(ctx, 11); closed <- e }()
 	req = peer.next(t)
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: stream.cookie, Action: cephosd.WatchUnwatch}}, nil)); err != nil {
+	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: stream.cookie, Action: cephosd.WatchUnwatch}}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-closed; err != nil {
@@ -144,7 +145,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Late events for a retired, never-reused cookie are discarded.
-	if err := osdMapsWrite(peer, event); err != nil {
+	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	if err := o.session.Err(); err != nil {
@@ -194,7 +195,7 @@ func testNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	event := watchSyntheticEvent(cephosd.WatchEventComplete, cookie, 99, nil, d.Data)
 	binary.LittleEndian.PutUint32(event.Front[len(event.Front)-12:], 0xffffff92)
 	event.Transaction = req.Transaction
-	if err := osdMapsWrite(peer, event); err != nil {
+	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	synctest.Wait()
@@ -205,7 +206,7 @@ func testNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	}
 	output := make([]byte, 8)
 	binary.LittleEndian.PutUint64(output, 99)
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: cephosd.WatchInput{Cookie: cookie}}, output)); err != nil {
+	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: cephosd.WatchInput{Cookie: cookie}}, output)); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -409,7 +410,7 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	d.U32(0)
 	event := watchSyntheticEvent(cephosd.WatchEventComplete, w.cookie, 100, nil, d.Data)
 	event.Transaction = request.Transaction
-	if err := osdMapsWrite(peer, event); err != nil {
+	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	err = <-done
@@ -454,12 +455,12 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 	data.U32(0)
 	data.U32(0)
 	event := watchSyntheticEvent(cephosd.WatchEventComplete, cookie, 100, nil, data.Data)
-	if err := osdMapsWrite(peer, event); err != nil {
+	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	output := make([]byte, 8)
 	binary.LittleEndian.PutUint64(output, 99)
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: cephosd.WatchInput{Cookie: cookie}}, output)); err != nil {
+	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: cephosd.WatchInput{Cookie: cookie}}, output)); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -507,7 +508,7 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 	go func() { _, err := got.watch.Unwatch(ctx, 11); cleaned <- err }()
 	cleanup := peer.next(t)
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: got.watch.Cookie(), Action: cephosd.WatchUnwatch}}
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, cleanup, op, nil)); err != nil {
+	if err := peer.writeMessage(watchSyntheticReply(t, cleanup, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-cleaned; err != nil {

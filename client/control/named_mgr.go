@@ -80,16 +80,12 @@ func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.
 			return nil, err
 		}
 		c.core.Mu.Lock()
-		if c.core.Closed {
-			c.core.Mu.Unlock()
-			return nil, messenger.ErrClosed
-		}
-		if c.core.AuthErr != nil {
-			err = c.core.AuthErr
+		current, err := c.checkPrimaryLocked(primary)
+		if err != nil {
 			c.core.Mu.Unlock()
 			return nil, err
 		}
-		if c.core.Mon != primary || !c.core.MonReady || primary.Err() != nil {
+		if !current {
 			c.core.Mu.Unlock()
 			continue
 		}

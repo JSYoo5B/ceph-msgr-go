@@ -439,29 +439,39 @@ func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 
 func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 	f := newFakeMDSMon(t)
-	for name, edit := range map[string]func(*Options){
-		"no addresses": func(o *Options) { o.Addresses = nil },
-		"legacy address": func(o *Options) {
-			o.Addresses = []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
-		},
-		"unspecified IP": func(o *Options) {
-			o.Addresses = []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}
-		},
-		"no port": func(o *Options) {
-			o.Addresses = []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}}
-		},
-		"MGR identity":       func(o *Options) { o.Identity = "mgr.a" },
-		"numeric name":       func(o *Options) { o.Identity = "mds.0" },
-		"inbound below":      func(o *Options) { o.MaxFrameSize, o.MaxInboundBytes = 8192, 4096 },
-		"inbound above 1GiB": func(o *Options) { o.MaxInboundBytes = 1<<30 + 1 },
-		"in-flight negative": func(o *Options) { o.MaxInFlight = -1 },
-		"in-flight above":    func(o *Options) { o.MaxInFlight = 1025 },
+	const (
+		endpoint = "an MDS address needs type 2, a specific IP and a nonzero port"
+		identity = "identity must be mds.<name>"
+		inbound  = "MaxInboundBytes must be between MaxFrameSize and 1 GiB"
+		inFlight = "MaxInFlight must be between 1 and 1024"
+	)
+	address := func(kind uint32, addr string) func(*Options) {
+		return func(o *Options) { o.Addresses = []ceph.Address{{Type: kind, Endpoint: netip.MustParseAddrPort(addr)}} }
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*Options)
+		want string
+	}{
+		{"no addresses", func(o *Options) { o.Addresses = nil }, "address vector needs 1 to 16 addresses"},
+		{"legacy address", address(1, "192.0.2.7:6800"), endpoint},
+		{"unspecified IP", address(2, "0.0.0.0:6800"), endpoint},
+		{"no port", address(2, "192.0.2.7:0"), endpoint},
+		{"MGR identity", func(o *Options) { o.Identity = "mgr.a" }, identity},
+		{"numeric name", func(o *Options) { o.Identity = "mds.0" }, identity},
+		{"inbound below", func(o *Options) { o.MaxFrameSize, o.MaxInboundBytes = 8192, 4096 }, inbound},
+		{"inbound above 1GiB", func(o *Options) { o.MaxInboundBytes = 1<<30 + 1 }, inbound},
+		{"in-flight negative", func(o *Options) { o.MaxInFlight = -1 }, inFlight},
+		{"in-flight above", func(o *Options) { o.MaxInFlight = 1025 }, inFlight},
 	} {
 		options := mdsTestOptions(f)
-		edit(&options)
-		if d, err := Dial(context.Background(), options); err == nil {
+		tc.edit(&options)
+		d, err := Dial(daemontest.Bounded(t), options)
+		if d != nil {
 			_ = d.Close()
-			t.Fatal(name, "accepted")
+		}
+		if d != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %s", tc.name, err, tc.want)
 		}
 	}
 	f.Mu.Lock()

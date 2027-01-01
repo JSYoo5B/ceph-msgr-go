@@ -107,16 +107,12 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) (ceph.F
 			return [16]byte{}, nil, err
 		}
 		c.core.Mu.Lock()
-		if c.core.Closed {
+		current, err := c.checkPrimaryLocked(primary)
+		if err != nil {
 			c.core.Mu.Unlock()
-			return [16]byte{}, nil, messenger.ErrClosed
+			return ceph.FSID{}, nil, err
 		}
-		if c.core.AuthErr != nil {
-			err = c.core.AuthErr
-			c.core.Mu.Unlock()
-			return [16]byte{}, nil, err
-		}
-		if c.core.Mon != primary || !c.core.MonReady || primary.Err() != nil {
+		if !current {
 			c.core.Mu.Unlock()
 			continue
 		}
@@ -135,4 +131,16 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) (ceph.F
 
 func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid ceph.FSID, address ceph.Address) (_ *messenger.Session, err error) {
 	return c.core.OpenPrivateMonitor(ctx, name, fsid, address, nil)
+}
+
+// checkPrimaryLocked rechecks the MON selected before taking the map
+// lock. Both named lookups must retry if admission changed meanwhile.
+func (c *Client) checkPrimaryLocked(primary *messenger.Session) (bool, error) {
+	if c.core.Closed {
+		return false, messenger.ErrClosed
+	}
+	if c.core.AuthErr != nil {
+		return false, c.core.AuthErr
+	}
+	return c.core.Mon == primary && c.core.MonReady && primary.Err() == nil, nil
 }

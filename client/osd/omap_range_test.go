@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -22,7 +23,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	request := func(ops ...Operation) Request {
 		r := osdValidationRequest()
 		r.ModificationTime, r.Operations = Time{Seconds: 1}, ops
@@ -71,10 +72,10 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(tc.ops...)); done <- response{reply, err} }()
 		m := peer.next(t)
-		if m.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
+		if m.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 			t.Fatal(tc.name, "range removal request mode/completion flags differ")
 		}
-		if tc.name == "range removal commits" && !bytes.Equal(m.Data, osdOmapLiteral(t, "02000000 6200 02000000 63ff")) {
+		if tc.name == "range removal commits" && !bytes.Equal(m.Data, prototest.Hex(t, "02000000 6200 02000000 63ff")) {
 			t.Fatalf("range removal input bytes changed: %x", m.Data)
 		}
 		replyOps := []Operation{tc.ops[0]}
@@ -83,9 +84,9 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		if tc.results != nil {
 			results = tc.results
 		}
-		reply := osdXattrSyntheticReply(t, replyOps, [][]byte{nil}, results, tc.code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
+		reply := syntheticOSDReply(t, replyOps, [][]byte{nil}, results, tc.code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 		reply.Transaction = m.Transaction
-		_ = osdMapsWrite(peer, reply)
+		_ = peer.writeMessage(reply)
 		got := <-done
 		var unknown *messenger.OutcomeUnknownError
 		var server *Error

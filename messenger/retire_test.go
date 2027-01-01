@@ -37,6 +37,19 @@ func TestRetirementRejectsLateAdmissionAndDrainsAcceptedRequest(t *testing.T) {
 			t.Fatal("retirement forgot an accepted request", err)
 		default:
 		}
+		// One local wait can expire without retiring the pending request
+		// or waking the other drain waiter.
+		short, stop := context.WithTimeout(ctx, time.Millisecond)
+		defer stop()
+		if err := s.WaitIdle(short); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal("drain deadline", err)
+		}
+		synctest.Wait()
+		select {
+		case err := <-idle:
+			t.Fatal("another waiter canceled the drain", err)
+		default:
+		}
 		reply(t, writer, request, 1)
 		if err := <-accepted; err != nil {
 			t.Fatal("retirement interrupted an accepted request", err)

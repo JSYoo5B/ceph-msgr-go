@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -55,14 +54,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: -95, results: []int32{-95}, lengths: []uint64{10}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-				if err != nil {
-					t.Fatal(err)
-				}
-				return osdOmapLiteral(t, string(p))
-			}
-			front, data := readFixture(tc.fixture, "front"), readFixture(tc.fixture, "data")
+			front, data := osdVectorSegment(t, tc.fixture, "front"), osdVectorSegment(t, tc.fixture, "data")
 			if len(data) != 0 {
 				t.Fatal("native OMAP range removal reply unexpectedly carries data")
 			}
@@ -73,7 +65,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object:           Object{Pool: 7, Name: "omap-range-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
 				ModificationTime: Time{Seconds: 1700000000, Nanoseconds: 5}, Operations: tc.ops}
@@ -85,12 +77,12 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			if tc.matchNativeRequest {
-				if !bytes.Equal(request.Front, readFixture("omap-range-native-request-v6-all", "front")) || !bytes.Equal(request.Data, readFixture("omap-range-native-request-v6-all", "data")) {
+				if !bytes.Equal(request.Front, osdVectorSegment(t, "omap-range-native-request-v6-all", "front")) || !bytes.Equal(request.Data, osdVectorSegment(t, "omap-range-native-request-v6-all", "data")) {
 					t.Fatal("public OMAP range removal request differs from fresh native front/data")
 				}
 			}
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

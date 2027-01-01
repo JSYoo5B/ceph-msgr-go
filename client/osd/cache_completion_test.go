@@ -46,7 +46,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, op := range operations {
 			for _, tc := range completions {
-				t.Run(profileNameForCacheTest(profile)+"/"+op.name+"/"+tc.name, func(t *testing.T) {
+				t.Run(profileName(profile)+"/"+op.name+"/"+tc.name, func(t *testing.T) {
 					_, o, peer, ctx, dials := replicatedReplyV8ProfileOpenWithCache(t, profile, true)
 					request := osdValidationRequest()
 					request.ClientIncarnation = 23
@@ -74,12 +74,12 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 					}
 					var response message.Message
 					if profile == control.OSDProfileObjectHash {
-						response = osdXattrSyntheticReply(t, request.Operations, make([][]byte, 1), []int32{perOp}, tc.code, tc.flags)
+						response = syntheticOSDReply(t, request.Operations, make([][]byte, 1), []int32{perOp}, tc.code, tc.flags)
 					} else {
 						response = replyV8ProfileMessage(request, make([][]byte, 1), []int32{perOp}, tc.code, tc.flags, false)
 					}
 					response.Transaction = sent.Transaction
-					if err := osdMapsWrite(peer, response); err != nil {
+					if err := peer.writeMessage(response); err != nil {
 						t.Fatal(err)
 					}
 					var got result

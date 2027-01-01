@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -46,13 +46,7 @@ func osdMapsMessage(version uint16, fsid [16]byte, incremental, full []cephmaps.
 		e.U32(0) // obsolete removed-snapshot map, always empty in Tentacle
 		compat = 3
 	}
-	return message.Message{Type: 41, Version: version, CompatVersion: compat, Front: e.Data}
-}
-
-func osdMapsWrite(peer *osdTestPeer, payload message.Message) error {
-	peer.seq++
-	payload.Sequence = peer.seq
-	return peer.writer.Write(transport.MessageFrame(payload))
+	return message.Message{Type: ceph.OSDMapMessage, Version: version, CompatVersion: compat, Front: e.Data}
 }
 
 func osdMapsOpen(t *testing.T, limit uint32) (*control.Client, *Connection, *osdTestPeer, context.Context) {
@@ -102,7 +96,7 @@ func TestOSDMapBeforeReplyKeepsFIFOAndCallerOwnership(t *testing.T) {
 	first := osdMapsMessage(1, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{0, 255, 1}}}, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8, 9}}})
 	second := osdMapsMessage(4, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{10}}}, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{11, 12}}})
 	for _, payload := range []message.Message{first, second} {
-		if err := osdMapsWrite(peer, payload); err != nil {
+		if err := peer.writeMessage(payload); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -136,7 +130,7 @@ func TestOSDMapCanceledNextDoesNotConsumePublication(t *testing.T) {
 	_, o, peer, ctx := osdMapsOpen(t, 0)
 	result, request := osdMapsPending(t, o, peer, ctx)
 	payload := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{3}}})
-	if err := osdMapsWrite(peer, payload); err != nil {
+	if err := peer.writeMessage(payload); err != nil {
 		t.Fatal(err)
 	}
 	peer.reply(t, request)
@@ -179,7 +173,7 @@ func TestOSDMapConcurrentWaitersReceiveEachBatchOnce(t *testing.T) {
 	}
 	for i := uint32(1); i <= 8; i++ {
 		payload := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: []byte{byte(i)}}})
-		if err := osdMapsWrite(peer, payload); err != nil {
+		if err := peer.writeMessage(payload); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -213,13 +207,13 @@ func TestOSDMapOverflowFailsStartedRequestButDrainsAcceptedFIFO(t *testing.T) {
 			result, _ := osdMapsPending(t, o, peer, ctx)
 			for i := uint32(1); i <= profile.accepted; i++ {
 				payload := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}})
-				if err := osdMapsWrite(peer, payload); err != nil {
+				if err := peer.writeMessage(payload); err != nil {
 					t.Fatal("accepted map write failed", err)
 				}
 			}
 			// The next valid map exceeds the local queue rather than wire limits.
 			// Peer I/O can finish concurrently with the client's session failure.
-			_ = osdMapsWrite(peer, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 100, Data: bytes.Repeat([]byte{100}, 32)}}))
+			_ = peer.writeMessage(osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 100, Data: bytes.Repeat([]byte{100}, 32)}}))
 			err := osdMapsAwaitResult(t, ctx, result)
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMapOverflow) {
@@ -250,7 +244,7 @@ func TestOSDMapInvalidPublicationsFailWithStableCauseAfterClose(t *testing.T) {
 				c, o, peer, ctx := osdMapsOpen(t, 0)
 				result, _ := osdMapsPending(t, o, peer, ctx)
 				accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{8}}})
-				if err := osdMapsWrite(peer, accepted); err != nil {
+				if err := peer.writeMessage(accepted); err != nil {
 					t.Fatal(err)
 				}
 				invalid := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{9}}})
@@ -259,7 +253,7 @@ func TestOSDMapInvalidPublicationsFailWithStableCauseAfterClose(t *testing.T) {
 				} else {
 					invalid.Front = invalid.Front[:len(invalid.Front)-1]
 				}
-				_ = osdMapsWrite(peer, invalid)
+				_ = peer.writeMessage(invalid)
 				err := osdMapsAwaitResult(t, ctx, result)
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
@@ -291,7 +285,7 @@ func TestOSDMapHandleAndParentCloseDrainAcceptedPublication(t *testing.T) {
 		t.Run(closer, func(t *testing.T) {
 			c, o, peer, ctx := osdMapsOpen(t, 0)
 			result, request := osdMapsPending(t, o, peer, ctx)
-			if err := osdMapsWrite(peer, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 9, Data: []byte{8}}})); err != nil {
+			if err := peer.writeMessage(osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 9, Data: []byte{8}}})); err != nil {
 				t.Fatal(err)
 			}
 			peer.reply(t, request)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -273,11 +274,24 @@ func TestWaitKeyRepeatsOnlyTheRefusalOfTheKey(t *testing.T) {
 func TestWaitKeyEndsARetryAtTheLimit(t *testing.T) {
 	entity := ceph.EntityName{Type: ceph.EntityTypeClient, ID: "new"}
 	t.Run("before the next attempt", func(t *testing.T) {
-		// The limit is shorter than the pause after the refusal.
-		c := startLateCluster(t, entity, messenger.SecureMode, &lateMon{refusals: 1})
-		if err := waitKey(t.Context(), c, messenger.SecureMode, entity.String(), c.key, 15*time.Millisecond); err == nil {
-			t.Fatal("a key accepted after the limit passed")
-		}
+		// Keep the first refusal independent of TCP scheduling. Real
+		// handshakes exercise the same retry loop in the stalled cases below.
+		synctest.Test(t, func(t *testing.T) {
+			refusal := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: cephx.CodeEACCES}
+			attempts := 0
+			const limit = authPause / 2
+			start := time.Now()
+			err := waitKeyAt(t.Context(), limit, func(context.Context) error {
+				attempts++
+				if attempts > 1 {
+					return nil
+				}
+				return refusal
+			})
+			if elapsed := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, refusal) || attempts != 1 || elapsed != limit {
+				t.Fatalf("after %v and %d attempts, want deadline and first refusal at %v: %v", elapsed, attempts, limit, err)
+			}
+		})
 	})
 	for _, canceled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("during an attempt, canceled=%t", canceled), func(t *testing.T) {

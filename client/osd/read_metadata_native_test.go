@@ -59,7 +59,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				peer := <-peers
+				peer := nextOSDPeer(t, peers)
 				input := Request{ReadSnapshot: snapshot, ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: tc.kind + "-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{tc.op}}
 				type response struct {
 					r Reply
@@ -79,7 +79,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 					t.Fatal("public native request differs")
 				}
 				front, data := nativeAllocHintFixture(t, tc.reply+tc.suffix, "front"), nativeAllocHintFixture(t, tc.reply+tc.suffix, "data")
-				_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
+				_ = peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 				got := <-done
 				if tc.code < 0 {
 					var unknown *messenger.OutcomeUnknownError

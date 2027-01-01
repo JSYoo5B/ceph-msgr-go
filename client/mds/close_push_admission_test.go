@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
@@ -105,6 +106,10 @@ func TestMDSClosePushDuringQueueAdmissionResendsCurrentSequence(t *testing.T) {
 }
 
 func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
+	synctest.Test(t, testMDSClosePushFailedAdmissionRollsBackWithoutResend)
+}
+
+func testMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 	_, s, peer, ctx, release := mdsClosePushBlockedWriter(t)
 	firstCtx, cancel := context.WithCancel(ctx)
 	observed := mdsAdmissionObserve(firstCtx)
@@ -144,15 +149,20 @@ func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	// A failed first admission must not trigger a stale automatic CLOSE after
-	// the confirmed second one. Bound this negative wire observation locally.
+	// the confirmed second one. Let the writer and peer drain first.
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("failed Close admission generated another request", extra.Type)
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 }
 
 func TestMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
+	synctest.Test(t, testMDSClosePushLossBeforeAdmissionDoesNotResend)
+}
+
+func testMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
 	_, s, peer, ctx, release := mdsClosePushBlockedWriter(t)
 	closeCtx, cancel := context.WithCancel(ctx)
 	observed := mdsAdmissionObserve(closeCtx)
@@ -176,10 +186,11 @@ func TestMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
 	}
 	release()
 	mdsClosePushDrain(t, peer)
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("lost session generated an automatic CLOSE", extra.Type)
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 }
 

@@ -71,17 +71,17 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(hint)); done <- response{reply, err} }()
 		m := peer.next(t)
-		if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(m.Data) != 0 {
+		if binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(m.Data) != 0 {
 			t.Fatal(tc.name, "allocation hint request flags/data differ")
 		}
 		// The synthetic helper writes the union through Offset/Length; place the
 		// alloc_hint fields there: expected sizes, then flags in the next u64.
 		replyOp := hint
 		replyOp.Offset, replyOp.Length = tc.echo.ExpectedObjectSize, tc.echo.ExpectedWriteSize
-		reply := osdXattrSyntheticReply(t, []Operation{replyOp}, [][]byte{nil}, []int32{tc.result}, tc.code, tc.flags)
+		reply := syntheticOSDReply(t, []Operation{replyOp}, [][]byte{nil}, []int32{tc.result}, tc.code, tc.flags)
 		binary.LittleEndian.PutUint32(reply.Front[62+6+16:], uint32(tc.echo.Flags))
 		reply.Transaction = m.Transaction
-		_ = osdMapsWrite(peer, reply)
+		_ = peer.writeMessage(reply)
 		got := <-done
 		var unknown *messenger.OutcomeUnknownError
 		if tc.invalid {

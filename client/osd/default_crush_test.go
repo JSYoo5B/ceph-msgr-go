@@ -15,25 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
-func TestDefaultCrushOptionRefusedBeforeDialing(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		options control.Options
-		want    error
-	}{
-		{"without OSD", control.Options{}, control.ErrOSDDisabled},
-		{"object hash", control.Options{EnableOSD: true}, ceph.ErrFeatures},
-		{"v6 reply", control.Options{EnableOSD: true, OSDProfile: control.OSDProfileReplicatedPG}, ceph.ErrFeatures},
-		{"v8 reply", control.Options{EnableOSD: true, OSDProfile: control.OSDProfileReplicatedPGReplyV8}, nil},
-		{"v9 request", control.Options{EnableOSD: true, OSDProfile: control.OSDProfileReplicatedPGRequestV9ReplyV8}, nil},
-	} {
-		tc.options.EnableOSDDefaultCrush = true
-		if err := profileRefusal(tc.options); !errors.Is(err, tc.want) {
-			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
-		}
-	}
-}
-
 // The OSD peer requires what a default CRUSH map requires. The public option
 // decides whether Open succeeds, and a refused client sends the peer nothing
 // after its identification.

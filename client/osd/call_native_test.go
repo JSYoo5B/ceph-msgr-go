@@ -10,7 +10,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -28,7 +27,7 @@ import (
 // OSDService::reply_op_error keeps only the request's ONDISK bit (src/osd/OSD.cc).
 func nativeCallFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	return prototest.HexFile(t, "../../internal/proto/osd/testdata/"+name+"."+segment+".hex")
+	return osdVectorSegment(t, name, segment)
 }
 
 func nativeCallOperation(mode CallMode, method, input string) Operation {
@@ -45,7 +44,7 @@ func TestOSDCallPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	input := Request{ClientIncarnation: 1, MapEpoch: 11,
 		Object:           Object{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
 		ModificationTime: Time{Seconds: 1700000000, Nanoseconds: 5}, Operations: []Operation{
@@ -126,7 +125,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object:           Object{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
 				ModificationTime: tc.mtime, Operations: []Operation{tc.op}}
@@ -138,7 +137,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

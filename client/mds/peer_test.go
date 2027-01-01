@@ -290,3 +290,37 @@ func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*control.Client
 	t.Cleanup(func() { _ = c.Close() })
 	return c, peers, ctx, &dials
 }
+
+type mdsCommandOutcome struct {
+	result CommandResult
+	err    error
+}
+
+func mdsStartCommand(m *Connection, ctx context.Context) <-chan mdsCommandOutcome {
+	done := make(chan mdsCommandOutcome, 1)
+	go func() {
+		r, e := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"raw test"}`), Input: []byte{0, 255}})
+		done <- mdsCommandOutcome{r, e}
+	}()
+	return done
+}
+func mdsAwaitOutcome(t *testing.T, ctx context.Context, done <-chan mdsCommandOutcome) mdsCommandOutcome {
+	t.Helper()
+	select {
+	case got := <-done:
+		return got
+	case <-ctx.Done():
+		t.Fatal("MDS command did not complete", ctx.Err())
+		return mdsCommandOutcome{}
+	}
+}
+func mdsNextPeer(t *testing.T, ctx context.Context, peers <-chan *mdsTestPeer) *mdsTestPeer {
+	t.Helper()
+	select {
+	case peer := <-peers:
+		return peer
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return nil
+	}
+}

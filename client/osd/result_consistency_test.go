@@ -23,18 +23,18 @@ func osdGuardMutationReply(t *testing.T, aggregate, guard int32, flags Operation
 	if onDisk {
 		completion = cephosd.FlagOnDisk
 	}
-	binary.LittleEndian.PutUint64(m.Front[30:38], completion)
-	binary.LittleEndian.PutUint32(m.Front[38:42], uint32(aggregate))
-	binary.LittleEndian.PutUint16(m.Front[62:64], uint16(AssertVersion))
-	binary.LittleEndian.PutUint32(m.Front[64:68], uint32(flags))
-	binary.LittleEndian.PutUint64(m.Front[76:84], 19)
-	binary.LittleEndian.PutUint32(m.Front[96:100], 0)
-	binary.LittleEndian.PutUint16(m.Front[100:102], uint16(Append))
-	binary.LittleEndian.PutUint64(m.Front[106:114], 0)
-	binary.LittleEndian.PutUint64(m.Front[114:122], 1)
-	binary.LittleEndian.PutUint32(m.Front[134:138], 0)
-	binary.LittleEndian.PutUint32(m.Front[142:146], uint32(guard))
-	binary.LittleEndian.PutUint32(m.Front[146:150], 0)
+	binary.LittleEndian.PutUint64(m.Front[replyFlags:], completion)
+	binary.LittleEndian.PutUint32(m.Front[replyCode:], uint32(aggregate))
+	binary.LittleEndian.PutUint16(m.Front[replyFirstOp:], uint16(AssertVersion))
+	binary.LittleEndian.PutUint32(m.Front[replyFirstOp+2:], uint32(flags))
+	binary.LittleEndian.PutUint64(m.Front[replyFirstLength:], 19)
+	binary.LittleEndian.PutUint32(m.Front[replyFirstPayloadLen:], 0)
+	binary.LittleEndian.PutUint16(m.Front[replySecondOp:], uint16(Append))
+	binary.LittleEndian.PutUint64(m.Front[replySecondUnion:], 0)
+	binary.LittleEndian.PutUint64(m.Front[replySecondLength:], 1)
+	binary.LittleEndian.PutUint32(m.Front[replySecondPayloadLen:], 0)
+	binary.LittleEndian.PutUint32(m.Front[twoOpFirstResult:], uint32(guard))
+	binary.LittleEndian.PutUint32(m.Front[twoOpSecondResult:], 0)
 	m.Data = nil
 	return m
 }
@@ -59,7 +59,7 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation = 9
 			input.Operations = []Operation{
@@ -78,7 +78,7 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			}
 			m := osdGuardMutationReply(t, tc.aggregate, tc.guard, tc.flags, tc.onDisk)
 			m.Transaction = request.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

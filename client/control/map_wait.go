@@ -42,14 +42,8 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			epoch = c.core.MgrMap.Epoch
 		}
 		c.core.Mu.Unlock()
-		if err := ctx.Err(); err != nil {
+		if err := mapWaitError(ctx, closed, authErr); err != nil {
 			return State{}, err
-		}
-		if closed {
-			return State{}, messenger.ErrClosed
-		}
-		if authErr != nil {
-			return State{}, authErr
 		}
 		if epoch > afterEpoch {
 			state := c.snapshot(!mgr, mgr)
@@ -58,14 +52,8 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			c.core.Mu.Lock()
 			closed, authErr = c.core.Closed, c.core.AuthErr
 			c.core.Mu.Unlock()
-			if err := ctx.Err(); err != nil {
+			if err := mapWaitError(ctx, closed, authErr); err != nil {
 				return State{}, err
-			}
-			if closed {
-				return State{}, messenger.ErrClosed
-			}
-			if authErr != nil {
-				return State{}, authErr
 			}
 			return state, nil
 		}
@@ -77,4 +65,16 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 		case <-c.core.Ctx.Done():
 		}
 	}
+}
+
+// Both the epoch sample and the copied snapshot must pass the same
+// termination checks. Sample the caller's context outside the client lock.
+func mapWaitError(ctx context.Context, closed bool, authErr error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if closed {
+		return messenger.ErrClosed
+	}
+	return authErr
 }

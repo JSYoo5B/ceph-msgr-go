@@ -97,9 +97,9 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 				data = nil
 				code = -13
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{code}, code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
+			reply := syntheticOSDReply(t, []Operation{op}, [][]byte{data}, []int32{code}, code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 			reply.Transaction = request.Transaction
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			switch kind {
 			case "valid":
@@ -162,7 +162,7 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			front := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "front")
 			data := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "data")
 			reply := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			var server *Error
 			if name == "enoent" || name == "eacces" {

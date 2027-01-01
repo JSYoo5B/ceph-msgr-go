@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -29,11 +28,7 @@ import (
 // SETALLOCHINT handler always returns 0, so no live ENOSPC source is claimed.
 func nativeAllocHintFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return osdOmapLiteral(t, string(p))
+	return osdVectorSegment(t, name, segment)
 }
 
 // The pinned native set_alloc_hint builder always adds per-op FAILOK, so the
@@ -61,7 +56,7 @@ func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	input := nativeAllocHintRequest(nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull, nativeAllocHintOperation(AllocHint{}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -132,7 +127,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := nativeAllocHintRequest(tc.ops...)
 			type response struct {
 				reply Reply
@@ -142,7 +137,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

@@ -22,7 +22,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			ops := []Operation{{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}, {Code: WriteSame, Offset: 7, Data: []byte{0xaa}}, {Code: Append, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}}}
 			aggregate, perop := int32(0), int32(0)
 			if kind == "refused" {
@@ -50,7 +50,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			}
 			name := "writesame-native-reply-v6-" + kind
 			front, data := nativeAllocHintFixture(t, name, "front"), nativeAllocHintFixture(t, name, "data")
-			if err := osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data}); err != nil {
+			if err := peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data}); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
