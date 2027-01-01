@@ -729,6 +729,17 @@ and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even dur
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
 
+The MDS role admits Quincy CephFS client messages on Tentacle and
+Umbrella clusters. This does not lower the minimum release for daemon
+peers. MClientSession 5/1 lacks cap authorizations and the oldest client
+TID. MClientRequest 5/1 and MClientCaps 11/1 lack both fscrypt fields.
+The accepting role exposes the header version on each ClientMessage and
+selects reply formats per session generation. Consumers supply compatible
+opaque reply bytes. Stored 17.2.8 vectors verify both directions.
+A 17.2.8 ceph-fuse mount exercised session open, metadata requests,
+transport resumption and rank failover with a Go MDS on a 20.2.6
+cluster over IPv4 AES/CRC. Standalone caps traffic is vector-only.
+
 Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
 and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
 Sessions retain the capability layout observed in pushes for subsequent
@@ -759,8 +770,13 @@ accepts pg_stat_t 31/22 in MPGStats and reports the version and v30
 fields. It skips last_degraded (src/osd/osd_types.cc).
 Raw MPGStats sends preserve the entire compatible structure.
 
-MDS peers exchange MMDSScrub 1/1. A 2/2 header (dirty remote dirfrag
-flag in src/messages/MMDSScrub.h) is rejected and ends the peer session.
+MDS peers accept MMDSScrub 1/1 and 2/2. Umbrella sends 2/2 for every
+operation. Both layouts carry the same fields (v20.2.6 and v21.2.2
+src/messages/MMDSScrub.h). The Go sender uses 1/1 for shared operations
+and 2/2 only for a dirty remote dirfrag (flag bit 4). The consumer must
+target an Umbrella rank for that flag. A 1/1 frame with the flag is
+malformed. The lossless link validates before acknowledging delivery and
+cannot skip an invalid sequence, so a malformed frame ends the session.
 MMDSMetrics keeps header 1/1. Its metrics_message_t grows from 1/1 to
 3/1 (src/mds/MDSPerfMetricTypes.h). The receiver reads the sequence,
 rank and client map for versions 1 through 3 with compat 1 and skips

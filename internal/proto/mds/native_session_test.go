@@ -5,12 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
 	"reflect"
 	"testing"
 
@@ -63,14 +61,8 @@ type nativeSessionProof struct {
 
 func readNativeSessionProof(t *testing.T) nativeSessionProof {
 	t.Helper()
-	data, err := os.ReadFile("testdata/mds-session-native-provenance.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var proof nativeSessionProof
-	if err = json.Unmarshal(data, &proof); err != nil {
-		t.Fatal(err)
-	}
+	readMDSProof(t, "", "session", &proof)
 	return proof
 }
 

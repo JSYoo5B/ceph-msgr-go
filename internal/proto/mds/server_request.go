@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// decodeServerRequest decodes a client's MClientRequest 6/1 on a session
+// decodeServerRequest decodes a client's MClientRequest 5/1 or 6/1 on a session
 // with FS_BTIME (the legacy head is refused) and its data segment. A version
 // 3 head must report the pinned struct_len (RequestHeadBytes); the native
 // decoder's skip of a larger head is not admitted because no pinned encoder
@@ -15,7 +15,7 @@ import (
 // bytes of the 32-bit ones, as the pinned encoder writes them. Releases,
 // GIDs and byte strings are bounded before allocation.
 func decodeServerRequest(m message.Message, features uint64, limit uint32) (cephmds.InboundRequest, error) {
-	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientRequestMessage, limit: limit, middle: false, data: true, versions: [][2]uint16{{6, 1}}}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientRequestMessage, limit: limit, middle: false, data: true, versions: [][2]uint16{{5, 1}, {6, 1}}}); err != nil {
 		return cephmds.InboundRequest{}, err
 	}
 	if features&featureFSBTime == 0 {
@@ -66,7 +66,10 @@ func decodeServerRequest(m message.Message, features uint64, limit uint32) (ceph
 			r.GIDs[i] = d.U64()
 		}
 	}
-	r.AlternateName, r.FscryptAuth, r.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
+	r.AlternateName = cloneOrNil(d.Bytes())
+	if m.Version >= 6 {
+		r.FscryptAuth, r.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
+	}
 	if err := d.Done(); err != nil {
 		return cephmds.InboundRequest{}, serverDecoded(err)
 	}
