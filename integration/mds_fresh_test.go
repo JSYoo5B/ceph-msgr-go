@@ -109,7 +109,7 @@ func TestMDSFreshReceiptSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "daemon-releases.json"), data, 0600); err != nil {
+	if err := testcluster.WritePublicEvidence(filepath.Join(dir, "daemon-releases.json"), data); err != nil {
 		t.Fatal(err)
 	}
 	f := nativeMDSFresh{Source: mon.Commit, MDSSource: rank.Commit}
