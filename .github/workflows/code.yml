@@ -137,8 +137,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: oldest Go, go: 1.26.x}
-          - {name: latest Go, go: 1.27.x}
+          - {name: oldest Go, go: oldstable}
+          - {name: latest Go, go: stable}
     steps:
       - if: needs.changes.outputs.docs_only != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

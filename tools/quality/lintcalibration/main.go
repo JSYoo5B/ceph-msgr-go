@@ -21,17 +21,19 @@ import (
 
 const schema = "ceph-lint-calibration/v1"
 
-//go:embed golangci-lint.json
+//go:embed tools.json
 var installerPin []byte
 
 var ciPinnedVersion = func() string {
 	var pin struct {
-		Version string `json:"version"`
+		Lint struct {
+			Version string
+		} `json:"golangci-lint"`
 	}
-	if err := json.Unmarshal(installerPin, &pin); err != nil || pin.Version == "" {
+	if err := json.Unmarshal(installerPin, &pin); err != nil || pin.Lint.Version == "" {
 		panic("invalid golangci-lint installer pin")
 	}
-	return pin.Version
+	return pin.Lint.Version
 }()
 
 //go:embed golangci.yml
@@ -85,7 +87,7 @@ var reportScope = []string{
 	"every diagnostic of cyclop, dupl, funlen and gocognit with the thresholds of the embedded configuration, which are the linters' own defaults and not a project policy",
 	"uniq-by-line is off and both output caps are off, so diagnostics of different linters at one file and line are all kept",
 	"test files are included and flagged test_file; golangci-lint skips generated files by its own default",
-	"//nolint directives and the build-tag set of .golangci.yml still apply",
+	"//nolint directives apply with the host platform default build tags",
 	"a raw collection for calibration, not a base-versus-head delta, a ranking, a threshold or a gate",
 	"a diagnostic is a signal to read the code, not proof of a poor design",
 }
@@ -102,17 +104,13 @@ func run(args []string, out io.Writer) error {
 		return runPair(args[1:], out)
 	}
 	if len(args) == 0 || args[0] != "report" {
-		return errors.New("usage: lintcalibration report [-dir MODULE_ROOT] [-golangci-lint PATH] [-format json|tsv] [PACKAGE_PATTERN...]\n       " + deltaUsage)
+		return errors.New("usage: lintcalibration report [-dir MODULE_ROOT] [-golangci-lint PATH] [PACKAGE_PATTERN...]\n       " + deltaUsage)
 	}
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	dir := fs.String("dir", ".", "module root to analyse")
 	bin := fs.String("golangci-lint", "golangci-lint", "golangci-lint executable")
-	format := fs.String("format", "json", "json or tsv")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
-	}
-	if *format != "json" && *format != "tsv" {
-		return fmt.Errorf("unknown format %q", *format)
 	}
 	patterns := fs.Args()
 	if len(patterns) == 0 {
@@ -121,9 +119,6 @@ func run(args []string, out io.Writer) error {
 	rep, err := collect(*dir, *bin, patterns)
 	if err != nil {
 		return err
-	}
-	if *format == "tsv" {
-		return writeTSV(out, rep)
 	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
@@ -288,29 +283,4 @@ func parse(raw []byte) (*report, error) {
 		return x.Line < y.Line
 	})
 	return rep, nil
-}
-
-func writeTSV(out io.Writer, rep *report) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# schema: %s\n", rep.Schema)
-	fmt.Fprintf(&b, "# golangci_lint_version: %s\n# ci_pinned_version: %s\n# matches_ci_pin: %t\n",
-		rep.Tool.Version, rep.Tool.CIPinned, rep.Tool.MatchesCIPin)
-	fmt.Fprintf(&b, "# config_sha256: %s\n# patterns: %s\n# enabled_linters: %s\n",
-		rep.Config.SHA256, strings.Join(rep.Patterns, ","), strings.Join(rep.EnabledLinters, ","))
-	for _, l := range metricLinters {
-		fmt.Fprintf(&b, "# diagnostics.%s: %d\n", l, rep.Counts[l])
-	}
-	fmt.Fprintf(&b, "# diagnostics_total: %d\n# overlapping_locations: %d\n", rep.Total, rep.OverlapLocation)
-	for _, s := range rep.Scope {
-		fmt.Fprintf(&b, "# scope: %s\n", s)
-	}
-	b.WriteString("file\tline\tcolumn\tlinter\toverlap\ttest_file\tmessage\n")
-	for _, loc := range rep.Locations {
-		for _, d := range loc.Diagnostics {
-			fmt.Fprintf(&b, "%s\t%d\t%d\t%s\t%t\t%t\t%s\n", loc.File, loc.Line, d.Column, d.Linter, loc.Overlap, loc.Test,
-				strings.NewReplacer("\t", " ", "\n", " ").Replace(d.Message))
-		}
-	}
-	_, err := io.WriteString(out, b.String())
-	return err
 }

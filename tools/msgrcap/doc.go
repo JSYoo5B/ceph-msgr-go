@@ -13,15 +13,8 @@
 // lengths, tags, message header fields, TCP events and digests, never
 // segment payloads, keys, tickets or connection secrets. A key file is read
 // only with -key-file; supply only a disposable fixture key and never commit
-// or upload it. The live recipe is tools/msgrcap/live-poc.sh, for a disposable
-// Linux host with Docker.
-//
-// Live evidence is the native MON's own ProtocolV2 log compared with the
-// capture, and tshark's TCP reassembly compared with msgrcap's
-// (tshark_compare.py); the unit tests build frames with the product writer and
-// are not interoperability evidence. Use tshark only for TCP-level work, with
-// `--disable-heuristic ceph_tcp`: Wireshark's Ceph dissector is msgr1-only and
-// labels every msgr2.1 packet wrongly. Without a key, secure mode exposes only
+// or upload it. The unit tests build frames with the product
+// writer and provide synthetic evidence. Without a key, secure mode exposes only
 // the banner, the plaintext pre-auth frames and TCP timing. With the opt-in key
 // msgrcap derives the connection secret passively from the MON's AUTH_DONE
 // (cephx.Client.Finish), so the Go client needs no key export seam and must not

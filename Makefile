@@ -2,9 +2,10 @@
 export GOWORK := off
 
 # The library supports this Go release and later. go downloads it when needed.
-OLDEST_GO := go1.25.0
+OLDEST_GO := go$(shell awk '/^go / {print $$2}' go.mod)
+tool_version = $(shell python3 .github/scripts/tool_versions.py $(1))
 # The other modules hold test and development tools.
-MODULES := integration/fixture tools/msgrcap tools/msgrcap/providercap tools/quality
+MODULES := integration/fixture tools/msgrcap tools/quality
 # Native tests need a Ceph cluster. tests.py runs them.
 WITHOUT_CEPH := -skip '^Test(Ceph|RGWNative)\w*Integration$$'
 
@@ -16,6 +17,7 @@ test:
 
 race:
 	CGO_ENABLED=1 go test -mod=readonly -race $(WITHOUT_CEPH) ./...
+	CGO_ENABLED=1 go -C integration/fixture test -count=1 -mod=readonly -race $(WITHOUT_CEPH) ./...
 
 vet:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
@@ -29,10 +31,10 @@ compile-check:
 	CGO_ENABLED=0 python3 tools/fuzz_targets.py verify
 	CGO_ENABLED=0 python3 tools/benchmarks.py --iterations 1
 
-# golangci-lint with .golangci.yml. tools/quality/lintcalibration/golangci-lint.json
+# golangci-lint with .golangci.yml. tools/quality/lintcalibration/tools.json
 # pins its release.
 lint:
-	set -e; for module in . integration/fixture tools/quality; do (cd $$module && golangci-lint run --timeout=15m ./...); done
+	set -e; for module in . $(MODULES); do (cd $$module && golangci-lint run --timeout=15m ./...); done
 
 python:
 	python3 -m unittest discover -s .github/scripts -p 'test_*.py'
@@ -40,7 +42,7 @@ python:
 
 # Syntax of the workflows. actionlint does not know the keys cache-mode and queue yet.
 actionlint:
-	GOTOOLCHAIN=auto go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes= \
+	GOTOOLCHAIN=auto go run github.com/rhysd/actionlint/cmd/actionlint@$(call tool_version,actionlint) -shellcheck= -pyflakes= \
 		-ignore 'unexpected key "cache-mode" for "(workflow|job)" section' \
 		-ignore 'unexpected key "queue" for "concurrency" section'
 
@@ -60,7 +62,7 @@ integration:
 # govulncheck's JSON mode exits 0 even with findings, so check_vulns.py applies
 # the policy: a vulnerable symbol or package that the code reaches fails, one
 # only in a required module is listed. Each scan is a module and a platform.
-GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
+GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@$(call tool_version,govulncheck)
 VULNCHECK_DIR ?= artifacts/vulncheck
 VULNCHECK_SCANS ?= $(foreach platform,linux/amd64 linux/arm64 darwin/arm64 windows/amd64,.:$(platform)) $(MODULES:=:linux/amd64)
 

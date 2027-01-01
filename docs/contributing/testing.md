@@ -11,7 +11,7 @@ the first failed stage. To diagnose a failure, rerun its stage:
 
 ```sh
 make test           # unit tests of every module, the library with the oldest supported Go
-make race           # unit tests of the library under the race detector
+make race           # offline tests of the library and fixture under the race detector
 make vet            # gofmt and go vet
 make compile-check  # dependency policy, fuzz inventory and one benchmark iteration
 make lint           # golangci-lint
@@ -24,7 +24,7 @@ make actionlint     # syntax of the workflows
 
 They need GNU make, Go 1.26 or later (it downloads Go 1.25.0 for the library),
 Python 3.12 or later, a C compiler for the race detector, and the
-[pinned golangci-lint](../../tools/quality/lintcalibration/golangci-lint.json) on
+[pinned golangci-lint](../../tools/quality/lintcalibration/tools.json) on
 PATH.
 
 ## Native tests
@@ -41,7 +41,8 @@ python3 .github/scripts/tests.py run osd --release 20.2.4
 ```
 
 `tests.py --help` explains the words of a selection. Every case starts a cluster of
-its own and removes it. What the tests save is in a new directory of `artifacts/` for
+its own and removes it. Each local case gets a fresh 40 minutes
+(170 for manual cases). Only CI jobs share a deadline across cases. What the tests save is in a new directory of `artifacts/` for
 each run and release.
 
 ### Declaring the cluster

@@ -297,8 +297,11 @@ Only a pull request reports the check names that branch rules require.
 | CI scripts | `make python` and `make actionlint` |
 | Vulnerabilities (oldest Go), (latest Go) | `make vulncheck` with the oldest Go that gets security fixes and the latest one |
 
-golangci-lint is the release that `tools/quality/lintcalibration/golangci-lint.json`
-pins by version and archive SHA-256.
+golangci-lint is the release that `tools/quality/lintcalibration/tools.json`
+pins by version and archive SHA-256. The same file pins actionlint and
+govulncheck. Weekly checks all three against their latest Go module releases.
+The library minimum follows go.mod. The two maintained Go lines follow
+setup-go's oldstable and stable aliases.
 
 `make vulncheck` scans the library and its tests with govulncheck for Linux amd64
 and arm64, Windows amd64 and macOS arm64, and the development modules for Linux

@@ -15,7 +15,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-PIN = Path(__file__).resolve().parents[2] / "tools/quality/lintcalibration/golangci-lint.json"
+PIN = Path(__file__).resolve().parents[2] / "tools/quality/lintcalibration/tools.json"
 
 
 def download(url, archive):
@@ -77,6 +77,6 @@ def install(temp, pin):
 if __name__ == "__main__":
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise SystemExit("the pinned linter requires Linux amd64")
-    installed = install(Path(os.environ["RUNNER_TEMP"]), json.loads(PIN.read_text()))
+    installed = install(Path(os.environ["RUNNER_TEMP"]), json.loads(PIN.read_text())["golangci-lint"])
     with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
         print(installed, file=path)

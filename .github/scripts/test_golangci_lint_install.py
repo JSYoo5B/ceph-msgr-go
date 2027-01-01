@@ -95,7 +95,7 @@ class InstallerTest(unittest.TestCase):
             "      uses: actions/cache/save@"))
 
     def test_only_the_shared_installer_supplies_the_linter(self):
-        pin = json.loads(lint.PIN.read_text())
+        pin = json.loads(lint.PIN.read_text())["golangci-lint"]
         self.assertRegex(pin["version"], r"^\d+\.\d+\.\d+$")
         self.assertRegex(pin["sha256"], "^[0-9a-f]{64}$")
         action = (ROOT / ACTION / "action.yml").read_text()
@@ -107,7 +107,7 @@ class InstallerTest(unittest.TestCase):
             workflow = path.read_text()
             self.assertNotIn("golangci/golangci-lint-action", workflow)
             self.assertNotRegex(workflow, r"golangci-lint(?:@|/releases/| install)")
-            expected = {"code.yml": ("unit", "lint"), "structural-collect.yml": ("collect",)}
+            expected = {"periodic.yml": ("cache",), "code.yml": ("unit", "lint"), "structural-collect.yml": ("collect",)}
             for job in expected.get(path.name, ()):
                 body = workflow.split(f"\n  {job}:\n", 1)[1]
                 body = re.split(r"(?m)^  [\w-]+:", body, maxsplit=1)[0]

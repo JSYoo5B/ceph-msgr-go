@@ -2,7 +2,7 @@ name: Set up Go
 description: Install Go and restore the module and build caches that periodic.yml saves once a week
 inputs:
   go-version:
-    default: '1.26.x'
+    default: 'oldstable'
 outputs:
   path:
     value: |
@@ -19,7 +19,8 @@ runs:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       id: go
       with:
-        go-version: ${{ inputs.go-version }}
+        go-version: ${{ inputs.go-version != 'minimum' && inputs.go-version || '' }}
+        go-version-file: ${{ inputs.go-version == 'minimum' && 'go.mod' || '' }}
         check-latest: true
         cache: false
     - id: key

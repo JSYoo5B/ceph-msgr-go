@@ -73,7 +73,7 @@ func writeDeltaMarkdown(out io.Writer, d *delta, limit int) error {
 	for _, s := range d.RawScope {
 		fmt.Fprintf(&b, "- %s\n", markdownCell(s))
 	}
-	b.WriteString("\nRetain the full JSON/TSV delta and both raw collections beside this summary. Source indexing does not prove a tagged configuration was measured. Metrics do not establish behavioral correctness or agent-cost savings.\n")
+	b.WriteString("\nRetain the full JSON delta and both raw collections beside this summary. Source indexing does not prove a tagged configuration was measured. Metrics do not establish behavioral correctness or agent-cost savings.\n")
 	_, err := io.WriteString(out, b.String())
 	return err
 }
@@ -96,7 +96,7 @@ func writeFocusedDeltaMarkdown(out io.Writer, d *delta, limit int, files []strin
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Findings focus: changed files on either side. %d entries outside focus omitted. State counts below describe the full comparison; JSON/TSV retain all findings.\n\n", len(d.Entries)-len(filtered.Entries))
+	fmt.Fprintf(&b, "Findings focus: changed files on either side. %d entries outside focus omitted. State counts below describe the full comparison; JSON retains all findings.\n\n", len(d.Entries)-len(filtered.Entries))
 	if err := writeDeltaMarkdown(&b, &filtered, limit); err != nil {
 		return err
 	}

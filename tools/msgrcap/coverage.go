@@ -18,7 +18,7 @@ import (
 //
 // Segment reports use the JSON field names of the ceph-testcontainers-go
 // capture.Report. A runner-host tcpdump segment carries the same
-// fields, written by live-poc.sh, with target "not-bound": it is not bound to
+// fields with target "not-bound": it is not bound to
 // a container generation.
 
 type captureManifest struct {
