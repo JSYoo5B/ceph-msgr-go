@@ -1,6 +1,8 @@
 package mon
 
 import (
+	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
@@ -205,12 +207,18 @@ type MonGlobalID struct {
 }
 
 // CryptoKey is a CryptoKey as encoded (auth/Crypto.cc): key type,
-// creation time and secret (u16 length).
+// creation time and secret (u16 length). Formatting shows only the key type.
 type CryptoKey struct {
 	Type    uint16
 	Created ceph.UTime
 	Secret  []byte
 }
+
+// String describes the key without exposing its secret.
+func (k CryptoKey) String() string { return fmt.Sprintf("CephX key(type=%d)", k.Type) }
+
+// GoString redacts the secret in Go syntax output.
+func (k CryptoKey) GoString() string { return k.String() }
 
 // MonUsedPendingKey is one MMonUsedPendingKeys entry.
 type MonUsedPendingKey struct {
