@@ -2,6 +2,7 @@ package codec_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -26,6 +27,15 @@ func TestFrontDecoderDataPolicy(t *testing.T) {
 	}
 	if _, err := codec.FrontDecoder(m, h, 0); err != nil {
 		t.Fatal("declared data", err)
+	}
+}
+
+func TestFrontDecoderVersionRange(t *testing.T) {
+	h := codec.Header{Type: ceph.MgrReportMessage, Version: 9, Compat: 1}
+	m := message.Message{Type: h.Type, Version: 10, CompatVersion: 10}
+	_, err := codec.FrontDecoder(m, h, 0)
+	if !errors.Is(err, wire.ErrVersion) || !strings.Contains(err.Error(), "header 10/10, admitted versions 1..9 with compat <= 1") {
+		t.Fatalf("unexpected header refusal: %v", err)
 	}
 }
 

@@ -433,7 +433,7 @@ func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, err
 		return nil, err
 	}
 	if m.Version < h.Compat || m.Version > h.Version || m.CompatVersion > h.Compat {
-		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted versions %d..%d with compat <= %d", wire.ErrVersion, h.Type, m.Version, m.CompatVersion, h.Version, h.Compat, h.Compat)
+		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted versions %d..%d with compat <= %d", wire.ErrVersion, h.Type, m.Version, m.CompatVersion, h.Compat, h.Version, h.Compat)
 	}
 	return wire.NewDecoderLimit(m.Front, Limit(limit)), nil
 }
