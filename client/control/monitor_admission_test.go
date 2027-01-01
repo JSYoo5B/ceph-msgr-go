@@ -22,7 +22,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// These fixtures call private connectMonitor themselves. Keep the autonomous
+// These fixtures call Core.ConnectMonitor themselves. Keep the autonomous
 // supervisor from installing a competing candidate while that call is pending.
 // Production MON setup has one owner: bootstrap, followed by the supervisor.
 type monitorAdmissionOwnerContextKey struct{}
@@ -42,16 +42,16 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) e
 		}
 	})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}}
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: uint8(ceph.EntityTypeMon), Release: 20, FSID: [16]byte{1}}
 		if strings.HasSuffix(endpoint, ":6800") {
-			cfg = clienttest.Peer{Role: 16, ID: 99, Action: clienttest.ControlScript}
+			cfg = clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ID: 99, Action: clienttest.ControlScript}
 			cfg.Command = func(m message.Message) {
 				if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 					close(started)
 				}
 			}
 		} else if strings.HasSuffix(endpoint, ":6809") {
-			cfg = clienttest.Peer{Role: 16, ID: 108, Action: clienttest.ControlScript}
+			cfg = clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ID: 108, Action: clienttest.ControlScript}
 		} else if strings.HasSuffix(endpoint, ":3300") {
 			if ctx.Value(monitorAdmissionOwnerContextKey{}) != started {
 				autonomous.Add(1)
@@ -130,7 +130,7 @@ func dialManagerMapFirst(t *testing.T, front []byte) (*Client, context.Context) 
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: 1, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: uint8(ceph.EntityTypeMon), FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
 			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: front}); err != nil {
 				return err
 			}
@@ -346,8 +346,8 @@ func TestDialAcceptsLegacyManagerBeforeMonitorMap(t *testing.T) {
 }
 
 func TestLegacyManagerRetiresOnlyManager(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)
 	}

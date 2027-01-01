@@ -7,7 +7,7 @@ import (
 )
 
 func TestConfigCancelBeforePublish(t *testing.T) {
-	c, ctx, _ := configTestFixture(t)
+	c, ctx, _ := subscriptionFixture(t)
 	stream, err := c.WatchConfig(ctx, ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)
