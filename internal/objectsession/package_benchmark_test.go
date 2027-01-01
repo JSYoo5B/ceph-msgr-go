@@ -66,17 +66,22 @@ func benchmarkReadReply(data []byte) message.Message {
 
 func benchmarkSession(b *testing.B, reply message.Message) *Session[struct{}] {
 	b.Helper()
+	return scriptedSession(b, func(m message.Message, send func(message.Message) error) (bool, error) {
+		if m.Type != ceph.OSDOpMessage || m.Version != 6 || m.Transaction == 0 {
+			return true, errors.New("unexpected object request")
+		}
+		response := reply
+		response.Transaction = m.Transaction
+		return true, send(response)
+	})
+}
+
+func scriptedSession(b testing.TB, service func(message.Message, func(message.Message) error) (bool, error)) *Session[struct{}] {
+	b.Helper()
 	const role = uint8(ceph.EntityTypeOSD)
 	client, peer := net.Pipe()
 	clienttest.DaemonUntilDisconnect(b, peer, clienttest.Peer{Role: role, ServerFeatures: policy.OSDObjecterFeatures,
-		Service: func(m message.Message, send func(message.Message) error) (bool, error) {
-			if m.Type != ceph.OSDOpMessage || m.Version != 6 || m.Transaction == 0 {
-				return true, errors.New("unexpected object request")
-			}
-			response := reply
-			response.Transaction = m.Transaction
-			return true, send(response)
-		}})
+		Service: service})
 	key := cephx.DecodeKey(wire.NewDecoder(clienttest.Credential()))
 	auth, err := cephx.NewClient("client.test", key, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD)
 	if err != nil {
