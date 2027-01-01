@@ -3,6 +3,8 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -70,7 +72,8 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	d.U64(53)
 	d.U64(83)
 	m := watchEventInput(cephosd.WatchEventComplete, nil, d.Data)
-	binary.LittleEndian.PutUint32(m.Front[len(m.Front)-12:], uint32(0xffffff92))
+	const returnAndNotifier = 4 + 8
+	binary.LittleEndian.PutUint32(m.Front[len(m.Front)-returnAndNotifier:], uint32(0xffffff92))
 	e, err := DecodeWatchEvent(m, 1024)
 	if err != nil || e.ReturnCode != -110 || len(e.Replies) != 2 || !bytes.Equal(e.Replies[0].Data, []byte{0, 255}) || len(e.Missed) != 1 || e.Missed[0] != (cephosd.NotifyIdentity{GlobalID: 53, Cookie: 83}) {
 		t.Fatal(e, err)
@@ -85,14 +88,15 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	bad := m
 	bad.Data = bytes.Clone(m.Data)
 	binary.LittleEndian.PutUint32(bad.Data, ^uint32(0))
-	if _, err := DecodeWatchEvent(bad, 1024); err == nil {
-		t.Fatal("unbounded reply count")
+	if _, err := DecodeWatchEvent(bad, 1024); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("unbounded reply count", err)
 	}
 	bad = m
 	bad.Data = bytes.Clone(m.Data)
-	binary.LittleEndian.PutUint64(bad.Data[26:], 50)
-	if _, err := DecodeWatchEvent(bad, 1024); err == nil {
-		t.Fatal("unordered/duplicate map identity")
+	const secondReply = 4 + NotifyReplyWireSize + 2
+	binary.LittleEndian.PutUint64(bad.Data[secondReply:], 50)
+	if _, err := DecodeWatchEvent(bad, 1024); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("unordered map identity", err)
 	}
 }
 
@@ -176,4 +180,84 @@ func FuzzDecodeWatchEvent(f *testing.F) {
 		}
 		_, _ = DecodeWatchEvent(message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
 	})
+}
+
+func TestNotifyCompletionIdentityAndLimits(t *testing.T) {
+	event := cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []cephosd.NotifyReply{
+		{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 11, Cookie: 1}},
+		{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 11, Cookie: 2}},
+	}}
+	m, err := EncodeWatchNotify(event, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecodeWatchEvent(m, 0); err != nil {
+		t.Fatal(err)
+	}
+	withPayload := watchEventInput(event.Opcode, []byte("x"), m.Data)
+	if _, err := DecodeWatchEvent(withPayload, 0); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("completion payload", err)
+	}
+	const secondCookie = 4 + NotifyReplyWireSize + 8
+	binary.LittleEndian.PutUint64(m.Data[secondCookie:], 1)
+	if _, err := DecodeWatchEvent(m, 0); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("duplicate cookie", err)
+	}
+	event.Replies[1].Cookie = 1
+	if _, err := EncodeWatchNotify(event, 0); !errors.Is(err, cephosd.ErrOperation) {
+		t.Fatal("duplicate encoded cookie", err)
+	}
+	event.Replies = nil
+	event.Missed = make([]cephosd.NotifyIdentity, 65536)
+	if _, err := EncodeWatchNotify(event, 0); err != nil {
+		t.Fatal(err)
+	}
+	event.Missed = append(event.Missed, cephosd.NotifyIdentity{})
+	if _, err := EncodeWatchNotify(event, 0); !errors.Is(err, cephosd.ErrOperation) {
+		t.Fatal("missed count", err)
+	}
+}
+
+func TestWatchRequestAndReplyFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		change     func(*Operation)
+	}{
+		{"extent", "register", func(op *Operation) { op.Offset = 1 }},
+		{"protocol", "notify", func(op *Operation) { op.Watch.ProtocolVersion = 0 }},
+		{"missing id", "ack", func(op *Operation) { op.Watch.NotifyID = 0 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			op := watchNativeOperation(tc.kind)
+			if _, _, err := ValidateOperations([]Operation{op}, 1024); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(&op)
+			if _, _, err := ValidateOperations([]Operation{op}, 1024); !errors.Is(err, ErrRequest) {
+				t.Fatal(err)
+			}
+		})
+	}
+	op := watchNativeOperation("notify")
+	if _, _, err := validateWatchOperation(op, 1); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+	r := OperationResult{Code: op.Code, Watch: cephosd.WatchInput{Cookie: op.Watch.Cookie}, PayloadLength: 8, Data: make([]byte, 8)}
+	ok := outputPolicy{success: true}
+	if err := validateWatchReply(op, r, ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWatchReply(op, r, outputPolicy{}); !errors.Is(err, errFailedOutput) {
+		t.Fatal(err)
+	}
+	bad := r
+	bad.Watch.Cookie++
+	if err := validateWatchReply(op, bad, ok); err == nil || !strings.Contains(err.Error(), "differs from request") {
+		t.Fatal("cookie", err)
+	}
+	bad = r
+	bad.Data = bad.Data[:7]
+	if err := validateWatchReply(op, bad, ok); err == nil || !strings.Contains(err.Error(), "invalid output") {
+		t.Fatal("output", err)
+	}
 }

@@ -140,3 +140,14 @@ func TestRetryAttemptSetsRetryFlagAndIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestReplicaReadOperationAllowlist(t *testing.T) {
+	for _, code := range []uint16{ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs,
+		ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys,
+		ceph.OSDOpMapExt, ceph.OSDOpChecksum, ceph.OSDOpSparseRead} {
+		r := Request{BalanceReads: true, Operations: []Operation{{Code: code}}}
+		if flags, err := requestReplicaFlags(r, FlagRead); err != nil || flags != FlagBalanceReads {
+			t.Errorf("replica read %#x returned flags %#x, error %v", code, flags, err)
+		}
+	}
+}

@@ -47,9 +47,9 @@ func TestCacheOperationNativeFlagSetsAndModes(t *testing.T) {
 func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 	features := ignoreCacheNativeFeatures[6]
 	edits := map[string]func(*Request){
-		"flush without overlay":     func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.IgnoreOverlay = false },
-		"flush without ignorecache": func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.IgnoreCache = false },
-		"flush with skiplocks":      func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.SkipRWLocks = true },
+		"flush without overlay":     func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCacheFlush); r.IgnoreOverlay = false },
+		"flush without ignorecache": func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCacheFlush); r.IgnoreCache = false },
+		"flush with skiplocks":      func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCacheFlush); r.SkipRWLocks = true },
 		"try-flush without locks":   func(r *Request) { r.SkipRWLocks = false },
 		"evict without locks":       func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheEvict; r.SkipRWLocks = false },
 		"pin with overlay":          func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCachePin); r.IgnoreOverlay = true },
