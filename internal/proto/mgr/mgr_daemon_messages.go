@@ -130,12 +130,20 @@ func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemon
 
 // DecodeMgrDaemonClose reads an MMgrClose a daemon or client sent (header
 // 1/1, empty middle and data).
-func DecodeMgrDaemonClose(m message.Message, limit uint32) (MgrDaemonClose, error) {
-	service, daemon, err := DecodeMgrClose(m, limit)
+func DecodeMgrDaemonClose(m message.Message, limit uint32) (c MgrDaemonClose, err error) {
+	defer codec.AbortDecode("MGR close", &c, &err)
+	// MgrCloseEcho reuses the whole front under a 1/1 header. A client
+	// may ignore a compatible tail, but this acknowledgement cannot.
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.MgrCloseMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
-		return MgrDaemonClose{}, err
+		return c, err
 	}
-	return MgrDaemonClose{DaemonName: daemon, ServiceName: service, front: slices.Clone(m.Front)}, nil
+	c.DaemonName, c.ServiceName = readMgrClose(d)
+	if err = d.Done(); err != nil {
+		return c, err
+	}
+	c.front = slices.Clone(m.Front)
+	return c, nil
 }
 
 // MgrCloseEcho is native handle_close's acknowledgement: the same MMgrClose
