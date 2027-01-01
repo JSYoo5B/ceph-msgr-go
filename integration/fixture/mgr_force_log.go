@@ -29,7 +29,7 @@ func forceEvents(log []byte, pool, release string) ([]string, error) {
 		}
 		match := forcePGEvent.FindSubmatch(line)
 		if match == nil || string(match[1]) != pool {
-			return nil, fmt.Errorf("Ceph %s: unrecognized force event for PG %s.0 at line %d", release, pool, number)
+			return nil, fmt.Errorf("unrecognized force event on Ceph %s for PG %s.0 at line %d", release, pool, number)
 		}
 		events = append(events, string(match[2]))
 	}
