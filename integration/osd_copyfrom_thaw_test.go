@@ -62,38 +62,49 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 			if stage == "no acknowledgement" {
 				deadline = time.Now().Add(300 * time.Millisecond)
 			}
-			paused := make(chan []string, 1)
-			go func() {
-				pause := request("pause-daemon")
-				record(pause, testcluster.DaemonLeasePaused, "")
-				paused <- pause
-			}()
-			r.freeze(t, parent, 2, deadline)
-			pause := <-paused
+			// Keep file inspection and all assertions on the test goroutine.
+			lease := leaseDaemon(t, dir, "osd", "2", deadline)
+			paused := make(chan error, 1)
+			go func() { paused <- r.pauseReplica(parent, 2, lease) }()
+			pause := request("pause-daemon")
 			if len(pause) != 5 || pause[2] != "osd" || pause[3] != "2" || pause[4] != strconv.FormatInt(deadline.UnixNano(), 10) {
 				t.Fatal("pause request", pause)
+			}
+			record(pause, testcluster.DaemonLeasePaused, "")
+			result := func(ch <-chan error) error {
+				t.Helper()
+				select {
+				case err := <-ch:
+					return err
+				case <-parent.Done():
+					t.Fatal("missing fixture result", parent.Err())
+					return parent.Err()
+				}
+			}
+			if err := result(paused); err != nil {
+				t.Fatal("pause", err)
 			}
 			thawed := make(chan error, 1)
 			go func() { thawed <- r.thaw(2) }()
 			end := request("end-daemon-lease")
-			if end[1] != pause[1] || end[2] != "resume" {
+			if len(end) < 3 || end[1] != pause[1] || end[2] != "resume" {
 				t.Fatal("the thaw does not end its lease", end, pause)
 			}
 			switch stage {
 			case "resumed":
 				record(end, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseResumed)
-				if err := <-thawed; err != nil || r.frozen[2] {
+				if err := result(thawed); err != nil || r.frozen[2] {
 					t.Fatal("a resumed replica was not thawed", err, r.frozen)
 				}
 				return
 			case "expired first":
 				record(end, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseExpired)
 				var ended *testcluster.DaemonLeaseEndedError
-				if err := <-thawed; !errors.As(err, &ended) || !r.frozen[2] {
+				if err := result(thawed); !errors.As(err, &ended) || !r.frozen[2] {
 					t.Fatal("a thaw after the fixture's expiry was accepted", err, r.frozen)
 				}
 			case "no acknowledgement":
-				err := <-thawed
+				err := result(thawed)
 				if !errors.Is(err, context.DeadlineExceeded) || time.Now().Before(deadline) || time.Since(deadline) > time.Second || !r.frozen[2] {
 					t.Fatalf("resume wait: err=%v time since the deadline=%v frozen=%v", err, time.Since(deadline), r.frozen)
 				}
@@ -104,7 +115,7 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 				// The recovery ends the lease again and waits for the
 				// fixture's ended acknowledgement before the kill.
 				again := request("end-daemon-lease")
-				if again[1] != pause[1] {
+				if len(again) < 2 || again[1] != pause[1] {
 					t.Fatal("the recovery ended another lease", again)
 				}
 				select {
@@ -115,10 +126,13 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 				record(again, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseResumed)
 			}
 			kill := request("kill-osd")
+			if len(kill) == 0 {
+				t.Fatal("empty kill request")
+			}
 			if err := os.WriteFile(filepath.Join(dir, "osd-kill."+kill[0]), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := <-done; err != nil || r.frozen[2] || !r.killed[2] {
+			if err := result(done); err != nil || r.frozen[2] || !r.killed[2] {
 				t.Fatal("uncertain replica was not scheduled for restart", err, r.frozen, r.killed)
 			}
 		}

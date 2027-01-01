@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -138,7 +139,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 				reply.Front[pgReplySeed]++
 			}
 			_ = peer.writeMessage(reply)
-			got := <-done
+			got := clienttest.Receive(t, done)
 			switch kind {
 			case "page", "end":
 				if got.e != nil || got.r.End != (kind == "end") || len(got.r.Entries) != 1 || got.r.Cursor.Object != "last" || got.r.Cursor.Key != "route" || got.r.Cursor.Hash != 42 || got.r.Entries[0].Object != "one" || got.r.Entries[0].Namespace != "tenant" || !bytes.Equal(got.r.RawData, data) || got.r.Submission.Transaction != sent.Transaction {
@@ -187,7 +188,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 			} else {
 				cancel()
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction || got.r.Submission.MapEpoch != 11 {
 				t.Fatal("submitted listing outcome lost", got.r, got.e)

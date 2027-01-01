@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -127,7 +128,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	// binary reply arrives: replies are matched by TID, not by order.
 	output := []byte{0, 0xff, '\n', 0x80}
 	_ = peer.writeMessage(osdCommandReply(command.Transaction, 0, "", output))
-	got := <-commandDone
+	got := clienttest.Receive(t, commandDone)
 	if got.err != nil || got.result.Code != 0 || got.result.Message != "" || !bytes.Equal(got.result.Data, output) || got.result.Submission.Transaction != command.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.OSD != 0 || got.result.Submission.PG != nil {
 		t.Fatalf("raw OSD command result or submission changed: %+v %v", got.result, got.err)
 	}
@@ -135,7 +136,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 		t.Fatal("OSD command failed the shared session", o.session.Err())
 	}
 	_ = o.Close()
-	if err := <-objectDone; !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, messenger.ErrClosed) {
+	if err := clienttest.Receive(t, objectDone); !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("started request", err)
 	}
 }
@@ -210,7 +211,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 				t.Fatal("client rewrote PG command JSON", commands)
 			}
 			_ = peer.writeMessage(tc.reply(m.Transaction))
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var command *ceph.CommandError
 			var unknown *messenger.OutcomeUnknownError
 			switch {
@@ -266,7 +267,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	}()
 	first := peer.next(t)
 	cancel()
-	got := <-done
+	got := clienttest.Receive(t, done)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.result.Submission.Transaction != first.Transaction || got.result.Code != 0 || got.result.Data != nil {
 		t.Fatalf("cancelled OSD command lost uncertainty or submission identity: %+v %v", got.result, got.err)
@@ -285,7 +286,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 		t.Fatal("cancelled OSD command was resent")
 	}
 	_ = peer.writeMessage(osdCommandReply(second.Transaction, 0, "", []byte("v20")))
-	got = <-done
+	got = clienttest.Receive(t, done)
 	if got.err != nil || string(got.result.Data) != "v20" || o.session.Err() != nil {
 		t.Fatal("late reply corrupted the next OSD command", got.result, got.err)
 	}
@@ -307,7 +308,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	m := peer.next(t)
 	_ = peer.writeMessage(osdCommandReply(m.Transaction, 0, "", nil))
 	var unknown *messenger.OutcomeUnknownError
-	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
+	if err := clienttest.Receive(t, done); !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("MCommandReply for an object TID completed or lost uncertainty", err)
 	}
 }

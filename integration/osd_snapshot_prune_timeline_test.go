@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // These are observation intervals, not simultaneous cluster snapshots. MgrMap
@@ -315,6 +317,10 @@ func readPrunePGMap(ctx context.Context, c *control.Client) (ceph.Result, error)
 // A delayed/missing reply must not outlive its per-read or enclosing deadline.
 // An explicit unavailable map is data, whereas a timeout has no map at all.
 func TestPruneTimelineBoundsAndRetainsFirstFailure(t *testing.T) {
+	synctest.Test(t, testPruneTimelineBoundsAndRetainsFirstFailure)
+}
+
+func testPruneTimelineBoundsAndRetainsFirstFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	p := &pruneTimeline{}
@@ -342,6 +348,10 @@ func TestPruneTimelineBoundsAndRetainsFirstFailure(t *testing.T) {
 	}
 }
 func TestPruneManagerSamplerRunsDuringBlockedTrim(t *testing.T) {
+	synctest.Test(t, testPruneManagerSamplerRunsDuringBlockedTrim)
+}
+
+func testPruneManagerSamplerRunsDuringBlockedTrim(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	p := &pruneTimeline{}
@@ -476,6 +486,10 @@ func TestPruneSamplePGMapBracketsAndAttribution(t *testing.T) {
 // Stopping the PGMap sampler joins it, and a sample cut short by the stop is
 // not recorded.
 func TestPrunePGMapSamplerStops(t *testing.T) {
+	synctest.Test(t, testPrunePGMapSamplerStops)
+}
+
+func testPrunePGMapSamplerStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	p := &pruneTimeline{}
@@ -490,7 +504,11 @@ func TestPrunePGMapSamplerStops(t *testing.T) {
 		<-ctx.Done()
 		return prunePGMapSample{Label: "cut"}
 	})
-	<-taken
+	select {
+	case <-taken:
+	case <-ctx.Done():
+		t.Fatal("sampler did not start another read", ctx.Err())
+	}
 	stop()
 	stop()
 	if len(p.PGMaps) != 1 || p.PGMaps[0].Label != "prune" {

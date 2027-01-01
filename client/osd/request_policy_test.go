@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -58,7 +59,7 @@ func requirePreflightRefusal(t *testing.T, o *Connection, r Request, edit func(*
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if err := clienttest.Receive(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatal("base request at call slot", err)
 	}
 

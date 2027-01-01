@@ -65,7 +65,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 		t.Fatal("REQUEST_OPEN does not declare the opt-in bitset", open.SupportedFeatures, err)
 	}
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
-	result := <-pending
+	result := awaitSessionOpen(t, ctx, pending)
 	if result.err != nil {
 		t.Fatal(result.err)
 	}

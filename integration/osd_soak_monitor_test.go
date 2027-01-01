@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // The soak monitor watches a workload's measured interval. It keeps two
@@ -527,6 +529,10 @@ func TestSoakMonitorObservesTicketsWhenRead(t *testing.T) {
 // A resource read that blocks longer than a ticket's lifetime does not
 // delay the ticket reads, and the late sample is stamped when it completed.
 func TestSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
+	synctest.Test(t, testSoakMonitorReadsTicketsDuringABlockedResourceRead)
+}
+
+func testSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
 	m := newSoakMonitorWith(t, &soakReceipts{}, 1)
 	m.ticketInterval, m.resourceInterval = 5*time.Millisecond, 50*time.Millisecond
 	blocked, unblock := make(chan struct{}), make(chan struct{})
@@ -534,7 +540,10 @@ func TestSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
 	m.readNative = func(ctx context.Context) ([]soakOSDUsage, string) {
 		if reads.Add(1) == 2 {
 			close(blocked)
-			<-unblock
+			select {
+			case <-unblock:
+			case <-ctx.Done():
+			}
 		}
 		return []soakOSDUsage{{ID: 0, KB: 1, Utilization: 1}}, ""
 	}
@@ -544,7 +553,11 @@ func TestSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m.begin(ctx, time.Now(), cancel)
-	<-blocked
+	select {
+	case <-blocked:
+	case <-time.After(time.Second):
+		t.Fatal("resource read did not start")
+	}
 	during := client.reads.Load()
 	time.Sleep(300 * time.Millisecond)
 	// Lenient counts: a ticket reader that waited for the resource read
@@ -553,7 +566,7 @@ func TestSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
 		t.Fatalf("only %d ticket reads while a resource read was blocked", read)
 	}
 	close(unblock)
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait()
 	m.stop()
 	k := m.renewals[0].OSD
 	if k.MaxObsGapNS >= int64(250*time.Millisecond) {

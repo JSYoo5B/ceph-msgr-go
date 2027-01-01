@@ -10,6 +10,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -62,7 +63,7 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 			}
 			front, data := nativeAllocHintFixture(t, "sparse-read-native-reply-v6-"+tc.name, "front"), nativeAllocHintFixture(t, "sparse-read-native-reply-v6-"+tc.name, "data")
 			_ = peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
-			got := <-done
+			got := clienttest.Receive(t, done)
 			if tc.code < 0 {
 				var server *Error
 				if !errors.As(got.e, &server) || server.Code != tc.code {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -60,7 +61,7 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	go func() { reply, err := o.Request(ctx, r); finished <- result{reply, err} }()
 	m := peer.next(t)
 	cancel()
-	got := <-finished
+	got := clienttest.Receive(t, finished)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != m.Transaction || got.reply.Submission.GlobalID != 42 || got.reply.Submission.ClientIncarnation != 9 || got.reply.Submission.MapEpoch != 5 || got.reply.Submission.Attempt != 0 || got.reply.Transaction != 0 || len(got.reply.RawFront) != 0 {
 		t.Fatalf("submission identity/reply distinction lost: %+v %v", got.reply, got.err)
