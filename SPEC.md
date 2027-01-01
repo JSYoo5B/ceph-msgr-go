@@ -428,6 +428,26 @@ Each feature needs a trace from user-visible
 behaviour to message/opcode/encoding/feature, public input/output, consumer-owned
 state, independent oracle and failure test.
 
+### Reading compatible extensions
+
+For incoming client messages with an explicit compatibility version, require
+a supported layout and a nonzero compat no higher than the received version
+or the newest layout understood. Read every known field. Only a newer
+version can append uninterpreted bytes inside its bounded front or a
+length-delimited structure. Keep known lengths exact. A message without
+a declared compat uses its version as compat and needs an exact header.
+The MON's prefilled ping reply is 1/0. Unframed fields and separate data
+segments do not inherit permission to grow.
+
+The negotiated reply layout still matters. Without bit 58, MOSDOpReply
+keeps 6/2 even when it appends a core hint. With bit 58, 8/2 ends after
+the trace and compatible versions above 8 can append a hint. Neither
+hint affects completion. The msgr2 banner has its own length. Read 16
+through 4096 payload bytes into the signed transcript and interpret the
+first two masks. Daemon peer codecs define their own admission rules
+where discarded state would affect a response or retransmission.
+Reading a prefix establishes no support for another release.
+
 ### OSD requests and completion
 
 Preserve locator, namespace, raw hash, placement, map epoch, client incarnation,

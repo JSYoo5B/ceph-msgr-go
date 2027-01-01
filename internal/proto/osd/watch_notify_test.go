@@ -44,7 +44,7 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 		}
 	}
 	for _, edit := range []func(*message.Message){
-		func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 2 }, func(m *message.Message) { m.Type = 43 },
+		func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 4 }, func(m *message.Message) { m.Type = 43 },
 		func(m *message.Message) { m.Front = append(m.Front, 0) }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Middle = []byte{0} },
 		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 8 },
 	} {

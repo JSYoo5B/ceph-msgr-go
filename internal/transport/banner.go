@@ -6,13 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
 )
 
 const (
-	BannerPrefix        = "ceph v2\n"
-	Revision1    uint64 = 1
-	Compression  uint64 = 2
+	maxBannerPayload        = 4096
+	BannerPrefix            = "ceph v2\n"
+	Revision1        uint64 = 1
+	Compression      uint64 = 2
 )
 
 // Banner advertises supported and required Messenger revisions and options.
@@ -25,7 +27,9 @@ func (b Banner) Encode() []byte {
 	return binary.LittleEndian.AppendUint64(p, b.Required)
 }
 
-// ReadBanner reads a peer banner and returns ceph.ErrFeatures for incompatible masks.
+// ReadBanner reads the entire 16 to 4096 byte payload through the transcript
+// reader and returns ceph.ErrFeatures for incompatible masks. Only the two
+// masks are interpreted, as in src/msg/async/ProtocolV2.cc _handle_peer_banner_payload.
 func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 	var b Banner
 	p := make([]byte, 10)
@@ -36,10 +40,13 @@ func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 		return b, errors.New("ceph messenger: invalid msgr2 banner")
 	}
 	n := binary.LittleEndian.Uint16(p[8:])
-	if n != 16 {
+	if n > maxBannerPayload {
+		return b, fmt.Errorf("ceph messenger: banner length %d: %w", n, wire.ErrLimit)
+	}
+	if n < 16 {
 		return b, fmt.Errorf("ceph messenger: unsupported banner length %d", n)
 	}
-	p = make([]byte, 16)
+	p = make([]byte, n)
 	if _, err := io.ReadFull(r, p); err != nil {
 		return b, err
 	}

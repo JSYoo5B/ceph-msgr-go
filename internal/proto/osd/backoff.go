@@ -197,7 +197,7 @@ func decodeBackoffCursor(d *wire.Decoder, raw []byte) cephosd.PGCursor {
 	return c
 }
 
-// DecodeBackoff owns RawFront and the two cursor Raw views. Current pinned
+// DecodeBackoff owns RawFront and the two cursor Raw views. Newer compatible fronts retain extensions. Nested PG and cursor
 // envelopes are accepted exactly: future compatible hobject fields could
 // change gate ordering and require separate source/interop verification.
 func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr error) {
@@ -212,8 +212,8 @@ func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr 
 	if m.Type != ceph.OSDBackoffMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return b, message.ErrFrame
 	}
-	if m.Version != 1 || m.CompatVersion != 1 {
-		return b, wire.ErrVersion
+	if err := codec.Compatible(m, 1, 1); err != nil {
+		return b, err
 	}
 	b.RawFront = bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(b.RawFront, limit)
@@ -235,7 +235,7 @@ func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr 
 	if CompareBackoffObjects(b.Begin, b.End) > 0 {
 		d.Fail(ErrRequest)
 	}
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 1); err != nil {
 		return b, err
 	}
 	return b, nil

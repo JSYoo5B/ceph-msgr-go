@@ -53,8 +53,13 @@ func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (d
 	if m.Type != ceph.OSDOpReplyMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}
-	if m.Version != version || m.CompatVersion != 2 {
-		return r, wire.ErrVersion
+	if version == 6 {
+		// The unnegotiated layout stays at 6/2 even with an optional hint.
+		if m.Version != 6 || m.CompatVersion != 2 {
+			return r, wire.ErrVersion
+		}
+	} else if err := codec.Compatible(m, 8, 8); err != nil {
+		return r, err
 	}
 	d := wire.NewDecoderLimit(r.RawFront, limit)
 	r.Object = d.String()
@@ -87,8 +92,14 @@ func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (d
 	for i := range r.Trace {
 		r.Trace[i] = d.U64()
 	}
-	if err := d.Done(); err != nil {
+	// The legacy layout cannot announce an extension in the header.
+	if err := d.Err(); err != nil {
 		return r, err
+	}
+	if version == 8 && m.Version == 8 {
+		if err := d.Done(); err != nil {
+			return r, err
+		}
 	}
 	if err := splitOperationData(r.RawData, limit, r.Operations); err != nil {
 		if version == 8 {

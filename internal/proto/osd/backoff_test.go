@@ -138,7 +138,7 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 func TestBackoffMalformedControls(t *testing.T) {
 	good, _ := EncodeBackoff(backoffRange(), 1024)
 	mutations := []func(*message.Message){
-		func(m *message.Message) { m.Type = 43 }, func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 0 },
+		func(m *message.Message) { m.Type = 43 }, func(m *message.Message) { m.Version = 0 }, func(m *message.Message) { m.CompatVersion = 0 },
 		func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} },
 		func(m *message.Message) { m.Front = append(m.Front, 0) },
 		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 0 },

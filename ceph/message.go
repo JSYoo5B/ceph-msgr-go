@@ -36,7 +36,7 @@ const (
 	// the selected OSD profile. The OSD role accepts 8/3 and 9/3.
 	OSDOpMessage uint16 = 42
 	// OSDOpReplyMessage is sent by the OSD role with header 8/2 and received
-	// with header 6/2 (base) or 8/2 (reply-v8 profile).
+	// with header 6/2 (base) or 8/2 and compatible extensions (reply-v8 profile).
 	OSDOpReplyMessage uint16 = 43
 	// MonCommandMessage is sent and received on MON sessions with header 1/1.
 	MonCommandMessage uint16 = 50
@@ -365,7 +365,7 @@ const (
 
 // OSD daemon messages.
 const (
-	// OSDBackoffMessage is sent and received with header exactly 1/1.
+	// OSDBackoffMessage is sent as 1/1. Clients also read compatible extensions.
 	OSDBackoffMessage uint16 = 61
 	// OSDPingMessage is sent and received: MOSDPing on heartbeat sessions,
 	// header 5/4 both ways (messages/MOSDPing.h); any other header is refused.
@@ -513,6 +513,6 @@ const (
 	// (messages/MOSDPGPCT.h).
 	OSDPGPCTMessage uint16 = 136
 	// WatchNotifyMessage is sent by the OSD role and received by clients
-	// with header exactly 3/1 and inner event version 1.
+	// with header 3/1 or a compatible extension and inner event version 1.
 	WatchNotifyMessage uint16 = 44
 )

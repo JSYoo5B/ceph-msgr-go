@@ -190,8 +190,8 @@ func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, deco
 	if m.Type != ceph.WatchNotifyMessage || len(m.Middle) != 0 {
 		return event, message.ErrFrame
 	}
-	if m.Version != 3 || m.CompatVersion != 1 {
-		return event, wire.ErrVersion
+	if err := codec.Compatible(m, 3, 3); err != nil {
+		return event, err
 	}
 	event.RawFront, event.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
 	d := wire.NewDecoderLimit(event.RawFront, limit)
@@ -205,7 +205,7 @@ func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, deco
 	event.Payload = d.Bytes()
 	event.ReturnCode = int32(d.U32())
 	event.NotifierGlobalID = d.U64()
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 3); err != nil {
 		return event, err
 	}
 	switch event.Opcode {

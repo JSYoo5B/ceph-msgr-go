@@ -145,7 +145,7 @@ func TestOSDReplyV8ProfileRejectsWrongEncodingAndMissingFeature(t *testing.T) {
 	if _, err := o.decodeReply(m); !errors.Is(err, osdproto.ErrFeatures) {
 		t.Fatal("v8 codec selected without its negotiated feature", err)
 	}
-	for _, envelope := range [][2]uint16{{6, 2}, {7, 2}, {9, 2}, {8, 0}, {8, 1}, {8, 3}} {
+	for _, envelope := range [][2]uint16{{6, 2}, {7, 2}, {9, 9}, {8, 0}, {8, 9}} {
 		bad := m
 		bad.Version, bad.CompatVersion = envelope[0], envelope[1]
 		o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)
