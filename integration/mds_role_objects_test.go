@@ -322,7 +322,9 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MDS-role OSD session", err)
 	}
-	defer cleanuptest.Close(s)
+	// The blocklist phase may replace s. Keep the last generation live
+	// until the OSD replaces it in the next phase.
+	defer func() { cleanuptest.Close(s) }()
 	t.Logf("mds.%s GID %d opened osd.0 %s as MDS(%d), features %#x", name, daemon.Identity().GlobalID, osdAddress, s.MessengerName(), s.Features())
 
 	// The OSD keeps only the osd_op_history_size slowest recent requests
@@ -570,10 +572,12 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 				// session, as a consumer would.
 				ended++
 				t.Logf("OSD session generation %d ended after osd blocklist add: %v", s.Generation(), err)
-				if s, err = daemon.OpenOSD(ctx, target); err != nil {
+				next, err := daemon.OpenOSD(ctx, target)
+				if err != nil {
 					t.Fatal("OSD session while blocklisted", err)
 				}
-				defer cleanuptest.Close(s)
+				cleanuptest.Close(s)
+				s = next
 				continue
 			}
 			if attempt == 10 || (err != nil && !errors.As(err, &server)) {
@@ -605,6 +609,9 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		// A second session of the same daemon to the same OSD replaces the
 		// first: the OSD registers lossy sessions by peer address vector
 		// (stateless_registered_server) and closes the existing one.
+		if err := s.Err(); err != nil {
+			t.Fatalf("OSD session generation %d ended before replacement: %v", s.Generation(), err)
+		}
 		lossy, err = daemon.OpenOSD(ctx, target)
 		if err != nil {
 			t.Fatal(err)
