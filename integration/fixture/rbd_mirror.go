@@ -555,16 +555,14 @@ func (c *fixtureCluster) startMirrorDestination(ctx context.Context, s *rbdMirro
 		return fmt.Errorf("RBD mirror owns %d daemons, want 1", len(daemons))
 	}
 	s.daemon = daemons[0]
-	version, err := nativeVersion(ctx, &fixtureCluster{Container: s.daemon})
+	r.DaemonVersion, err = socketVersion(ctx, s.daemon, "/tmp/rbd-mirror.asok", dest)
 	if err != nil {
 		return err
 	}
-	actual, err := dest.named(version, destinationFacts.Images.RBDAux)
-	if err != nil || actual.Commit != dest.Commit || r.Destination.Version != dest.Version {
-		return fmt.Errorf("mirror site %s daemon %q, want %s: %v", r.Destination.Version, version, dest.Version, err)
+	if r.Destination.Version != dest.Version {
+		return fmt.Errorf("mirror site %s, want %s", r.Destination.Version, dest.Version)
 	}
 	r.OracleVersion = p.roleRelease(oracleCeph).Version
-	r.DaemonVersion = actual.Version
 	r.DestinationImage = dest.Image
 	r.Mirror.Daemon, r.Mirror.DaemonClient = s.daemon.DaemonName, s.daemon.ClientName
 	inspected, err := s.daemon.Inspect(ctx)
