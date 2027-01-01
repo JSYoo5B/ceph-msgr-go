@@ -50,8 +50,9 @@ so rerunning the same plan gives the same sample.
 The Plan summary lists affected areas with cases outside the plan, the number
 left out and a `/ci require` line for each. These are suggestions. They use the
 package and the areas of native tests that import it directly. Shared lower
-layers can affect every product area. A helper with no area in its name can
-affect its whole test package, and shared fixture code can affect every area,
+layers can affect every product area. A test file can define helpers for any
+area in its package, even if its name mentions just one. Plan suggests the
+whole package for such changes. The fixture can affect every area,
 including the fixture-only RGW tests. These estimates describe the plan and
 cannot tell which paths a test actually exercised.
 
@@ -280,8 +281,10 @@ request tested the tree of the merge, with every job of every release (see
 [Check the evidence](releasing.md#check-the-evidence)).
 
 To rehearse, run the workflow Tests by hand with `all` and release `all`.
-Manual and scheduled runs report `Selected tests`. Code checks prefixes its
-required job names with `Extra ` on these events, even for skipped jobs.
+Manual and scheduled runs report `Selected tests`. Code checks prefixes the
+names of jobs that run on these events with `Extra`. A skipped job may show
+its unexpanded name. On documentation-only pull requests, Race detector, Lint
+and the vulnerability scans start so their names expand, then skip their steps.
 Only a pull request reports the check names that branch rules require.
 
 ## Code checks

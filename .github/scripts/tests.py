@@ -354,10 +354,13 @@ def native_areas(cases, others, release):
 
 
 def affected_areas(paths, cases, others, release):
-    """Areas to suggest, never a selection. Shared helpers without an area
-    in their names affect the native tests of their package. The fixture
+    """Areas to suggest, never a selection. Helpers can affect every
+    native area in their package regardless of the file name. The fixture
     starts every cluster, while only the fixture tests RGW directly."""
     native = native_areas(cases, others, release)
+    by_package = collections.defaultdict(set)
+    for peer, areas in native.items():
+        by_package[Path(peer).parent.as_posix()].update(areas)
     product = set(AREAS) - {"rgw"}
     packages, affected = set(), set()
     for path in paths:
@@ -365,14 +368,12 @@ def affected_areas(paths, cases, others, release):
             continue
         package = Path(path).parent.as_posix()
         area = area_of(path, None)
-        if path in native:
-            affected.update(native[path])
-        elif path.startswith("integration/fixture/") or path == "integration/run.sh":
-            affected.update({area} if area else AREAS)
+        # Helpers can share a file with native cases and serve any area
+        # in the package. The fixture also launches tests in other packages.
+        if path.startswith("integration/fixture/") or path == "integration/run.sh":
+            affected.update(AREAS)
         elif path.endswith("_test.go"):
-            if package in PACKAGES:
-                peers = {a for p, areas in native.items() if Path(p).parent.as_posix() == package for a in areas}
-                affected.update({area} if area in peers else peers)
+            affected.update(by_package[package])
         elif path.startswith("integration/") or path.endswith(("_oracle.py", "_native.py")) or path == "tools/native_env.py":
             affected.update({area} if area else product)
         elif path in ("go.mod", "go.sum"):

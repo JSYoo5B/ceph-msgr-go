@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The jobs below are required checks, so they appear in every run. A skipped
-  # job counts as passed. Give even skipped jobs distinct names outside PRs.
+  # A skipped job can report its name as an unexpanded expression. Start
+  # every required job on pull requests and skip only its steps for documents.
   changes:
     name: Changed files
     runs-on: ubuntu-24.04
@@ -61,33 +61,42 @@ jobs:
   race:
     name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}Race detector
     needs: changes
-    if: ${{ github.event_name != 'schedule' && !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ github.event_name != 'schedule' && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
-      - run: make race
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: ./.github/actions/setup-go
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: make race
 
   lint:
     name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}Lint
     needs: changes
-    if: ${{ github.event_name != 'schedule' && !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ github.event_name != 'schedule' && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
-      - run: make vet
-      - run: make compile-check
-      - uses: ./.github/actions/golangci-lint
-      - run: make lint
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: ./.github/actions/setup-go
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: make vet
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: make compile-check
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: ./.github/actions/golangci-lint
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: make lint
 
   # Also for documents: the tests compare some of them with the source.
   scripts:

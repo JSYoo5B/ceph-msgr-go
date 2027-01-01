@@ -413,15 +413,22 @@ class Selection(unittest.TestCase):
                 ("internal/transport/frame.go", product),
                 ("messenger/session.go", product),
                 ("integration/helpers_test.go", product),
-                ("integration/named_mgr_test.go", {"mon"}),
+                ("integration/mon_pinned_helpers_test.go", product),
+                ("integration/mgr_handshake_helpers_test.go", product),
+                ("integration/osd_test.go", product),
                 ("internal/testcluster/control.go", product),
                 ("integration/fixture/cluster.go", set(tests.AREAS)),
-                ("integration/fixture/control_mds.go", {"mds"}),
+                ("integration/fixture/control_mds.go", set(tests.AREAS)),
                 ("client/control/integration_service_map_holder_helpers_test.go", {"mon"}),
                 ("tools/osd_checksum_oracle.py", {"osd"}),
                 ("tools/test_x.py", set())):
             with self.subTest(path):
                 self.assertEqual(tests.affected_areas([path], *self.found, tests.DEFAULT), areas)
+
+    def test_native_area_follows_run_even_when_the_file_also_has_helpers(self):
+        native = tests.native_areas(*self.found, tests.DEFAULT)
+        self.assertEqual(native["integration/named_mgr_test.go"], {"mon"})
+        self.assertLessEqual({"mon", "mgr"}, tests.affected_areas(["integration/named_mgr_test.go"], *self.found, tests.DEFAULT))
 
     def test_plan_reports_incomplete_areas_without_requesting_them(self):
         smoke = self.select("smoke")

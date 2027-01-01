@@ -33,7 +33,7 @@ def permissions(job):
     return dict(re.findall(r"([\w-]+): (\w+)", found[1])) if found else None
 
 
-# Even a skipped job reports a check, so guard its name, not its steps.
+# Jobs that run outside pull requests must use different check names.
 EXTRA = "${{ github.event_name != 'pull_request' && 'Extra ' || '' }}"
 
 
@@ -62,6 +62,21 @@ class Rules(unittest.TestCase):
                     self.assertIn("\n    name: " + prefix + name + "\n", text)
             note = next(body for body in jobs(text).values() if "    name: %s%s\n" % (prefix, noting) in body)
             self.assertIn("title=Tested tree::$(git rev-parse 'HEAD^{tree}') for #$PULL into $BASE", note)
+
+    def test_required_names_expand_on_documentation_pull_requests(self):
+        # A skipped job can report its unevaluated name. Skip only the work.
+        code = jobs(WORKFLOWS["code.yml"])
+        for job in ("unit", "race", "lint", "scripts", "vulncheck"):
+            with self.subTest(job):
+                condition = re.findall(r"^    if: (.*)$", code[job], re.MULTILINE)
+                self.assertIn(condition, (["${{ github.event_name != 'schedule' && !cancelled() }}"],
+                                          ["${{ !cancelled() }}"]))
+                if job in ("race", "lint", "vulncheck"):
+                    steps = code[job].split("\n      - ")[1:]
+                    self.assertTrue(steps)
+                    for step in steps:
+                        self.assertIn("needs.changes.outputs.docs_only != 'true'", step)
+        self.assertIn("\n    if: always()\n", jobs(WORKFLOWS["tests.yml"])["result"])
 
     def test_no_other_job_reports_a_required_check(self):
         required = {*git_flow.CODE, git_flow.INTEGRATION, git_flow.RELEASE, git_flow.REQUESTED}
