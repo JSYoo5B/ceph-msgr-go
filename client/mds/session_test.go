@@ -80,7 +80,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	}
 	// A later reply covers the older outstanding renewal.
 	peer.send(t, mdsSessionReply(cephmds.SessionRenewCaps, 2))
-	if err := <-renewed; err != nil {
+	if err := clienttest.Receive(t, renewed); err != nil {
 		t.Fatal(err)
 	}
 	if r := s.Status().LastRenewal; r.Sequence != 2 || s.Status().RenewSequence != 2 {
@@ -94,7 +94,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	}
 	mdsWaitState(t, s, SessionClosing)
 	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 	if s.Status().State != SessionClosed || !errors.Is(s.Err(), ErrSessionClosed) {
@@ -177,7 +177,7 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	go func() { closed <- got.session.Close(ctx) }()
 	mdsSessionNext(t, peer, cephmds.SessionRequestClose)
 	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -229,7 +229,7 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 		t.Fatal("close push sequence", request)
 	}
 	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -333,7 +333,13 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 		if endpoint == "192.0.2.1:6805" {
 			dials.Add(1)
 			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1)}
-			peers <- peer
+			select {
+			case peers <- peer:
+			case <-ctx.Done():
+				cleanuptest.Close(client)
+				cleanuptest.Close(server)
+				return nil, ctx.Err()
+			}
 			go peer.serve()
 		} else {
 			peertest.Run(t, server, func() error { return mdsMockMonitor(server) })
@@ -350,7 +356,7 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-peers
+	mdsNextPeer(t, ctx, peers)
 	// Every MDS connection presents the client's one address, which the MDS
 	// registers stateful connections by: a second handle at the address
 	// would replace the first connection.
@@ -364,7 +370,7 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	s := mdsOpenTestSession(t, ctx, m, peer, time.Hour)
 	if _, err := Open(ctx, c, Target{FilesystemID: 8, Rank: 0, Address: address}); !errors.Is(err, ErrSessionActive) {
 		t.Fatal("a new connection would take over the remote session", err)
@@ -372,12 +378,16 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 	if _, err := Open(ctx, c, Target{FilesystemID: 8, Rank: 0, Address: "v2:192.0.2.1:6805/0"}); err != nil {
 		t.Fatal("other MDS address blocked", err)
 	}
-	<-peers
+	mdsNextPeer(t, ctx, peers)
 	// Closing the connection under an open session leaves it unresolved.
 	if err := m.Close(); err != nil {
 		t.Fatal(err)
 	}
-	<-s.Done()
+	select {
+	case <-s.Done():
+	case <-ctx.Done():
+		t.Fatal("session still active after connection close", ctx.Err())
+	}
 	if s.Status().State != SessionLost {
 		t.Fatal("connection close did not lose the session", s.Status())
 	}
@@ -454,11 +464,11 @@ func waitOpenDuringClose(t *testing.T, admit bool) {
 		wait := make(chan error, 1)
 		go func() { _, err := s.WaitOpen(ctx); wait <- err }()
 		peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-		if err := <-wait; !errors.Is(err, ErrSessionClosed) {
+		if err := clienttest.Receive(t, wait); !errors.Is(err, ErrSessionClosed) {
 			t.Fatal(err)
 		}
 	}
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 }
