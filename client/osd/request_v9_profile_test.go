@@ -203,8 +203,8 @@ func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Placement = nil
-	if err := o.validatePlacement(r); err == nil {
-		t.Fatal("v9 accepted missing actual PG")
+	if err := o.validatePlacement(r); !errors.Is(err, cephosd.ErrRequest) || !strings.Contains(err.Error(), "explicit PG") {
+		t.Fatal("missing actual PG", err)
 	}
 	o.features = 1<<49 | 1<<57
 	m := nativeReplyV8Message(t, "reply-v8-native-success")
@@ -269,6 +269,27 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 	m.Front[93] = 1
 	if err := o.beforeWriteBackoff(m); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("nonempty trace escaped installed v9 writer gate", err)
+	}
+}
+
+func TestOSDRequestV9InvalidShardBeforeSubmission(t *testing.T) {
+	const profile = control.OSDProfileReplicatedPGRequestV9ReplyV8
+	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, profile)
+	for name, shard := range map[string]uint8{"out-of-range": 128, "NO_SHARD": 255} {
+		t.Run(name, func(t *testing.T) {
+			r := backoffTransportRequest()
+			r.Placement.Erasure = true
+			unit := cachePreflightConnection(profile)
+			r.Placement.Primary = unit.target.ID
+			requirePreflightRefusal(t, unit, r, func(r *Request) { r.Placement.Shard = shard }, cephosd.ErrRequest)
+
+			r.Placement.Primary, r.Placement.Shard = o.target.ID, shard
+			reply, err := o.Request(ctx, r)
+			if !errors.Is(err, cephosd.ErrRequest) || !strings.Contains(err.Error(), "invalid shard") || reply.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 {
+				t.Fatal("invalid shard reached submission or failed for another reason", shard, reply.Submission, err)
+			}
+			peer.requireNoRequest(t, o)
+		})
 	}
 }
 
