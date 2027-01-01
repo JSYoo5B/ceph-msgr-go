@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"net"
 	"net/netip"
 	"slices"
@@ -132,7 +133,7 @@ func (a *osdAcceptor[S, I]) serve() {
 
 func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	defer a.wg.Done()
-	remote, local := daemoncore.RemoteOf(conn), endpointOf(conn.LocalAddr())
+	remote, local := connect.Endpoint(conn.RemoteAddr()), connect.Endpoint(conn.LocalAddr())
 	accept := a.policy
 	reserved := false
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
@@ -154,7 +155,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		a.mu.Unlock()
 		return
 	}
-	p := &osdPeer{daemon: a.daemon, inbound: daemon.NewQueue[ControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
+	p := &osdPeer{compression: transport.Compression, inbound: daemon.NewQueue[ControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
 	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout}
 	config.OnMessage = p.receive
 	config.OnClose = func(error) {}

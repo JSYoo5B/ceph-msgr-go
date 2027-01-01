@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -707,5 +708,43 @@ func TestSendReportCancellationBehindWriter(t *testing.T) {
 	}
 	if got, err := peer.Next(ctx); err != nil || got.Report == nil {
 		t.Fatal(got, err)
+	}
+}
+
+func TestRejectV1PeerTargets(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	key, _ := clienttest.CredentialKey(t)
+	var attempts atomic.Int32
+	o, err := Dial(t.Context(), Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd.3", Key: key, PublicAddresses: testOSDPublic,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address != daemontest.FakeMonEndpoint {
+				attempts.Add(1)
+				return nil, errors.New("unexpected dial")
+			}
+			c, p := net.Pipe()
+			f.Serve(p)
+			return c, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(o)
+	cluster, err := o.Cluster(ClusterOptions{Addresses: testOSDPublic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := testOSDPublic[1]
+	for name, dial := range map[string]func() error{
+		"heartbeat": func() error {
+			_, err := o.DialHeartbeat(t.Context(), HeartbeatBack, 1, v1, []ceph.Address{v1})
+			return err
+		},
+		"cluster": func() error { _, err := cluster.Dial(t.Context(), []ceph.Address{v1}); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := dial(); err == nil || !strings.Contains(err.Error(), "msgr2") || attempts.Load() != 0 {
+				t.Fatal(err)
+			}
+		})
 	}
 }

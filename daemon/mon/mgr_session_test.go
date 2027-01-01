@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -219,5 +221,31 @@ func TestPendingProxyLeavesSendSlotForReport(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+func TestScopedDialsAndManagerFailures(t *testing.T) {
+	first, second := errors.New("first dial"), errors.New("second dial")
+	var seen []string
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
+		o.Dial = func(_ context.Context, network, address string) (net.Conn, error) {
+			seen = append(seen, address)
+			if address == "[fe80::1%4]:1234" {
+				return nil, first
+			}
+			return nil, second
+		}
+	})
+	ctx := daemontest.Bounded(t)
+	a := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("[fe80::1]:1234"), ScopeID: 4}
+	b := a
+	b.ScopeID = 7
+	if _, err := f.endpoint.dialAddress(ctx, a); !errors.Is(err, first) {
+		t.Error(err)
+	}
+	key, _ := clienttest.CredentialKey(t)
+	_, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{{Type: 1, Endpoint: a.Endpoint}, {Type: 2}, a, b}, SecretID: 6, Secret: key})
+	if !errors.Is(err, first) || !errors.Is(err, second) || !slices.Equal(seen, []string{"[fe80::1%4]:1234", "[fe80::1%4]:1234", "[fe80::1%7]:1234"}) {
+		t.Fatalf("dials %v, causes %v", seen, err)
 	}
 }

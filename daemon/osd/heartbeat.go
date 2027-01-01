@@ -157,16 +157,8 @@ func (h *HeartbeatSession) SendPing(ctx context.Context, p cephosd.OSDPing) erro
 // connection reset.
 func (h *HeartbeatSession) Close() error { return h.peer.close() }
 
-func endpointOf(a net.Addr) netip.AddrPort {
-	if tcp, ok := a.(*net.TCPAddr); ok {
-		endpoint := tcp.AddrPort()
-		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-	}
-	return netip.AddrPort{}
-}
-
 // DialHeartbeat opens a client heartbeat session on channel to OSD peerID
-// at address (one of the peer's hb_back_addrs or hb_front_addrs),
+// at the msgr2 entry of the peer's hb_back_addrs or hb_front_addrs,
 // presenting self as CLIENT_IDENT address vector (a stock heartbeat client
 // presents its unbound messenger's learned address). ctx bounds setup only.
 // If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
@@ -193,7 +185,7 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 	conn := p.session
 	h := &HeartbeatSession{peer: p, identity: HeartbeatIdentity{
 		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features, Compression: p.compression,
-		ConnectionMode: connect.Mode(o.core.Options().ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
+		ConnectionMode: connect.Mode(o.core.Options().ConnectionMode), Remote: connect.Endpoint(conn.RemoteAddr()), Local: connect.Endpoint(conn.LocalAddr()),
 		Target: address,
 	}}
 	return h, nil

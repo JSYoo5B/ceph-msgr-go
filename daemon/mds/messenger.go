@@ -506,7 +506,7 @@ func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) erro
 
 func (n *Messenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
-	remote := daemoncore.RemoteOf(conn)
+	remote := connect.Endpoint(conn.RemoteAddr())
 	policy := n.policy
 	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool

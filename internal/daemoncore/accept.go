@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,16 +17,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// RemoteOf returns the remote TCP endpoint with IPv4-mapped addresses
-// unmapped, or the zero value for other address types.
-func RemoteOf(conn net.Conn) netip.AddrPort {
-	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		endpoint := tcp.AddrPort()
-		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-	}
-	return netip.AddrPort{}
-}
 
 // AcceptRefusal is the record of a handshake that ended with err.
 func AcceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error) presence.ListenerRefusal {
@@ -116,7 +107,7 @@ func (a *AdmissionLog) Serve(l Loop) {
 			return
 		}
 		if a.Handshakes >= l.Max {
-			a.Record(presence.ListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			a.Record(presence.ListenerRefusal{Time: time.Now(), Remote: connect.Endpoint(conn.RemoteAddr()), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.Signal()
 			l.Mu.Unlock()
 			_ = conn.Close()

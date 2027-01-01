@@ -421,7 +421,7 @@ func (e *Endpoint) monPeerAuth() (messenger.Authenticator, error) {
 }
 
 func (e *Endpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
-	return e.options.Dial(ctx, "tcp", a.Endpoint.String())
+	return e.options.Dial(ctx, "tcp", connect.DialAddress(a))
 }
 
 func (e *Endpoint) monSecret() (cephx.Key, bool) {
@@ -905,7 +905,7 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) 
 
 func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := daemoncore.RemoteOf(conn)
+	remote := connect.Endpoint(conn.RemoteAddr())
 	accept := l.policy
 	// Before SERVER_IDENT, Authorize reserves an endpoint slot for the
 	// MON's lossless key. A continuing link shares its existing slot.
@@ -1141,20 +1141,9 @@ func (e *Endpoint) DialManager(ctx context.Context, dial presence.ManagerDial) (
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(e.ctx, cancel)()
-	var s *MgrSession
-	var err error
-	for _, target := range slices.Clone(dial.Addresses) {
-		if target.Type != 2 {
-			continue
-		}
-		s, err = e.dialMgr(ctx, dial, target)
-		if err == nil || ctx.Err() != nil {
-			break
-		}
-	}
-	if err == nil && s == nil {
-		err = errors.New("ceph: no msgr2 MGR address")
-	}
+	s, err := daemoncore.TryManagers(ctx, dial.Addresses, func(target ceph.Address) (*MgrSession, error) {
+		return e.dialMgr(ctx, dial, target)
+	})
 	if err != nil && e.ctx.Err() != nil && !errors.Is(err, messenger.ErrClosed) {
 		err = fmt.Errorf("%w: %w", messenger.ErrClosed, err)
 	}
@@ -1174,7 +1163,7 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 		return nil, err
 	}
 
-	conn, err := e.options.Dial(ctx, "tcp", target.Endpoint.String())
+	conn, err := e.options.Dial(ctx, "tcp", connect.DialAddress(target))
 	if err != nil {
 		return nil, err
 	}

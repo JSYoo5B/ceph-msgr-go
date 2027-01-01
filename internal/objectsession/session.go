@@ -78,45 +78,23 @@ func (m *Sessions) Open(ctx context.Context, target osd.Target) (*Session, error
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
 	}
-	err = d.Terminal()
+	var self policy.DaemonIdentity
+	transport, err := d.DialService(ctx, address, ceph.EntityTypeOSD, uint64(target.ID), func() policy.DaemonIdentity { self = m.role.Identity(); return self })
 	if err != nil {
 		return nil, err
-	}
-	authorizer, err := d.Ticket().Authorizer(ceph.EntityTypeOSD)
-	if err != nil {
-		return nil, err
-	}
-	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
-	stop := context.AfterFunc(d.Context(), release)
-	defer func() { stop(); release() }()
-	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	self := m.role.Identity()
-	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-		Role:    uint8(ceph.EntityTypeOSD),
-		PeerID:  policy.PeerID(uint64(target.ID)),
-		Auth:    policy.ServiceAuth{Authorizer: authorizer},
-		Mode:    connect.Mode(options.ConnectionMode),
-		Limit:   options.MaxFrameSize,
-		Timeout: options.ConnectTimeout}, self)
-	if err != nil {
-		return nil, d.DialError(err)
 	}
 	s := &Session{owner: m, target: target,
 		name: self.ID, generation: m.generation.Add(1), features: transport.Features, limit: options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
-		KeepaliveTimeout: options.KeepaliveTimeout, NextTransaction: m.take, Replies: policy.Replies()}
+	config := messenger.Config{}
+	config.NextTransaction = m.take
+	config.Replies = policy.Replies()
 	delivery := m.role.Deliver(s.generation, s.limit)
 	s.inbound = delivery.Queue
 	config.OnMessage = delivery.Deliver
 	config.OnClose = func(error) {}
-	s.session = messenger.New(transport, config)
-	if !d.Adopt(s.session) {
-		s.session.Fail(messenger.ErrClosed)
-		s.session.Wait()
-		return nil, messenger.ErrClosed
+	s.session, err = d.StartService(transport, config)
+	if err != nil {
+		return nil, err
 	}
 	return s, nil
 }

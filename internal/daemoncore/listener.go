@@ -132,7 +132,7 @@ func (l *Listener) serve() {
 
 func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := RemoteOf(conn)
+	remote := connect.Endpoint(conn.RemoteAddr())
 	policy := l.policy
 	policy.ServerID = l.serverID()
 	reserved := false

@@ -59,7 +59,10 @@ type Options struct {
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
 	MaxFrameSize      uint32
-	DialContext       func(context.Context, string, string) (net.Conn, error)
+	// DialContext opens TCP connections. Nil uses net.Dialer. For a
+	// hostname seed the connection's RemoteAddr must be a *net.TCPAddr
+	// or have a numeric IP:port string for the peer identity check.
+	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
 // Beacon is the consumer's beacon content. Native standby sends

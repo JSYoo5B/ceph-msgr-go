@@ -15,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -26,7 +25,6 @@ var ErrPeerExpired = errors.New("ceph: OSD role peer session ended")
 // osdPeer is one OSD-role session the daemon opened or accepted besides its
 // MON session: a heartbeat or public session.
 type osdPeer struct {
-	daemon      *Daemon
 	session     *messenger.Session
 	inbound     *daemon.Queue[ControlMessage]
 	peer        uint8
@@ -98,46 +96,17 @@ func (p *osdPeer) close() error {
 func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int32, self policy.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	options := d.Options()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	err := d.Terminal()
+	transport, err := d.DialService(ctx, address, ceph.EntityTypeOSD, uint64(peerID), func() policy.DaemonIdentity { return self })
 	if err != nil {
 		return nil, err
 	}
-	if !address.Endpoint.IsValid() || (address.Type != 1 && address.Type != 2) {
-		return nil, errors.New("ceph: an OSD-role peer address needs type 1 or 2 and an endpoint")
-	}
-	authorizer, err := o.ticket().Authorizer(ceph.EntityTypeOSD)
-	if err != nil {
-		return nil, err
-	}
-	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
-	stop := context.AfterFunc(d.Context(), release)
-	defer func() { stop(); release() }()
-	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-		Role:    uint8(ceph.EntityTypeOSD),
-		PeerID:  policy.PeerID(uint64(peerID)),
-		Auth:    policy.ServiceAuth{Authorizer: authorizer},
-		Mode:    connect.Mode(options.ConnectionMode),
-		Limit:   options.MaxFrameSize,
-		Timeout: options.ConnectTimeout}, self)
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
+	p := &osdPeer{inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
+	config := messenger.Config{}
 	config.OnMessage = p.receive
 	config.OnClose = func(error) {}
-	p.session = messenger.New(transport, config)
-	if !d.Adopt(p.session) {
-		p.session.Fail(messenger.ErrClosed)
-		p.session.Wait()
-		return nil, messenger.ErrClosed
+	p.session, err = d.StartService(transport, config)
+	if err != nil {
+		return nil, err
 	}
 	return p, nil
 }
