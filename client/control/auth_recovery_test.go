@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -42,6 +43,8 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
+	monWait := startMapWait(t, c, ctx, false, ^uint32(0))
+	mgrWait := startMapWait(t, c, ctx, true, ^uint32(0))
 	// Force a missing MGR ticket, then let the actual coordinator attempt
 	// renewal. The waiting call has not submitted a command to any daemon.
 	snapshot := c.core.SnapshotAuth()
@@ -60,6 +63,16 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	}
 	if state := c.Snapshot(); state.Monitor.Ready || state.AuthRejection == nil || state.AuthRejection.Code != rejection.Code {
 		t.Fatal("unanimous MON refusal did not revoke readiness", state)
+	}
+	for _, wait := range []<-chan mapWaitTestResult{monWait, mgrWait} {
+		select {
+		case got := <-wait:
+			if !errors.Is(got.err, rejection) || !errors.Is(got.err, other) || !reflect.DeepEqual(got.mon, MonitorState{}) || !reflect.DeepEqual(got.mgr, ManagerState{}) {
+				t.Fatal("rejected wait returned a map or lost a MON cause", got)
+			}
+		case <-ctx.Done():
+			t.Fatal("authentication rejection did not wake map waits", ctx.Err())
+		}
 	}
 	rejecting.Store(false)
 	c.core.WakeMonitor()
