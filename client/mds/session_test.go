@@ -165,8 +165,8 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	if _, err := m.OpenSession(ctx, SessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrSessionExists) {
 		t.Fatal(err)
 	}
-	if _, err := got.session.Renew(ctx); err == nil {
-		t.Fatal("renewal before OPEN")
+	if _, err := got.session.Renew(ctx); !errors.Is(err, ErrSessionNotOpen) {
+		t.Fatal("renewal before OPEN", err)
 	}
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	if _, err := got.session.WaitOpen(ctx); err != nil {

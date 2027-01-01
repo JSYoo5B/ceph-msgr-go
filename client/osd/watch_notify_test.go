@@ -130,9 +130,10 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	}
 	bad := next
 	bad.SessionGeneration++
-	if _, err := registered.w.Acknowledge(ctx, 11, bad, nil); err == nil {
-		t.Fatal("foreign session generation ACK admitted")
+	if _, err := registered.w.Acknowledge(ctx, 11, bad, nil); !errors.Is(err, cephosd.ErrRequest) {
+		t.Fatal("foreign session generation ACK", err)
 	}
+	peer.requireNoRequest(t, o)
 	closed := make(chan error, 1)
 	go func() { _, e := registered.w.Unwatch(ctx, 11); closed <- e }()
 	req = peer.next(t)
