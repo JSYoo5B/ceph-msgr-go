@@ -121,12 +121,45 @@ CHANGED_CASES = 25   # of changed test files in one push; a test of the suites n
 
 # --- What exists -----------------------------------------------------------
 
+def mixed_patches(words):
+    """Resolve the two pinned images against the full CI patches, leaving probes alone."""
+    roles = {key: value for key, value in words.items() if key.endswith("_ceph")}
+    if not roles and "ceph" not in words:
+        return {}
+    primary = words.get("ceph")
+    if not roles or primary not in IMAGES:
+        raise ValueError("a mixed cluster needs a pinned ceph= and a peer")
+    for role, patch in roles.items():
+        if patch not in IMAGES or role not in {"peers_ceph", "mgr_ceph", "osd_ceph", "mds_ceph", "oracle_ceph",
+                                               "destination_ceph", "rgw_ceph", "upgrade_ceph"}:
+            raise ValueError("unknown mixed image %s=%s" % (role, patch))
+        gap = number(primary) - number(patch)
+        if abs(gap) > 2 or gap < 0 and role not in {"destination_ceph", "upgrade_ceph", "oracle_ceph"}:
+            raise ValueError("unsupported %s=%s with MON %s" % (role, patch, primary))
+    if len({primary, *roles.values()}) != 2:
+        raise ValueError("a mixed case must name two different patches")
+    # Follow the full patch of each family when CI advances independently
+    # of the retained encoder pins. A manual run can still name the old pin.
+    def current(patch):
+        return max((r for r in RELEASES if number(r) == number(patch) and r in IMAGES), key=version, default=patch)
+    resolved = {key: current(value) for key, value in {"ceph": primary, **roles}.items()}
+    if len(set(resolved.values())) != 2:
+        raise ValueError("mixed images resolve to the same patch")
+    return resolved
+
+
 class Case:
     """One test on one cluster, or one suite."""
     def __init__(self, test, path, suite, words, needs=0, since=0):
         self.test, self.path, self.suite = test, path, suite
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
+        self.mixed = mixed_patches(self.words)
+        if self.mixed and "manual" in self.words:
+            self.mixed = {key: self.words[key] for key in self.mixed}
+        elif self.mixed:
+            self.words.update(self.mixed)
+            self.name = " ".join([test, *("%s=%s" % item for item in self.words.items())])
         self.area = area_of(path)
         self.kinds = [kind for start, kind in SUITE_KINDS.items() if any(word.startswith(start) for word in words)]
         self.manual = "manual" in self.words
@@ -135,7 +168,8 @@ class Case:
         self.needs = needs                                               # of the test itself, by NeedsCeph
 
     def runs_on(self, release):
-        return self.area in areas_on(release) and self.since <= number(release)
+        return (self.area in areas_on(release) and self.since <= number(release)
+                and self.words.get("ceph", release) == release)
 
 
 # A test without a //ceph: line, which runs in the clusters of others.
@@ -230,6 +264,8 @@ def find_cases():
             lines -= len(found)
             for kind, words in found:
                 case = Case(name, path, kind == "suite", words.split(), needs, since)
+                if case.mixed and (case.suite or not case.runs_on(case.words["ceph"]) or case.needs > number(case.words["ceph"])):
+                    raise ValueError("unsupported mixed cluster " + case.name)
                 if case.name in cases:
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case
@@ -257,6 +293,8 @@ def select(words, cases, others, release=DEFAULT):
         named, late = [], set()
         if word == "smoke":
             found = [name for name, case in cases.items() if is_smoke(case) and case.area in areas]
+        elif word == "mixed":
+            found = [name for name, case in cases.items() if case.mixed and not case.manual and case.area in areas]
         elif word == "all":
             found = [name for name, case in cases.items() if not case.manual and case.area in areas]
         elif word.startswith("Test"):
@@ -294,7 +332,7 @@ def cases_running(test, path, cases, release=DEFAULT):
     """The cases for a test without a //ceph: line: those whose run= matches it,
     or else the suites of its area. Only those that start by this release count, so
     the suites have the test where every case that names it starts later."""
-    started = [case for case in cases.values() if case.since <= number(release)]
+    started = [case for case in cases.values() if not case.mixed and case.since <= number(release)]
     return [case for case in started if not case.manual and re.search(case.words.get("run", "(?!)"), test)] \
         or [case for case in started if case.suite and case.area == area_of(path)]
 
@@ -307,7 +345,7 @@ def tests_served(case, cases, others, release=DEFAULT):
 
 
 def is_smoke(case):
-    return SMOKE.fullmatch(case.test) is not None and not case.suite
+    return not case.mixed and SMOKE.fullmatch(case.test) is not None and not case.suite
 
 
 def select_changed(paths, cases, others, release=DEFAULT):
@@ -339,6 +377,18 @@ def select_changed(paths, cases, others, release=DEFAULT):
               "Ask for more with /ci require." % (len(own), CHANGED_CASES), file=sys.stderr)
         own = {sample: own[sample]}
     return {**chosen, **own}
+
+
+def changed_plan(paths, cases, others, releases):
+    """Add only matching mixed rows, including those outside the smoke release."""
+    chosen = {release: select_changed(paths, cases, others, release) for release in releases}
+    fixture = next((path for path in paths if not is_document(path) and
+                    (path.startswith(("integration/fixture/", "internal/testcluster/"))
+                     or path in {"integration/cluster.sh", "integration/osd-fixture.sh", "tools/native_env.py"})), None)
+    for name, case in cases.items():
+        if case.mixed and not case.manual and (fixture or case.path in paths):
+            chosen.setdefault(case.words["ceph"], {})[name] = fixture or case.path
+    return chosen
 
 
 def native_areas(cases, others, release):
@@ -456,6 +506,8 @@ def split(chosen, cases, release, runner=RUNNER):
     for name in chosen:
         case = cases[name]
         topic = " ".join([case.area, "suites", *case.kinds]) if case.suite else named[case.path]
+        if case.mixed:
+            topic += " with " + next(v for v in case.mixed.values() if v != release)
         members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
     return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
@@ -640,11 +692,22 @@ def fresh_directory(release):
     return Path(directory)
 
 
+def pull_images(entry, cases):
+    release = entry["release"]
+    patches = {release}
+    for name in entry["cases"]:
+        case = cases[name]
+        if case.mixed:
+            patches.update(case.mixed.values())
+    for patch in sorted(patches):
+        pull(IMAGES.get(patch, "quay.io/ceph/ceph:v" + patch))
+
+
 def run(entry, cases, others, output=None, *, local=False):
     """Run one job. Returns the problems, one line each."""
     release = entry["release"]
     ends = float("inf") if local else time.time() + JOB_MINUTES * 60
-    pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
+    pull_images(entry, cases)
     evidence = Path(output).resolve().parent if output else fresh_directory(release)
     before, records, problems = docker_resources(), {}, []
     directories = evidence_names(entry["cases"], cases)
@@ -744,7 +807,7 @@ def main(argv=None):
     try:
         if args.command != "run" and args.changed:
             paths = changed_paths(args.changed)
-            chosen = {release: select_changed(paths, cases, others, release) for release in releases}
+            chosen = changed_plan(paths, cases, others, releases)
             for release, names in chosen.items():
                 summary = plan_summary(paths, cases, others, names, release)
                 if summary and args.command == "list":

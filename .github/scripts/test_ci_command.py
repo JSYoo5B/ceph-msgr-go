@@ -713,7 +713,7 @@ class Commands(Case):
                 ci.main(["start", "--head-directory", str(ci.tests.ROOT), "--output", "plan.json"])
         self.assertEqual([(job["title"], job["cases"]) for job in self.outputs["plan"]],
                          [("TestCephMapWaitI* on 20.2.4 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
-                                                             if case.test == "TestCephMapWaitIntegration"])])
+                                                             if case.test == "TestCephMapWaitIntegration" and case.runs_on("20.2.4")])])
         self.assertEqual(self.outputs["sha"], OLD)
 
 

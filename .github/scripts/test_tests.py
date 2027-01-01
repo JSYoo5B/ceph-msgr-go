@@ -47,7 +47,10 @@ class Selection(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.found = tests.find_cases()
+        # These tests compare single-release inventories across patches.
+        # Mixed rows have a separate, pair-specific inventory.
+        cases, others = tests.find_cases()
+        cls.found = ({name: case for name, case in cases.items() if not case.mixed}, others)
         cls.cases, cls.others = cls.found
 
     TENTACLE = ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration")
@@ -651,8 +654,8 @@ class Jobs(unittest.TestCase):
             self.assertEqual(len({job["artifact"] for job in alone}), len(alone))
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
                              sorted(name for name, case in cases.items() if not case.manual and case.area in areas
-                                    and case.since <= tests.number(release)))
-        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)* \((secure|crc)\)", job["name"])])
+                                    and case.since <= tests.number(release) and case.words.get("ceph", release) == release))
+        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)*( with \d+\.2\.\d+)? \((secure|crc)\)", job["name"])])
         self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
         for job in jobs:
             self.assertEqual(len(set(tests.evidence_names(job["cases"], cases).values())), len(job["cases"]), job["title"])
