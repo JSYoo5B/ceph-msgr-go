@@ -336,6 +336,11 @@ func TestResumeAdmission(t *testing.T) {
 	if tr, err := m.resumeTransport(ctx, state); tr != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("missing ticket", err)
 	}
+	m.closed = true
+	if tr, err := m.resumeTransport(t.Context(), state); tr != nil || !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal("closed handle", err)
+	}
+	m.closed = false
 	c.core.Closed = true
 	if tr, err := m.resumeTransport(t.Context(), state); tr != nil || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed", err)

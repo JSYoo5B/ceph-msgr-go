@@ -34,7 +34,7 @@ func TestInvalidMonitorReplyEndsSource(t *testing.T) {
 			options := mockOptions(t, 20, fsid)
 			options.DialContext = func(context.Context, string, string) (net.Conn, error) {
 				local, remote := net.Pipe()
-				clienttest.DaemonUntilDisconnect(t, remote, clienttest.Peer{Role: 1, FSID: fsid, Release: 20, Action: clienttest.ControlScript, Reply: func(m *message.Message) {
+				clienttest.DaemonUntilDisconnect(t, remote, clienttest.Peer{Role: uint8(ceph.EntityTypeMon), FSID: fsid, Release: 20, Action: clienttest.ControlScript, Reply: func(m *message.Message) {
 					if m.Type != tc.kind {
 						return
 					}
@@ -114,7 +114,7 @@ func TestNamedManagerEmptyMapAndWaitTermination(t *testing.T) {
 			case "auth rejection":
 				mon := mapWaitTestStart(t, f, f.ctx, false, 1)
 				mgr := mapWaitTestStart(t, f, f.ctx, true, 1)
-				rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
+				rejection := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
 				c.core.RejectAuthentication(rejection)
 				want = rejection
 				for _, wait := range []<-chan mapWaitTestResult{mon, mgr} {
@@ -186,30 +186,104 @@ func TestNamedMonitorWaitsForReadmission(t *testing.T) {
 }
 
 func TestNamedLookupRechecksPrimaryBeforeReadingMaps(t *testing.T) {
-	primary := new(messenger.Session)
-	core := &client.Core{Mon: primary, MonReady: true}
-	c := &Client{core: core}
-	check := func(name string, want bool, cause error) {
-		t.Helper()
-		core.Mu.Lock()
-		current, err := c.checkPrimaryLocked(primary)
-		core.Mu.Unlock()
-		if current != want || !errors.Is(err, cause) {
-			t.Fatalf("%s: current=%t err=%v, want %t and %v", name, current, err, want, cause)
-		}
-	}
-	check("same session", true, nil)
-	core.Mon = new(messenger.Session)
-	check("replacement", false, nil)
-	core.Mon = primary
-	core.MonReady = false
-	check("readmission", false, nil)
-	core.MonReady = true
 	refusal := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
-	core.AuthErr = refusal
-	check("authentication rejected", false, refusal)
-	core.Closed = true
-	check("closed", false, messenger.ErrClosed)
+	for _, exit := range []string{"closed", "rejected", "replacement", "readmission", "rejection during readmission"} {
+		t.Run(exit, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			core := &client.Core{Mon: new(messenger.Session), MonReady: true, Changed: make(chan struct{})}
+			c := &Client{core: core}
+			primary, err := core.Monitor(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Change admission after selection but before taking the map lock.
+			switch exit {
+			case "closed", "rejected":
+				core.AuthErr = refusal
+				var want error = refusal
+				if exit == "closed" {
+					core.Closed = true
+					want = messenger.ErrClosed
+				}
+				if err := c.lockMapForPrimary(ctx, primary); !errors.Is(err, want) {
+					t.Fatal("map recheck", err)
+				}
+				if binding, err := c.namedManagerBinding(ctx, "a"); binding != nil || !errors.Is(err, want) {
+					t.Fatal("manager lookup", binding, err)
+				}
+				if fsid, addresses, err := c.namedMonitorAddresses(ctx, "a"); fsid != (ceph.FSID{}) || addresses != nil || !errors.Is(err, want) {
+					t.Fatal("monitor lookup", fsid, addresses, err)
+				}
+				return
+			case "replacement":
+				// Even with MonReady still true the replacement may have
+				// failed before the supervisor starts readmission.
+				local, remote := net.Pipe()
+				defer cleanuptest.Close(remote)
+				core.Mon = messenger.New(&messenger.Transport{Conn: local}, messenger.Config{})
+				core.Mon.Fail(messenger.ErrClosed)
+			default:
+				core.MonReady = false
+			}
+			waiting := make(chan struct{}, 1)
+			gate := clienttest.ObserveWait(ctx, waiting)
+			done := make(chan error, 1)
+			go func() {
+				err := c.lockMapForPrimary(gate, primary)
+				if err == nil {
+					if !core.MonReady || core.MonMap.Epoch != 2 {
+						err = errors.New("used a map before readmission")
+					}
+					core.Mu.Unlock()
+				}
+				done <- err
+			}()
+			select {
+			case <-waiting:
+			case err := <-done:
+				t.Fatal("lookup did not wait", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			var want error
+			core.Mu.Lock()
+			if exit == "rejection during readmission" {
+				core.AuthErr, want = refusal, refusal
+			} else {
+				core.Mon, core.MonReady, core.MonMap.Epoch = new(messenger.Session), true, 2
+			}
+			core.Signal()
+			core.Mu.Unlock()
+			if err := clienttest.Receive(t, done); !errors.Is(err, want) {
+				t.Fatalf("readmission: %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+func TestNamedManagerClientLifetimeEndsFirstMapWait(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	lifetime, stop := context.WithCancel(ctx)
+	defer stop()
+	core := &client.Core{Ctx: lifetime, Mon: new(messenger.Session), MonReady: true, Changed: make(chan struct{})}
+	c := &Client{core: core}
+	waiting := make(chan struct{}, 1)
+	gate := clienttest.ObserveWait(ctx, waiting)
+	done := clienttest.Go(func() (*client.ManagerBinding, error) { return c.namedManagerBinding(gate, "a") })
+	select {
+	case <-waiting:
+	case result := <-done:
+		t.Fatal("did not wait for first MgrMap", result)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// Leave Changed open to isolate the lifetime signal from map publication.
+	stop()
+	if got := clienttest.Receive(t, done); got.Value != nil || !errors.Is(got.Err, messenger.ErrClosed) {
+		t.Fatal("client shutdown", got)
+	}
 }
 
 func TestMapWaitTerminationPrecedence(t *testing.T) {

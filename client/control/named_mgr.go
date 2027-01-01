@@ -75,19 +75,8 @@ func (c *Client) MgrTellTo(ctx context.Context, name string, command ceph.Comman
 
 func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.ManagerBinding, error) {
 	for {
-		primary, err := c.core.Monitor(ctx)
-		if err != nil {
+		if err := c.lockNamedMap(ctx); err != nil {
 			return nil, err
-		}
-		c.core.Mu.Lock()
-		current, err := c.checkPrimaryLocked(primary)
-		if err != nil {
-			c.core.Mu.Unlock()
-			return nil, err
-		}
-		if !current {
-			c.core.Mu.Unlock()
-			continue
 		}
 		m, changed := c.core.MgrMap, c.core.Changed
 		if m.Epoch == 0 {

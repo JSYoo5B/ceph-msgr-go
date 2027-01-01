@@ -46,16 +46,7 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			return State{}, err
 		}
 		if epoch > afterEpoch {
-			state := c.snapshot(!mgr, mgr)
-			// The snapshot owns the returned collections. Recheck termination after
-			// copying, as admission or Close can change during that operation.
-			c.core.Mu.Lock()
-			closed, authErr = c.core.Closed, c.core.AuthErr
-			c.core.Mu.Unlock()
-			if err := mapWaitError(ctx, closed, authErr); err != nil {
-				return State{}, err
-			}
-			return state, nil
+			return c.mapWaitSnapshot(ctx, mgr)
 		}
 		// Capture changed with the epoch check so a map published before this
 		// select closes the captured channel instead of losing the wakeup.
@@ -65,6 +56,19 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 		case <-c.core.Ctx.Done():
 		}
 	}
+}
+
+// The snapshot owns the returned collections. Recheck termination after
+// copying, as admission or Close can change after the epoch sample.
+func (c *Client) mapWaitSnapshot(ctx context.Context, mgr bool) (State, error) {
+	state := c.snapshot(!mgr, mgr)
+	c.core.Mu.Lock()
+	closed, authErr := c.core.Closed, c.core.AuthErr
+	c.core.Mu.Unlock()
+	if err := mapWaitError(ctx, closed, authErr); err != nil {
+		return State{}, err
+	}
+	return state, nil
 }
 
 // Both the epoch sample and the copied snapshot must pass the same
