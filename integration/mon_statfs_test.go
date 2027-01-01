@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 	for _, name := range []string{"statfs-a", "statfs-b", "statfs-c"} {
 		poolSeed(t, ctx, 1, name, "", []byte("statfs payload "+name), nil)
 	}
-	agree := func() (control.StatfsResult, poolReceipt) {
+	agree := func() (cephmon.StatfsReplyResult, poolReceipt) {
 		deadline := time.Now().Add(120 * time.Second)
 		for {
 			goStat, err := c.Statfs(ctx, nil)

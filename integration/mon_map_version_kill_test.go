@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -322,7 +323,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 
 	relay.arm()
 	type outcome struct {
-		version control.MapVersionResult
+		version cephmon.MapVersion
 		err     error
 	}
 	result := make(chan outcome, 1)
@@ -387,7 +388,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 		t.Fatal("pending request did not end after the MON was killed", ctx.Err())
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss("kill", lost.err) || ctx.Err() != nil || lost.version != (control.MapVersionResult{}) {
+	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss("kill", lost.err) || ctx.Err() != nil || lost.version != (cephmon.MapVersion{}) {
 		t.Fatal("killed MON did not end the request as an uncertain peer loss with an empty result", lost)
 	}
 	var ended mapVersionRelayEnd

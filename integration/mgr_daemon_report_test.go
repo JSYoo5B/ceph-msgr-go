@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,7 +75,7 @@ func loadNativeDigests(t *testing.T, names ...string) map[string]nativeReportDig
 	return out
 }
 
-func (d nativeReportDigest) matches(s control.StatfsResult) bool {
+func (d nativeReportDigest) matches(s cephmon.StatfsReplyResult) bool {
 	return s.KB == d.Statfs.KB && s.KBUsed == d.Statfs.KBUsed && s.KBAvail == d.Statfs.KBAvail && s.Objects == d.Statfs.Objects
 }
 
@@ -348,12 +349,12 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	prefix := "GOTEST_MGR_REPORT_"
 	markerA, markerB := fmt.Sprintf("%sA_%X", prefix, nonce), fmt.Sprintf("%sB_%X", prefix, nonce)
-	checkA := cephmgr.HealthCheck{Code: markerA, Severity: cephmgr.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
-	checkB := cephmgr.HealthCheck{Code: markerB, Severity: cephmgr.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
+	checkA := cephmgr.HealthCheck{Code: markerA, Severity: ceph.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
+	checkB := cephmgr.HealthCheck{Code: markerB, Severity: ceph.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
 	reportA := mgr.MonReport{HealthChecks: []cephmgr.HealthCheck{checkA}, Digest: digestA.Bytes}
 	reportB := mgr.MonReport{HealthChecks: []cephmgr.HealthCheck{checkB}, Digest: digestB.Bytes}
 	rendered := func(c cephmgr.HealthCheck) mgrReportCheck {
-		return mgrReportCheck{Severity: map[uint8]string{cephmgr.HealthWarn: "HEALTH_WARN", cephmgr.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
+		return mgrReportCheck{Severity: map[uint8]string{ceph.HealthWarn: "HEALTH_WARN", ceph.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
 	}
 	only := func(got map[string]mgrReportCheck, c cephmgr.HealthCheck) bool {
 		want, ok := got[c.Code]
@@ -406,7 +407,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	// statfs reads the committed digest. The read is retried when the admin
 	// client's MON session ended during it (the test stops a MON); it
 	// changes nothing, so its unknown outcome is safe to repeat.
-	statfs := func() control.StatfsResult {
+	statfs := func() cephmon.StatfsReplyResult {
 		t.Helper()
 		for attempt := 1; ; attempt++ {
 			call, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -424,7 +425,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	// awaitCommit waits for a Statfs at a version above after with digest d
 	// and the health checks ok accepts.
-	awaitCommit := func(label string, after uint64, d nativeReportDigest, ok func(map[string]mgrReportCheck) bool) (control.StatfsResult, time.Duration) {
+	awaitCommit := func(label string, after uint64, d nativeReportDigest, ok func(map[string]mgrReportCheck) bool) (cephmon.StatfsReplyResult, time.Duration) {
 		t.Helper()
 		started := time.Now()
 		for deadline := started.Add(time.Minute); ; {

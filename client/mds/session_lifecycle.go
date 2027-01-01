@@ -47,7 +47,7 @@ func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*
 		features = mdsproto.WithMetrics(features)
 	}
 	request := mdsproto.EncodeRequestOpen(options.Metadata, features)
-	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
+	if request.FrameSize() > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	return m.beginSession(ctx, options, []message.Message{request}, options.Metadata["uuid"], 0, nil)
@@ -58,7 +58,8 @@ func validateSessionOptions(options *SessionOptions) error {
 		return errors.New("ceph: MDS session requires a positive RenewInterval")
 	}
 	if options.MaxEvents == 0 {
-		options.MaxEvents = 64
+		const defaultMaxEvents = 64
+		options.MaxEvents = defaultMaxEvents
 	}
 	if options.MaxEvents < 1 || options.MaxEvents > 4096 {
 		return errors.New("ceph: MDS session MaxEvents must be between 1 and 4096")
@@ -117,8 +118,8 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	}
 	// Admission only: after success each queued message is ordered before
 	// every later message even if ctx ends.
-	for _, message := range messages {
-		err := session.admitOpening(func() error { return s.SendControl(ctx, message) })
+	for _, msg := range messages {
+		err := session.admitOpening(func() error { return s.SendControl(ctx, msg) })
 		if err == nil {
 			continue
 		}
@@ -181,12 +182,12 @@ func (s *Session) Close(ctx context.Context) error {
 	seq := s.push
 	s.mu.Unlock()
 	if send {
-		message, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestClose, seq)
+		msg, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestClose, seq)
 		if err != nil {
 			s.unlockRequestAdmission()
 			return err
 		}
-		if err := s.conn.session.SendControl(ctx, message); err != nil {
+		if err := s.conn.session.SendControl(ctx, msg); err != nil {
 			s.mu.Lock()
 			if !s.state.terminal() {
 				s.closeSent = false

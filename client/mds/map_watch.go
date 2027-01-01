@@ -338,7 +338,7 @@ func (s *monMDSMapWatch) registration() client.Registration[uint64] {
 			if s.topic == fullMap {
 				item.What = "fsmap"
 				if s.once {
-					item.Flags = 1 // CEPH_SUBSCRIBE_ONETIME, Ceph v20.2.4 src/include/ceph_fs.h
+					item.Flags = cephmon.SubscribeOnetime
 				}
 			}
 			return c.core.Subscribe(ctx, monSession, []cephmon.SubscribeItem{item})

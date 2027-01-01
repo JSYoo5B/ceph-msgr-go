@@ -220,8 +220,8 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 }
 
 func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *testing.T) {
-	for _, op := range []uint32{cephmds.SessionClose, mdsproto.SessionReject} {
-		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
+	for _, op := range []uint32{cephmds.SessionClose, cephmds.SessionReject} {
+		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", cephmds.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
 			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {

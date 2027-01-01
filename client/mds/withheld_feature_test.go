@@ -77,7 +77,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 				pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 				expectOpen()
 				reason := fmt.Sprintf("missing required features '0x%016x'", uint64(1)<<bit)
-				peer.send(t, mdsSessionV7(mdsproto.SessionReject, 0, map[string]string{"error_string": reason}, 0, false))
+				peer.send(t, mdsSessionV7(cephmds.SessionReject, 0, map[string]string{"error_string": reason}, 0, false))
 				got := <-pending
 				var rejected *SessionRejectedError
 				if got.session != nil || !errors.As(got.err, &rejected) || rejected.Reason != reason || rejected.Blocklisted || rejected.Flags != 0 {

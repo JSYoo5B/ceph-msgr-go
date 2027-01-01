@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -25,13 +26,6 @@ const (
 	FSMapKind MapKind = "fsmap"
 )
 
-// MapVersionResult is the MON's committed version range for one map: Newest
-// is the latest committed epoch (the newest map's epoch), Oldest the oldest
-// version the MON still keeps.
-type MapVersionResult struct {
-	Newest, Oldest uint64
-}
-
 // MapVersion asks the admitted MON for a map's committed version range with
 // MMonGetVersion, as librados wait_for_latest_osdmap does before waiting for
 // that epoch. It fetches no map. The MON answers once it is in quorum and the
@@ -49,8 +43,8 @@ type MapVersionResult struct {
 // not verified. Source: ceph/ceph/blob/v20.2.4/src/messages/MMonGetVersion.h,
 // ceph/ceph/blob/v20.2.4/src/messages/MMonGetVersionReply.h and
 // ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc (handle_get_version).
-func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult, error) {
-	var result MapVersionResult
+func (c *Client) MapVersion(ctx context.Context, kind MapKind) (cephmon.MapVersion, error) {
+	var result cephmon.MapVersion
 	switch kind {
 	case OSDMapKind, MonMapKind, MDSMapKind, FSMapKind:
 	default:
@@ -76,5 +70,5 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 		s.Fail(cause)
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
-	return MapVersionResult{Newest: decoded.Newest, Oldest: decoded.Oldest}, nil
+	return cephmon.MapVersion{Newest: decoded.Newest, Oldest: decoded.Oldest}, nil
 }

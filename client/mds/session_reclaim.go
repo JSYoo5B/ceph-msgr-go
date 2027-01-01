@@ -28,7 +28,7 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimRepl
 	if err := ctx.Err(); err != nil {
 		return cephmds.ReclaimReply{}, err
 	}
-	message, err := mdsproto.EncodeReclaim(uuid, cephmds.ReclaimReset)
+	msg, err := mdsproto.EncodeReclaim(uuid, cephmds.ReclaimReset)
 	if err != nil {
 		return cephmds.ReclaimReply{}, err
 	}
@@ -54,7 +54,7 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimRepl
 	wait := make(chan cephmds.ReclaimReply, 1)
 	s.reclaim = wait
 	s.mu.Unlock()
-	clear := func(abandoned bool) {
+	finishReclaim := func(abandoned bool) {
 		s.mu.Lock()
 		if s.reclaim == wait {
 			s.reclaim = nil
@@ -64,15 +64,15 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimRepl
 		}
 		s.mu.Unlock()
 	}
-	if err := s.conn.session.SendControl(ctx, message); err != nil {
-		clear(false)
+	if err := s.conn.session.SendControl(ctx, msg); err != nil {
+		finishReclaim(false)
 		return cephmds.ReclaimReply{}, err
 	}
 	select {
 	case reply := <-wait:
 		return reply, nil
 	case <-s.done:
-		clear(true)
+		finishReclaim(true)
 		select {
 		case reply := <-wait:
 			return reply, nil
@@ -80,7 +80,7 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimRepl
 		}
 		return cephmds.ReclaimReply{}, &messenger.OutcomeUnknownError{Cause: s.Err()}
 	case <-ctx.Done():
-		clear(true)
+		finishReclaim(true)
 		select {
 		case reply := <-wait:
 			return reply, nil
@@ -105,11 +105,11 @@ func (s *Session) FinishReclaim(ctx context.Context) error {
 	if !mdsproto.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureReclaimClient) {
 		return ErrReclaimUnsupported
 	}
-	message, err := mdsproto.EncodeReclaim("", cephmds.ReclaimFinish)
+	msg, err := mdsproto.EncodeReclaim("", cephmds.ReclaimFinish)
 	if err != nil {
 		return err
 	}
-	return s.conn.session.SendControl(ctx, message)
+	return s.conn.session.SendControl(ctx, msg)
 }
 
 // deliverReclaim hands a reply to the pending Reclaim. A reply with no waiter

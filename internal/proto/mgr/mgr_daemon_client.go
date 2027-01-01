@@ -56,7 +56,7 @@ func encodeMgrDaemonReport(r cephmgr.MgrDaemonReport, limit uint32) (message.Mes
 	}
 	// Bound opaque structures together before copying any of them. FitsFrame
 	// below also counts the rest of the message.
-	rawBytes := uint64(41)
+	rawBytes := uint64(message.HeaderSize)
 	if r.MetricReport != nil {
 		rawBytes += uint64(len(r.MetricReport.Payload))
 	}

@@ -24,7 +24,7 @@ func (p Proof) Payload(challenge []byte) ([]byte, error) {
 		a.U8(0)
 		a.U64(0)
 	} else {
-		plain, err := p.Key.Open(0x11, challenge)
+		plain, err := p.Key.Open(cephx.UsageAuthorizeChallenge, challenge)
 		if err != nil {
 			return nil, err
 		}
@@ -38,7 +38,7 @@ func (p Proof) Payload(challenge []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	sealed, err := p.Key.Seal(0x10, a.Data)
+	sealed, err := p.Key.Seal(cephx.UsageAuthorize, a.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (p Proof) Finish(payload []byte, secure bool) ([]byte, error) {
 	if err := d.Done(); err != nil {
 		return nil, err
 	}
-	plain, err := p.Key.Open(0x12, cipher)
+	plain, err := p.Key.Open(cephx.UsageAuthorizeReply, cipher)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (p Proof) ReadProof(payload []byte) (uint64, bool, uint64, error) {
 	if err := d.Done(); err != nil {
 		return 0, false, 0, err
 	}
-	plain, err := p.Key.Open(0x10, cipher)
+	plain, err := p.Key.Open(cephx.UsageAuthorize, cipher)
 	if err != nil {
 		return 0, false, 0, err
 	}

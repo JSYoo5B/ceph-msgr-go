@@ -2,6 +2,7 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"math"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -28,9 +29,7 @@ func EncodePGListRequestV8(r PGListRequest, features uint64, limit uint32) (mess
 }
 
 func encodePGList(r PGListRequest, features uint64, limit uint32, version uint16) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if r.MapEpoch == 0 || r.PG.Pool > math.MaxInt64 || r.Count == 0 && r.scrub == nil || r.MaxOutputBytes < MinPGListBytes || r.MaxOutputBytes > limit {
 		return message.Message{}, ErrRequest
 	}
@@ -38,12 +37,7 @@ func encodePGList(r PGListRequest, features uint64, limit uint32, version uint16
 	if len(cursor) == 0 {
 		cursor = initialPGCursor()
 	}
-	// v8 is 23 bytes larger than the corresponding v6 request: versioned spg
-	// and raw hash, preserved reqid incarnation and fixed three-u64 trace.
-	fixed := uint64(227)
-	if version != 6 {
-		fixed += 23
-	}
+	fixed := requestFixedBytes(version) + opWireSize
 	var traceBytes uint64
 	if version == 9 {
 		traceBytes = emptyOTELBytes
@@ -55,7 +49,7 @@ func encodePGList(r PGListRequest, features uint64, limit uint32, version uint16
 	if _, err := boundedBytes(limit, fixed, traceBytes, uint64(len(r.Namespace)), uint64(len(payload))); err != nil {
 		return message.Message{}, err
 	}
-	if _, err := boundedBytes(limit, 232, uint64(r.MaxOutputBytes)); err != nil {
+	if _, err := boundedBytes(limit, replyFixedBudget+ReplyOperationWireSize, uint64(r.MaxOutputBytes)); err != nil {
 		return message.Message{}, err
 	}
 	if _, err := DecodePGCursor(cursor); err != nil && r.scrub == nil {

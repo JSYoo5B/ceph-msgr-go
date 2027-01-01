@@ -244,7 +244,10 @@ func CheckOptions(options *Options) error {
 	if options.ServiceTicketTTL < time.Second {
 		return errors.New("ceph: ServiceTicketTTL must be at least one second")
 	}
-	if uint64(len(options.Hostname))+109 > uint64(options.MaxFrameSize) {
+	// Reserve up to 68 bytes of subscription metadata besides the
+	// hostname and message header, independently of the role.
+	const hostnameOverhead = message.HeaderSize + 68
+	if uint64(len(options.Hostname))+uint64(hostnameOverhead) > uint64(options.MaxFrameSize) {
 		return fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}
 	if options.DialContext == nil {
@@ -844,13 +847,13 @@ func (h *daemonSession) authReply(m message.Message) error {
 		// An explicit refusal of a renewal or rotating request: the
 		// principal's key or caps changed. The daemon cannot keep serving;
 		// sessionClosed ends it with this cause.
-		return &ceph.AuthenticationError{Method: 2, Code: reply.Result}
+		return &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: reply.Result}
 	}
 	if reply.GlobalID != 0 && reply.GlobalID != gid {
 		return presence.ErrIdentityChanged
 	}
 	kind, err := cephx.ResponseType(reply.ResultBL)
-	if err != nil || (kind == 0x0400) != request.rotating {
+	if err != nil || (kind == cephx.RequestRotatingKey) != request.rotating {
 		return fmt.Errorf("%w: auth reply does not answer the oldest request", message.ErrFrame)
 	}
 	if !request.rotating {

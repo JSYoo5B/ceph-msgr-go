@@ -187,7 +187,7 @@ func monitorAddresses(ctx context.Context, admin MonCommander) (map[string]ceph.
 			if err != nil {
 				return nil, err
 			}
-			addresses[member.Name] = ceph.Address{Type: 2, Nonce: a.Nonce, Endpoint: endpoint}
+			addresses[member.Name] = ceph.Address{Type: ceph.AddressMsgr2, Nonce: a.Nonce, Endpoint: endpoint}
 			break
 		}
 	}

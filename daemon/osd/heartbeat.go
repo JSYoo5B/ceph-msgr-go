@@ -176,7 +176,7 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 		return nil, errors.New("ceph: a heartbeat client needs 1 to 16 presented addresses")
 	}
 	for _, a := range self {
-		if (a.Type != 1 && a.Type != 2) || !a.Endpoint.IsValid() {
+		if (a.Type != ceph.AddressLegacy && a.Type != ceph.AddressMsgr2) || !a.Endpoint.IsValid() {
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}

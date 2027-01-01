@@ -14,7 +14,7 @@ import (
 // messageBytes is what the frame limit counts: the 41-byte message header
 // and the three segments.
 func messageBytes(m message.Message) uint32 {
-	return uint32(messageHeaderSize + len(m.Front) + len(m.Middle) + len(m.Data))
+	return uint32(m.FrameSize())
 }
 
 // TestServerEncodersBoundTheWholeMessage encodes each accepting-side

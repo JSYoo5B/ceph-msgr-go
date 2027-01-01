@@ -240,7 +240,7 @@ func (cfg Peer) identify(script *peertest.Script, i peertest.Identity) error {
 	if cfg.CephFS {
 		wantSupported, wantRequired = policy.CephFSFeatures, policy.CephFSFeatures&^policy.Features|messenger.RequiredFeatures
 	}
-	if cfg.Role == 2 && (clientID != cfg.AuthDoneID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
+	if cfg.Role == 2 && (clientID != cfg.AuthDoneID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != ceph.AddressMsgr2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
 		return errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
 	}
 	if cfg.Ident != nil {
@@ -698,7 +698,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		challenge := wire.Encoder{}
 		challenge.U8(1)
 		challenge.U64(57)
-		encrypted, err := key.Seal(0x11, challenge.Data)
+		encrypted, err := key.Seal(cephx.UsageAuthorizeChallenge, challenge.Data)
 		if err != nil {
 			return cephx.Key{}, nil, err
 		}
@@ -720,7 +720,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		reply.U8(2)
 		reply.U64(nonce + 1)
 		reply.Bytes(secret)
-		encrypted, err = key.Seal(0x12, reply.Data)
+		encrypted, err = key.Seal(cephx.UsageAuthorizeReply, reply.Data)
 		if err != nil {
 			return cephx.Key{}, nil, err
 		}

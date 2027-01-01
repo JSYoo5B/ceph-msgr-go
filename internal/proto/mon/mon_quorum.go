@@ -71,7 +71,7 @@ const (
 // DecodeAddress reads back as an address without an endpoint.
 func encodeEntityInst(e *codec.MonEncoder, i cephmon.EntityInst) {
 	e.U8(i.Type)
-	e.U64(i.Num)
+	e.U64(uint64(i.Num))
 	if i.Address.Endpoint.IsValid() {
 		e.Address(i.Address)
 		return
@@ -85,7 +85,7 @@ func encodeEntityInst(e *codec.MonEncoder, i cephmon.EntityInst) {
 }
 
 func decodeEntityInst(d *wire.Decoder) cephmon.EntityInst {
-	return cephmon.EntityInst{Type: d.U8(), Num: d.U64(), Address: codec.DecodeAddress(d)}
+	return cephmon.EntityInst{Type: d.U8(), Num: int64(d.U64()), Address: codec.DecodeAddress(d)}
 }
 
 func compareEntityName(a, b ceph.EntityName) int {
@@ -350,7 +350,7 @@ func encodeNested(e *codec.MonEncoder, n cephmon.MonNestedMessage) {
 	binary.LittleEndian.PutUint32(h[30:], uint32(len(n.Data)))
 	binary.LittleEndian.PutUint16(h[34:], n.DataOffset)
 	h[36] = n.SourceType
-	binary.LittleEndian.PutUint64(h[37:], n.SourceNum)
+	binary.LittleEndian.PutUint64(h[37:], uint64(n.SourceNum))
 	binary.LittleEndian.PutUint16(h[45:], n.CompatVersion)
 	binary.LittleEndian.PutUint32(h[49:], wire.CRC(0, h[:49]))
 	e.Raw(h)
@@ -376,7 +376,7 @@ func decodeNested(d *wire.Decoder) (n cephmon.MonNestedMessage) {
 	front, middle, data := binary.LittleEndian.Uint32(h[22:]), binary.LittleEndian.Uint32(h[26:]), binary.LittleEndian.Uint32(h[30:])
 	n.DataOffset = binary.LittleEndian.Uint16(h[34:])
 	n.SourceType = h[36]
-	n.SourceNum = binary.LittleEndian.Uint64(h[37:])
+	n.SourceNum = int64(binary.LittleEndian.Uint64(h[37:]))
 	n.CompatVersion = binary.LittleEndian.Uint16(h[45:])
 	n.HeaderCRC = binary.LittleEndian.Uint32(h[49:])
 	n.FrontCRC, n.MiddleCRC, n.DataCRC = d.U32(), d.U32(), d.U32()

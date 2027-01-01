@@ -47,7 +47,7 @@ func ClientRequestFrameBytes(r cephmds.ClientRequest) uint64 {
 		return 1 << 32
 	}
 	// Two filepath prefixes, stamp, GID count and three blob lengths.
-	const fixed = 41 + RequestHeadBytes + 2*(1+8+4) + 8 + 4 + 3*4
+	const fixed = message.HeaderSize + RequestHeadBytes + 2*(1+8+4) + 8 + 4 + 3*4
 	n := uint64(fixed) + 8*uint64(len(r.GIDs)) + requestReleaseBytes*uint64(len(r.Releases))
 	for _, release := range r.Releases {
 		n += uint64(len(release.DentryName))

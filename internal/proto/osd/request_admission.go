@@ -32,10 +32,8 @@ func DecodeRequestV8AdmissionTarget(m message.Message, limit uint32) (decoded Re
 
 func decodeReplicatedAdmissionTarget(m message.Message, limit uint32, version uint16) (RequestAdmissionTarget, error) {
 	var target RequestAdmissionTarget
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if _, err := boundedBytes(limit, m.FrameSize()); err != nil {
 		return target, err
 	}
 	if m.Type != ceph.OSDOpMessage || len(m.Middle) != 0 {

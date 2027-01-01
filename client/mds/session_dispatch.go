@@ -66,9 +66,9 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 		if s.reconnectFrom != 0 && s.state == SessionOpening {
 			cause = fmt.Errorf("%w: %w", ErrSessionReconnectDenied, ErrSessionClosed)
 		}
-	case mdsproto.SessionReject:
+	case cephmds.SessionReject:
 		reason := update.Metadata["error_string"]
-		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mdsproto.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
+		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&cephmds.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
 	case cephmds.SessionRenewCaps:
 		if s.state == SessionOpening {
 			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", message.ErrFrame)

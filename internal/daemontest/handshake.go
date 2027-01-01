@@ -36,7 +36,7 @@ func CheckHandshakeEnd(t *testing.T, shutdown func() error, dial func(context.Co
 			if err := l.SetDeadline(deadline); err != nil {
 				t.Fatal(err)
 			}
-			address := ceph.Address{Type: 2, Endpoint: l.Addr().(*net.TCPAddr).AddrPort()}
+			address := ceph.Address{Type: ceph.AddressMsgr2, Endpoint: l.Addr().(*net.TCPAddr).AddrPort()}
 			attempt, cancel := context.WithCancel(ctx)
 			defer cancel()
 			result := make(chan error, 1)

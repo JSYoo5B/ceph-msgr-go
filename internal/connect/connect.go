@@ -28,7 +28,7 @@ import (
 // SERVER_IDENT must match. A hostname seed leaves the address endpoint unset.
 func SeedAddress(seed string) (string, ceph.Address, error) {
 	var a ceph.Address
-	a.Type = 2
+	a.Type = ceph.AddressMsgr2
 	if strings.HasPrefix(seed, "v1:") {
 		return "", a, errors.New("ceph: msgr1 monitor address unsupported")
 	}

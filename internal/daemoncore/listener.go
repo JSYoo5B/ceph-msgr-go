@@ -164,7 +164,7 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 		return fail(errors.New("ceph: MGR listener needs 1 to 16 advertised addresses"))
 	}
 	for _, a := range options.Addresses {
-		if a.Type != 2 || !a.Endpoint.IsValid() {
+		if a.Type != ceph.AddressMsgr2 || !a.Endpoint.IsValid() {
 			return fail(errors.New("ceph: every advertised MGR address must be a msgr2 address with an endpoint"))
 		}
 	}

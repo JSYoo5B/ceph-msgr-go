@@ -116,7 +116,16 @@ func (o *Connection) handleMap(source *messenger.Session, m message.Message) err
 // publicOSDMapBatch adds the MOSDMap header versions, which OSDMessage does
 // not carry, to the decoded envelope.
 func publicOSDMapBatch(m message.Message, decoded cephmaps.OSDMessage) MapBatch {
-	return MapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: decoded.FullMaps, IncrementalMaps: decoded.IncrementalMaps}
+	return MapBatch{
+		FSID:            decoded.FSID,
+		Version:         m.Version,
+		CompatVersion:   m.CompatVersion,
+		OldestMap:       decoded.OldestMap,
+		NewestMap:       decoded.NewestMap,
+		RawFront:        decoded.RawFront,
+		FullMaps:        decoded.FullMaps,
+		IncrementalMaps: decoded.IncrementalMaps,
+	}
 }
 
 func osdMapBatchBytes(batch MapBatch) uint64 {

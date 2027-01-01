@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"io"
 	"net"
 	"os"
@@ -73,7 +74,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	before := client.Snapshot()
 	relay.arm()
 	type outcome struct {
-		version control.MapVersionResult
+		version cephmon.MapVersion
 		err     error
 	}
 	result := make(chan outcome, 1)
@@ -140,7 +141,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		t.Fatal("pending request did not end after MON stop", ctx.Err())
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (control.MapVersionResult{}) {
+	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (cephmon.MapVersion{}) {
 		t.Fatal("connected "+action+" did not preserve an uncertain peer loss and empty result", lost)
 	}
 	var ended mapVersionRelayEnd

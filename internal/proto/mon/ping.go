@@ -5,8 +5,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Ping requests one MON ping without a payload. Message::encode normalizes
@@ -22,9 +20,7 @@ func Ping() message.Message {
 // the 41-byte message header and all segments before the returned copy is made.
 func PingReply(m message.Message, limit uint32) (decoded []byte, decodeErr error) {
 	defer codec.WrapDecode("PingReply", &decodeErr)
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if m.Transaction != 0 {
 		return nil, message.ErrFrame
 	}

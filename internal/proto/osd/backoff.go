@@ -130,9 +130,7 @@ func noncanonicalBackoffMin(c cephosd.PGCursor) bool {
 // EncodeBackoff provides the current native envelope for development and
 // protocol ACK production. It does not install a gate or advertise a feature.
 func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if b.Op < cephosd.BackoffBlock || b.Op > cephosd.BackoffUnblock {
 		return message.Message{}, cephosd.ErrOperation
 	}
@@ -147,7 +145,7 @@ func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
 	if CompareBackoffObjects(b.Begin, b.End) > 0 {
 		return message.Message{}, ErrRequest
 	}
-	if _, err := boundedBytes(limit, 41+24+13, uint64(len(begin)), uint64(len(end))); err != nil {
+	if _, err := boundedBytes(limit, message.HeaderSize+24+13, uint64(len(begin)), uint64(len(end))); err != nil {
 		return message.Message{}, err
 	}
 	var e wire.Encoder

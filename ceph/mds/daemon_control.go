@@ -10,16 +10,6 @@ import (
 // the encoded message exceed the frame limit. Nothing was sent.
 var ErrDaemonControlContent = errors.New("ceph mds: invalid MDS daemon control content")
 
-// Health severities (health_status_t in include/health.h).
-const (
-	// HealthError reports an error.
-	HealthError uint8 = 0
-	// HealthWarn reports a warning.
-	HealthWarn uint8 = 1
-	// HealthOK reports healthy status.
-	HealthOK uint8 = 2
-)
-
 // HealthMetric is one MDSHealthMetric 1/1: its mds_metric_t type (never
 // MDS_HEALTH_NULL, which the pinned encoder and decoder assert against), its
 // health_status_t severity, message and metadata.

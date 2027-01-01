@@ -523,7 +523,7 @@ func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 	if err := s.FlushJournal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if flush := mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
+	if flush := mdsSessionNext(t, peer, cephmds.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
 		t.Fatal("REQUEST_FLUSH_MDLOG", flush)
 	}
 	call, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})

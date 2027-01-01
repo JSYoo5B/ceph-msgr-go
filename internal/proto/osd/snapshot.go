@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -123,9 +124,7 @@ func ValidateEnforceSnapContext(r Request, limit uint32) error {
 	if len(r.Operations) == 0 || len(r.Operations) > MaxOperations {
 		return ErrRequest
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if _, err := boundedBytes(limit, 0, uint64(len(r.Snaps))*8); err != nil {
 		return err
 	}

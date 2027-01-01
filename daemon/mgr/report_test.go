@@ -84,7 +84,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	digest := nativeTestDigest(t, "digest-a")
 	report := MonReport{
-		HealthChecks:   []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		HealthChecks:   []cephmgr.HealthCheck{{Code: "GOTEST", Severity: ceph.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
 		ProgressEvents: []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		Digest:         digest,
 	}
@@ -93,7 +93,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	got := waitReports(t, f, 1)[0]
 	want, err := mgrproto.EncodeMonMgrReport(cephmgr.MonMgrReport{
-		HealthChecks: []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		HealthChecks: []cephmgr.HealthCheck{{Code: "GOTEST", Severity: ceph.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
 		Progress:     []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		GlobalID:     4242, Digest: digest,
 	}, 1<<20)

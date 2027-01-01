@@ -204,7 +204,7 @@ func LinkKey(addresses []ceph.Address) ceph.Address { return msgr2Of(addresses) 
 
 func msgr2Of(addresses []ceph.Address) ceph.Address {
 	for _, a := range addresses {
-		if a.Type == 2 {
+		if a.Type == ceph.AddressMsgr2 {
 			return a
 		}
 	}

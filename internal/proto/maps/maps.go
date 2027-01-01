@@ -32,12 +32,12 @@ type MonMember struct {
 
 // DecodeMon applies client admission and returns no partial map on failure.
 func DecodeMon(front []byte, limit uint32) (Mon, error) {
-	return decodeMon(front, limit, 17)
+	return decodeMon(front, limit, ceph.ReleaseQuincy)
 }
 
 // DecodeDaemonMon requires Tentacle or later for all daemon roles.
 func DecodeDaemonMon(front []byte, limit uint32) (Mon, error) {
-	return decodeMon(front, limit, 20)
+	return decodeMon(front, limit, ceph.ReleaseTentacle)
 }
 
 func decodeMon(front []byte, limit uint32, minimum uint8) (result Mon, err error) {
@@ -110,7 +110,7 @@ func decodeMon(front []byte, limit uint32, minimum uint8) (result Mon, err error
 		seen[name] = true
 		m.Members = append(m.Members, MonMember{Name: name, Rank: uint32(i), Addresses: addrs})
 		for _, a := range addrs {
-			if a.Type == 2 && a.Endpoint.IsValid() {
+			if a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid() {
 				m.Addresses = append(m.Addresses, a)
 			}
 		}
@@ -260,7 +260,7 @@ func DecodeMgr(front []byte, limit uint32) (result cephmaps.Mgr, err error) {
 	}
 	m.ActiveAddresses = all
 	for _, a := range all {
-		if a.Type == 2 && a.Endpoint.IsValid() {
+		if a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid() {
 			m.Addresses = append(m.Addresses, a)
 		}
 	}

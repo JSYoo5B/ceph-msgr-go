@@ -74,7 +74,7 @@ func DialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], dia
 func TryManagers[T any](ctx context.Context, addresses []ceph.Address, dial func(ceph.Address) (*T, error)) (*T, error) {
 	var failures []error
 	for _, address := range slices.Clone(addresses) {
-		if address.Type != 2 {
+		if address.Type != ceph.AddressMsgr2 {
 			continue
 		}
 		if err := ctx.Err(); err != nil {

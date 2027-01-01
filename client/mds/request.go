@@ -438,7 +438,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 			return nil, err
 		}
 	}
-	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < 19 {
+	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < ceph.ReleaseSquid {
 		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
 	}
 	// A resend precedes the OPEN of its new session. Submit has checked the
@@ -489,12 +489,12 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		}
 	}
 	s.mu.Unlock()
-	wire := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
+	payload := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
 		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.Ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
 		Path: request.Path, Path2: request.Path2, Releases: request.Releases, Stamp: request.Stamp, GIDs: request.GIDs,
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
-	msg, err := mdsproto.EncodeClientRequest(wire, features)
-	if err == nil && uint64(len(msg.Front))+uint64(len(msg.Data))+41 > uint64(c.options.MaxFrameSize) {
+	msg, err := mdsproto.EncodeClientRequest(payload, features)
+	if err == nil && msg.FrameSize() > uint64(c.options.MaxFrameSize) {
 		err = fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	if err == nil {

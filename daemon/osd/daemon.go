@@ -189,7 +189,7 @@ func checkOSDAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an OSD address vector needs 1 to 16 addresses")
 	}
 	for _, a := range addresses {
-		if (a.Type != 1 && a.Type != 2) || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() {
+		if (a.Type != ceph.AddressLegacy && a.Type != ceph.AddressMsgr2) || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() {
 			return errors.New("ceph: an OSD address needs type 1 or 2 and a specific endpoint")
 		}
 	}

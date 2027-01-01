@@ -492,7 +492,7 @@ func (m *MonitorSession) SendBeacon(ctx context.Context, beacon Beacon) error {
 	limit := d.core.Options().MaxFrameSize
 	identity := d.core.Identity()
 	nameBytes := len(identity.Name)
-	if beaconLowerBound(beacon, nameBytes)+41 > uint64(limit) {
+	if beaconLowerBound(beacon, nameBytes)+message.HeaderSize > uint64(limit) {
 		return daemon.NotSent(fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit))
 	}
 	content := cephmaps.MgrBeacon{

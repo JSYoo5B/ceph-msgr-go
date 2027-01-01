@@ -686,7 +686,7 @@ func checkPeerAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
 	if !slices.ContainsFunc(addresses, func(a ceph.Address) bool {
-		return a.Type == 2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
+		return a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
 	}) {
 		return errors.New("ceph: an MDS address vector needs a msgr2 address with a specific IP and a nonzero port")
 	}

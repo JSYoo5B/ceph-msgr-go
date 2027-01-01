@@ -57,11 +57,11 @@ func (s *Session) FlushJournal(ctx context.Context) error {
 	if !mdsproto.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureLuminous) {
 		return ErrRequestFeatures
 	}
-	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestFlushMDLog, 0)
+	msg, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestFlushMDLog, 0)
 	if err != nil {
 		return err
 	}
-	return s.conn.session.SendControl(ctx, message)
+	return s.conn.session.SendControl(ctx, msg)
 }
 
 // AcknowledgeFlush sends FLUSHMSG_ACK for a FLUSHMSG event's sequence. The
@@ -74,11 +74,11 @@ func (s *Session) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 	if _, err := s.admit(SessionOpen, SessionStale, SessionClosing); err != nil {
 		return err
 	}
-	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionFlushMessageAck, seq)
+	msg, err := mdsproto.EncodeSessionControl(cephmds.SessionFlushMessageAck, seq)
 	if err != nil {
 		return err
 	}
-	return s.conn.session.SendControl(ctx, message)
+	return s.conn.session.SendControl(ctx, msg)
 }
 
 func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
@@ -95,15 +95,16 @@ func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
 	seq := s.renewSeq
 	s.renewSent[seq] = time.Now()
 	// Bound outstanding renewals: a reply covers every older sequence.
-	if len(s.renewSent) > 64 {
+	const maxRenewals = 64
+	if len(s.renewSent) > maxRenewals {
 		delete(s.renewSent, slices.Min(slices.Collect(maps.Keys(s.renewSent))))
 	}
 	s.mu.Unlock()
-	message, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestRenewCaps, seq)
+	msg, err := mdsproto.EncodeSessionControl(cephmds.SessionRequestRenewCaps, seq)
 	if err != nil {
 		return 0, err
 	}
-	if err := s.conn.session.SendControl(ctx, message); err != nil {
+	if err := s.conn.session.SendControl(ctx, msg); err != nil {
 		return 0, err
 	}
 	return seq, nil

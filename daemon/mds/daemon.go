@@ -216,7 +216,7 @@ func checkMDSAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
 	for _, a := range addresses {
-		if a.Type != 2 || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() || a.Endpoint.Port() == 0 {
+		if a.Type != ceph.AddressMsgr2 || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() || a.Endpoint.Port() == 0 {
 			return errors.New("ceph: an MDS address needs type 2, a specific IP and a nonzero port")
 		}
 	}

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
+
 	"sync/atomic"
 	"time"
 
@@ -110,7 +110,7 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
 	}
-	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < 19 {
+	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < ceph.ReleaseSquid {
 		if options.OSDProfile.RequestV9() {
 			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
 		}
@@ -157,7 +157,8 @@ func normalizeOptions(options *Options) error {
 		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
 	}
 	if options.MaxInFlight == 0 {
-		options.MaxInFlight = 64
+		const defaultMaxInFlight = 64
+		options.MaxInFlight = defaultMaxInFlight
 	}
 	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
 		return errors.New("ceph: MaxInFlight must be between 1 and 1024")
@@ -214,7 +215,7 @@ func clientAuth(options Options) (*cephx.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	requestBytes := max(largest.FrameSize(), 57+uint64(len(strings.TrimPrefix(auth.Name, "client."))))
+	requestBytes := max(largest.FrameSize(), mon.GetConfig(auth.Name, "").FrameSize())
 	if uint64(len(options.Hostname))+requestBytes > uint64(options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}

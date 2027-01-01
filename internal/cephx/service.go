@@ -88,10 +88,13 @@ func refuse(reason AuthorizerRefusal) error { return &AuthorizerError{Reason: re
 type ServiceKeyLookup func(secretID uint64) (Key, bool)
 
 const (
-	usageTicketInfo         uint32 = 0x30
-	usageAuthorize          uint32 = 0x10
-	usageAuthorizeChallenge uint32 = 0x11
-	usageAuthorizeReply     uint32 = 0x12
+	usageTicketInfo uint32 = 0x30
+	// UsageAuthorize protects the service authorizer.
+	UsageAuthorize uint32 = 0x10
+	// UsageAuthorizeChallenge protects the service challenge.
+	UsageAuthorizeChallenge uint32 = 0x11
+	// UsageAuthorizeReply protects the service response.
+	UsageAuthorizeReply uint32 = 0x12
 	// secureConnectionSecret is get_connection_secret_length for secure mode.
 	secureConnectionSecret = 64
 	// maxCapsBytes bounds an authenticated caps bufferlist.
@@ -179,7 +182,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 		e := wire.Encoder{}
 		e.U8(1)
 		e.U64(v.challenge)
-		challenge, err := sessionKey.sealFrom(v.random, usageAuthorizeChallenge, e.Data)
+		challenge, err := sessionKey.sealFrom(v.random, UsageAuthorizeChallenge, e.Data)
 		if err != nil {
 			return nil, false, err
 		}
@@ -205,7 +208,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 		e.Bytes(secret)
 		v.secret = secret
 	}
-	sealed, err := sessionKey.sealFrom(v.random, usageAuthorizeReply, e.Data)
+	sealed, err := sessionKey.sealFrom(v.random, UsageAuthorizeReply, e.Data)
 	if err != nil {
 		return nil, false, err
 	}
@@ -320,7 +323,7 @@ func (v *ServiceVerifier) decodeAuthorizer(d *wire.Decoder, whole bool) (decoded
 	if d.Err() != nil || (whole && d.Done() != nil) {
 		return decodedAuthorizer{}, refuse(RefusedMalformed)
 	}
-	plain, err := sessionKey.Open(usageAuthorize, ciphertext)
+	plain, err := sessionKey.Open(UsageAuthorize, ciphertext)
 	if err != nil {
 		return decodedAuthorizer{}, refuse(RefusedAuthorize)
 	}

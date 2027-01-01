@@ -174,7 +174,7 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	}, nil); err != nil {
 		return fail(err)
 	}
-	ident := peertest.Identity{Addresses: []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}}, Target: c.Target, Name: c.GlobalID, GlobalSeq: 1, Supported: c.Supported, Required: c.Required, Flags: 1, Cookie: c.Cookie}
+	ident := peertest.Identity{Addresses: []ceph.Address{{Type: ceph.AddressMsgr2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}}, Target: c.Target, Name: c.GlobalID, GlobalSeq: 1, Supported: c.Supported, Required: c.Required, Flags: 1, Cookie: c.Cookie}
 	if c.Lossless {
 		ident.Flags = 0
 	}
@@ -189,7 +189,7 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 		ident.Supported = ^uint64(0) >> 2
 	}
 	if ident.Required == 0 {
-		ident.Required = 1<<0 | 1<<9 | 1<<13 | 1<<59
+		ident.Required = 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureMsgAddr2
 	}
 	if err := script.WriteIdent(ident, nil); err != nil {
 		return fail(err)

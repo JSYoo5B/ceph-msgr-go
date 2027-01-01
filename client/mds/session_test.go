@@ -253,7 +253,7 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	peer.sessions.Store(true)
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(mdsproto.SessionReject, 0, map[string]string{"error_string": "blocklisted (blacklisted)"}, mdsproto.SessionFlagBlocklisted, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionReject, 0, map[string]string{"error_string": "blocklisted (blacklisted)"}, cephmds.SessionFlagBlocklisted, false))
 	got := <-pending
 	var rejected *SessionRejectedError
 	if got.session != nil || !errors.As(got.err, &rejected) || rejected.Reason != "blocklisted (blacklisted)" || !rejected.Blocklisted || rejected.Flags != 1 {
@@ -261,7 +261,7 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	}
 	pending = mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionReply(mdsproto.SessionReject, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionReject, 0))
 	got = <-pending
 	if !errors.As(got.err, &rejected) || rejected.Reason != "" || rejected.Blocklisted {
 		t.Fatal("head-only reject", got.err)
@@ -345,7 +345,7 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 	if err := s.AcknowledgeFlush(ctx, 9); err != nil {
 		t.Fatal(err)
 	}
-	if ack := mdsSessionNext(t, peer, mdsproto.SessionFlushMessageAck); ack.Sequence != 9 {
+	if ack := mdsSessionNext(t, peer, cephmds.SessionFlushMessageAck); ack.Sequence != 9 {
 		t.Fatal("flush ack", ack)
 	}
 	// REQUEST_CLOSE carries the adopted OPEN push sequence.

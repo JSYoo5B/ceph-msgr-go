@@ -182,7 +182,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if got, _ := s.WrittenIn(); !slices.Equal(got, []uint64{1}) || s.AcknowledgedIn() != 1 || s.Generation() != 1 {
 		t.Fatal("lease outcome", got, s.AcknowledgedIn())
 	}
-	if _, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{OSD: 3, Shard: -1}, Result: 0, MapEpoch: 12, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: ceph.EVersion{}}); !errors.Is(err, ErrClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{OSD: 3, Shard: -1}, Result: 0, MapEpoch: 12, AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: ceph.EVersion{}}); !errors.Is(err, ErrClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a lease answered as a repop", err)
 	}
 	ack, err := in.AckLease(daemontest.Bounded(t), 13, -1, cephosd.PGLeaseAck{ReadableUntilUB: cephosd.Span{Seconds: 10}})
@@ -203,7 +203,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 
 	// A replication op is answered with the correlation of the request.
 	op := cephosd.OSDRepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: cephosd.OSDReqID{NameType: 8, NameNum: 4100, TID: 3}, PG: cephosd.SPGID{PG: testClusterPG.PG, Shard: -1},
-		Object: cephosd.HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: cephosd.OSDFlagOnDisk, Version: ceph.EVersion{Version: 1, Epoch: 12},
+		Object: cephosd.HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: cephosd.FlagOnDisk, Version: ceph.EVersion{Version: 1, Epoch: 12},
 		PGStats: []byte{30, 22, 0, 0, 0, 0}, NewTempObject: []byte{4, 3, 0, 0, 0, 0}, DiscardTempObject: []byte{4, 3, 0, 0, 0, 0},
 		From: ceph.PGShard{OSD: 7, Shard: -1}, Data: []byte("transaction")}
 	if _, err := client.Send(daemontest.Bounded(t), 1, ClusterOutbound{RepOp: &op}); err != nil {
@@ -213,11 +213,11 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if in.RepOp == nil || in.Transaction != 41 || in.RepOp.TID != 41 || string(in.RepOp.Data) != "transaction" {
 		t.Fatalf("repop %+v", in)
 	}
-	if _, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{OSD: 3, Shard: -1}, Result: 0, MapEpoch: 12, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: ceph.EVersion{Version: 1, Epoch: 12}}); err != nil {
+	if _, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{OSD: 3, Shard: -1}, Result: 0, MapEpoch: 12, AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: ceph.EVersion{Version: 1, Epoch: 12}}); err != nil {
 		t.Fatal(err)
 	}
 	out = nextCluster(t, client)
-	if r := out.RepOpReply; r == nil || out.Transaction != 41 || r.ReqID != op.ReqID || r.PG != op.PG || r.AckType != cephosd.OSDFlagOnDisk || r.From.OSD != 3 || r.MinEpoch != 11 {
+	if r := out.RepOpReply; r == nil || out.Transaction != 41 || r.ReqID != op.ReqID || r.PG != op.PG || r.AckType != cephosd.FlagOnDisk || r.From.OSD != 3 || r.MinEpoch != 11 {
 		t.Fatalf("repop reply %+v", out)
 	}
 
@@ -461,7 +461,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 	}{{
 		name: "repop",
 		request: ClusterOutbound{RepOp: &cephosd.OSDRepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: reqID, PG: cephosd.SPGID{PG: pg, Shard: -1},
-			Object: cephosd.HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: cephosd.OSDFlagOnDisk, PGStats: rawStructure(30, 22),
+			Object: cephosd.HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: cephosd.FlagOnDisk, PGStats: rawStructure(30, 22),
 			NewTempObject: rawStructure(4, 3), DiscardTempObject: rawStructure(4, 3), From: ceph.PGShard{OSD: 7, Shard: -1}}},
 		edit: func(in *ClusterMessage) {
 			in.RepOp.TID, in.RepOp.ReqID.TID, in.RepOp.MinEpoch, in.RepOp.PG.PG.Seed, in.RepOp.From.Shard = 99, 88, 1, 77, 4
@@ -471,7 +471,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
-			_, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{OSD: 3, Shard: -1}, Result: 0, MapEpoch: 12, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: ceph.EVersion{Version: 1, Epoch: 12}})
+			_, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{OSD: 3, Shard: -1}, Result: 0, MapEpoch: 12, AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: ceph.EVersion{Version: 1, Epoch: 12}})
 			return err
 		},
 		check: func(out *ClusterMessage) bool {
@@ -487,7 +487,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			u.MapEpoch, u.From, u.RepTID, u.MinEpoch, u.PG.PG.Pool = 1, 3, 9, 1, 9
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{}, Result: 0, MapEpoch: 12, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: ceph.EVersion{}})
+			_, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{}, Result: 0, MapEpoch: 12, AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: ceph.EVersion{}})
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
@@ -527,7 +527,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			in.Lease, in.RepOp = &cephosd.OSDPGLease{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 9}}}, &cephosd.OSDRepOp{TID: 5}
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{}, Result: 0, MapEpoch: 12, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: ceph.EVersion{}})
+			_, err := in.ReplyRepOp(daemontest.Bounded(t), RepOpResponse{From: ceph.PGShard{}, Result: 0, MapEpoch: 12, AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: ceph.EVersion{}})
 			return err
 		},
 		reply: func(in *ClusterMessage) error {

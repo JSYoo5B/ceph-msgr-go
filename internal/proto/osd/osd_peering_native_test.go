@@ -238,7 +238,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	for _, name := range []string{"repop-middle", "repop-data", "repop-trace"} {
 		cases[name] = peeringCase{
 			want: func(m message.Message) any {
-				op := cephosd.OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: reqID, PG: rep, Object: repObject, AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk,
+				op := cephosd.OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: reqID, PG: rep, Object: repObject, AcksWanted: cephosd.FlagAck | cephosd.FlagOnDisk,
 					Version: ceph.EVersion{Version: 13, Epoch: 50}, LogEntries: p.structure(t, "repop.logbl"), PGStats: p.structure(t, "repop.pg-stats"),
 					PGTrimTo: ceph.EVersion{Version: 2, Epoch: 40}, NewTempObject: p.structure(t, "repop.no-temp"), DiscardTempObject: p.structure(t, "repop.no-temp"),
 					From: ceph.PGShard{OSD: 1, Shard: -1}, PGCommittedTo: ceph.EVersion{Version: 12, Epoch: 50}, Middle: m.Middle, Data: m.Data}
@@ -260,7 +260,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				// The native constructor's correlation, rebuilt by Reply
 				// from the request the producer answered.
 				request := cephosd.OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: reqID, PG: cephosd.SPGID{PG: pgEC, Shard: 2}, From: ceph.PGShard{OSD: 1, Shard: 0}}
-				r := request.Reply(ceph.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.OSDFlagOnDisk, ceph.EVersion{Version: 1, Epoch: 51})
+				r := request.Reply(ceph.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.FlagOnDisk, ceph.EVersion{Version: 1, Epoch: 51})
 				if traced(name) {
 					r.Trace = trace
 				}

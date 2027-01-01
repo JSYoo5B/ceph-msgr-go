@@ -209,7 +209,13 @@ func copyFromWireInput(op Operation) osdproto.CopyFromInput {
 	if in == (CopyFromInput{}) {
 		return osdproto.CopyFromInput{}
 	}
-	out := osdproto.CopyFromInput{Object: in.SourceName, Locator: cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1}, Snap: in.SourceSnapshot, Version: in.SourceVersion, SourceFadvise: uint32(in.SourceFadvise)}
+	out := osdproto.CopyFromInput{
+		Object:        in.SourceName,
+		Locator:       cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1},
+		Snap:          in.SourceSnapshot,
+		Version:       in.SourceVersion,
+		SourceFadvise: uint32(in.SourceFadvise),
+	}
 	if in.TruncateSequence != 0 || in.TruncateSize != 0 {
 		out.Flags = osdproto.CopyFromTruncateSequence
 		out.TruncateSequence, out.TruncateSize = in.TruncateSequence, in.TruncateSize

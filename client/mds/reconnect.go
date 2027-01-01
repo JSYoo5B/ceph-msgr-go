@@ -275,11 +275,11 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extende
 	// fields and xattrs are copied by encodeMDSCaps/EncodeCaps.
 	out := make([]message.Message, 0, len(chosen))
 	for _, flush := range chosen {
-		message, err := encodeMDSCaps(flush.Caps, flush.FlushTID, limit)
+		msg, err := encodeMDSCaps(flush.Caps, flush.FlushTID, limit)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, message)
+		out = append(out, msg)
 	}
 	return out, nil
 }
@@ -339,7 +339,7 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 		}
 		limit = state.MaxMessageSize
 	}
-	const envelope = 4 + 4 + 1 + 41 // cap count, realm count, more flag, message header
+	const envelope = 4 + 4 + 1 + message.HeaderSize // cap count, realm count, more flag, message header
 	capSize := func(c cephmds.CapReconnect) uint64 {
 		return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8
 	}
@@ -363,11 +363,11 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 	}
 	var messages []message.Message
 	emit := func(chunk []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool) error {
-		message, err := mdsproto.EncodeOrderedReconnect(chunk, realms, more)
+		msg, err := mdsproto.EncodeOrderedReconnect(chunk, realms, more)
 		if err != nil {
 			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))
 		}
-		messages = append(messages, message)
+		messages = append(messages, msg)
 		return nil
 	}
 	start, used := 0, uint64(envelope)

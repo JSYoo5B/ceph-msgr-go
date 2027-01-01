@@ -72,7 +72,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *Session, peer *mdsTestPeer, ct
 func mdsClosePushDrain(t *testing.T, peer *mdsTestPeer) {
 	t.Helper()
 	for range 65 {
-		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
+		mdsSessionNext(t, peer, cephmds.SessionRequestFlushMDLog)
 	}
 }
 
@@ -228,7 +228,7 @@ func TestMDSClosePushWriterPauseCanSelectStandaloneACK(t *testing.T) {
 		t.Fatal("released ACK was not observed", err)
 	}
 	for range 64 {
-		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
+		mdsSessionNext(t, peer, cephmds.SessionRequestFlushMDLog)
 	}
 }
 

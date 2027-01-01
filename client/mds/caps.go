@@ -23,17 +23,17 @@ func (s *Session) sendable() error {
 	return err
 }
 
-func (s *Session) sendMessage(ctx context.Context, message message.Message) error {
+func (s *Session) sendMessage(ctx context.Context, msg message.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := s.sendable(); err != nil {
 		return err
 	}
-	if uint64(len(message.Front))+uint64(len(message.Middle))+41 > uint64(s.conn.client.options.MaxFrameSize) {
+	if msg.FrameSize() > uint64(s.conn.client.options.MaxFrameSize) {
 		return fmt.Errorf("ceph: MDS message exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	return s.conn.session.SendControl(ctx, message)
+	return s.conn.session.SendControl(ctx, msg)
 }
 
 // SendCaps sends one client MClientCaps (UPDATE, DROP, FLUSH, FLUSHSNAP,
@@ -66,11 +66,11 @@ func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint
 	if extended && caps.SubvolumeID == nil {
 		caps.SubvolumeID = new(uint64)
 	}
-	message, err := encodeMDSCaps(caps, flushTID, s.conn.client.options.MaxFrameSize)
+	msg, err := encodeMDSCaps(caps, flushTID, s.conn.client.options.MaxFrameSize)
 	if err != nil {
 		return err
 	}
-	return s.sendMessage(ctx, message)
+	return s.sendMessage(ctx, msg)
 }
 
 // capsUseFscrypt reports whether an MDS without fscrypt fields would lose a part
@@ -95,7 +95,7 @@ func (s *Session) checkFscrypt(used bool) error {
 	if !opened {
 		return cmp.Or(cause, ErrSessionNotOpen)
 	}
-	if refused || s.conn.client.owner.Snapshot().Monitor.MinimumRelease < 18 {
+	if refused || s.conn.client.owner.Snapshot().Monitor.MinimumRelease < ceph.ReleaseReef {
 		return fmt.Errorf("%w: CephFS fscrypt fields require Reef or later", ceph.ErrRelease)
 	}
 	return nil
@@ -107,7 +107,7 @@ func (s *Session) checkFscrypt(used bool) error {
 // second copy of that layout here.
 func mdsCapsFrameBytes(caps cephmds.Caps) uint64 {
 	base := mdsproto.EncodeCaps(cephmds.Caps{SubvolumeID: caps.SubvolumeID}, 0)
-	return uint64(41+len(base.Front)) + uint64(len(caps.SnapTrace)) + uint64(len(caps.Xattrs)) +
+	return base.FrameSize() + uint64(len(caps.SnapTrace)) + uint64(len(caps.Xattrs)) +
 		uint64(len(caps.Flock)) + uint64(len(caps.InlineData)) + uint64(len(caps.Layout.PoolNamespace)) +
 		uint64(len(caps.FscryptAuth)) + uint64(len(caps.FscryptFile))
 }

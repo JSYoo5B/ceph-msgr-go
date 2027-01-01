@@ -156,7 +156,7 @@ func serverMessage(m message.Message, limit uint32) (message.Message, error) {
 // content of the given sizes that alone would make the framed message
 // exceed the frame limit.
 func serverWithin(limit uint32, sizes ...uint64) error {
-	size := uint64(41)
+	size := uint64(message.HeaderSize)
 	for _, n := range sizes {
 		size += n
 	}

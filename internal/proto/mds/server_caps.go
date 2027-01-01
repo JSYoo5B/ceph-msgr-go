@@ -123,7 +123,7 @@ func EncodeSnap(s cephmds.Snap, limit uint32) (message.Message, error) {
 	if uint64(len(s.SplitInos)) > MaxSnapSplitEntries || uint64(len(s.SplitRealms)) > MaxSnapSplitEntries {
 		return message.Message{}, serverContent("%d split inodes, %d split realms", len(s.SplitInos), len(s.SplitRealms))
 	}
-	if uint64(len(s.SplitInos)+len(s.SplitRealms))*8+uint64(len(s.Trace))+snapHeadBytes+41 > uint64(codec.Limit(limit)) {
+	if uint64(len(s.SplitInos)+len(s.SplitRealms))*8+uint64(len(s.Trace))+snapHeadBytes+message.HeaderSize > uint64(codec.Limit(limit)) {
 		return message.Message{}, serverContent("%w", wire.ErrLimit)
 	}
 	e := wire.Encoder{}

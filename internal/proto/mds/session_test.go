@@ -35,7 +35,7 @@ func serverOpen(t *testing.T) []byte {
 	metric := wire.Encoder{}
 	metric.Bytes([]byte{0xfe, 0xff, 0, 0, 0, 0, 0, 0})
 	e.Struct(1, 1, metric.Data)
-	e.U32(SessionFlagBlocklisted)
+	e.U32(cephmds.SessionFlagBlocklisted)
 	e.U32(1)
 	match := wire.Encoder{}
 	match.U64(^uint64(0))
@@ -76,7 +76,7 @@ func TestEncodeRequestOpenNativeLayout(t *testing.T) {
 }
 
 func TestEncodeSessionControlHeadOnly(t *testing.T) {
-	for _, op := range []uint32{cephmds.SessionRequestRenewCaps, cephmds.SessionRequestClose, SessionFlushMessageAck} {
+	for _, op := range []uint32{cephmds.SessionRequestRenewCaps, cephmds.SessionRequestClose, cephmds.SessionFlushMessageAck} {
 		m, err := EncodeSessionControl(op, 0x0102030405060708)
 		if err != nil || m.Version != 1 || m.CompatVersion != 1 || len(m.Front) != SessionHeadBytes {
 			t.Fatalf("op %d: %+v %v", op, m, err)
@@ -85,7 +85,7 @@ func TestEncodeSessionControlHeadOnly(t *testing.T) {
 			t.Fatalf("op %d head = %x", op, m.Front)
 		}
 	}
-	for _, op := range []uint32{cephmds.SessionRequestOpen, cephmds.SessionOpen, SessionReject, 99} {
+	for _, op := range []uint32{cephmds.SessionRequestOpen, cephmds.SessionOpen, cephmds.SessionReject, 99} {
 		if _, err := EncodeSessionControl(op, 0); !errors.Is(err, ErrSession) {
 			t.Fatalf("op %d accepted", op)
 		}
@@ -106,7 +106,7 @@ func TestDecodeClientSessionVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Op != cephmds.SessionOpen || got.Metadata["error_string"] != "" || len(got.Metadata) != 1 || !FeatureBitsetHas(got.SupportedFeatures, 23) || FeatureBitsetHas(got.MetricFlags, 0) || !FeatureBitsetHas(got.MetricFlags, 1) || got.Flags != SessionFlagBlocklisted || got.OldestClientTID != 42 {
+	if got.Op != cephmds.SessionOpen || got.Metadata["error_string"] != "" || len(got.Metadata) != 1 || !FeatureBitsetHas(got.SupportedFeatures, 23) || FeatureBitsetHas(got.MetricFlags, 0) || !FeatureBitsetHas(got.MetricFlags, 1) || got.Flags != cephmds.SessionFlagBlocklisted || got.OldestClientTID != 42 {
 		t.Fatalf("v7 = %+v", got)
 	}
 	if !reflect.DeepEqual(got.CapAuths, []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}) {
@@ -131,7 +131,7 @@ func TestQuincySessionEndsAfterFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.Version, want.CapAuths, want.OldestClientTID = 5, nil, NoOldestClientTID
-	if !reflect.DeepEqual(got, want) || got.Flags != SessionFlagBlocklisted {
+	if !reflect.DeepEqual(got, want) || got.Flags != cephmds.SessionFlagBlocklisted {
 		t.Fatalf("v5 = %+v, want %+v", got, want)
 	}
 	// The MDS role does not serve clients that write this version.
@@ -198,7 +198,7 @@ func TestDecodeClientSessionRefusesUnpinnedShapes(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	duplicate := sessionHead(SessionReject, 0, 0, 0)
+	duplicate := sessionHead(cephmds.SessionReject, 0, 0, 0)
 	duplicate.U32(2)
 	for range 2 {
 		duplicate.String("k")
@@ -207,13 +207,13 @@ func TestDecodeClientSessionRefusesUnpinnedShapes(t *testing.T) {
 	if _, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: duplicate.Data}, 0); !errors.Is(err, ErrSession) {
 		t.Fatalf("duplicate metadata key: %v", err)
 	}
-	huge := sessionHead(SessionReject, 0, 0, 0)
+	huge := sessionHead(cephmds.SessionReject, 0, 0, 0)
 	huge.U32(0)
 	huge.U32(MaxClientFeatureBytes + 1)
 	if _, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: huge.Data}, 0); !errors.Is(err, wire.ErrLimit) {
 		t.Fatalf("oversized bitset: %v", err)
 	}
-	many := sessionHead(SessionReject, 0, 0, 0)
+	many := sessionHead(cephmds.SessionReject, 0, 0, 0)
 	many.U32(MaxSessionMetadata + 1)
 	many.Raw(make([]byte, 8*(MaxSessionMetadata+1)))
 	if _, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: many.Data}, 0); !errors.Is(err, wire.ErrLimit) {

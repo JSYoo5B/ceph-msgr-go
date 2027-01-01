@@ -364,7 +364,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	}
 	hasMsgr2 := false
 	for _, a := range options.Addresses {
-		hasMsgr2 = hasMsgr2 || (a.Type == 2 && a.Endpoint.IsValid())
+		hasMsgr2 = hasMsgr2 || (a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid())
 	}
 	if !hasMsgr2 {
 		return nil, errors.New("ceph: MON endpoint needs a msgr2 address with an endpoint")
@@ -505,7 +505,7 @@ func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address, rejectNew bool) 
 func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
 	addresses = slices.Clone(addresses)
 	key := messenger.LinkKey(addresses)
-	if key.Type != 2 || !key.Endpoint.IsValid() {
+	if key.Type != ceph.AddressMsgr2 || !key.Endpoint.IsValid() {
 		return nil, errors.New("ceph: MON peer needs a msgr2 address with an endpoint")
 	}
 	if err := e.reserveMon(key); err != nil {

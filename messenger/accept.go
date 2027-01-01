@@ -216,7 +216,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	a.peer.Mode = policy.Mode
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
-		a.socketPeer = ceph.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
+		a.socketPeer = ceph.Address{Type: ceph.AddressMsgr2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
 	}
 	defer func() {
 		// Release an unfinished claim. An existing link retains the new

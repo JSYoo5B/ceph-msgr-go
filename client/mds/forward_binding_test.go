@@ -155,7 +155,7 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	if err := wrong.FlushJournal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, pw, mdsproto.SessionRequestFlushMDLog)
+	mdsSessionNext(t, pw, cephmds.SessionRequestFlushMDLog)
 	closed := make(chan error, 1)
 	go func() { closed <- wrong.Close(ctx) }()
 	mdsSessionNext(t, pw, cephmds.SessionRequestClose)

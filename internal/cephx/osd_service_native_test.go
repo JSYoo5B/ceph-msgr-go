@@ -103,8 +103,8 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			if err != nil || done {
 				t.Fatal(name, mode, "first round", err)
 			}
-			goPlain, err := session.Open(usageAuthorizeChallenge, challenge)
-			nativePlain, nerr := session.Open(usageAuthorizeChallenge, nativeHex(t, m.Challenge))
+			goPlain, err := session.Open(UsageAuthorizeChallenge, challenge)
+			nativePlain, nerr := session.Open(UsageAuthorizeChallenge, nativeHex(t, m.Challenge))
 			if err != nil || nerr != nil || !bytes.Equal(goPlain, nativePlain) {
 				t.Fatal(name, mode, "challenge plaintext differs", err, nerr)
 			}
@@ -114,7 +114,7 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			}
 			for _, r := range [][]byte{reply, nativeHex(t, m.Reply)} {
 				d := wire.NewDecoder(r)
-				plain, err := session.Open(usageAuthorizeReply, d.Bytes())
+				plain, err := session.Open(UsageAuthorizeReply, d.Bytes())
 				want := wire.Encoder{}
 				if secure {
 					want.U8(2)

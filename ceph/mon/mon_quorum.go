@@ -10,7 +10,7 @@ import (
 // an address.
 type EntityInst struct {
 	Type    uint8
-	Num     uint64
+	Num     int64
 	Address ceph.Address
 }
 
@@ -128,7 +128,7 @@ type MonNestedMessage struct {
 	Type, Priority, Version, CompatVersion  uint16
 	DataOffset                              uint16
 	SourceType                              uint8
-	SourceNum                               uint64
+	SourceNum                               int64
 	Flags                                   uint8
 	HeaderCRC, FrontCRC, MiddleCRC, DataCRC uint32
 	Front, Middle, Data                     []byte

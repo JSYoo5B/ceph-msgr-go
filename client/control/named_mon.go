@@ -60,7 +60,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	var failures []error
 	seen := make(map[ceph.Address]bool)
 	for _, address := range addresses {
-		if address.Type != 2 || !address.Endpoint.IsValid() || seen[address] {
+		if address.Type != ceph.AddressMsgr2 || !address.Endpoint.IsValid() || seen[address] {
 			continue
 		}
 		seen[address] = true

@@ -2,18 +2,31 @@ package mds
 
 // Capability operations (CEPH_CAP_OP_*).
 const (
+	// CapOpGrant grants the client capabilities.
 	CapOpGrant uint32 = iota
+	// CapOpRevoke asks the client to return capabilities.
 	CapOpRevoke
+	// CapOpTrunc reports a file truncation to the client.
 	CapOpTrunc
+	// CapOpExport notifies the client of a capability transfer out.
 	CapOpExport
+	// CapOpImport notifies the client of a capability transfer in.
 	CapOpImport
+	// CapOpUpdate reports client capability state to the MDS.
 	CapOpUpdate
+	// CapOpDrop relinquishes unused client capabilities.
 	CapOpDrop
+	// CapOpFlush submits dirty client metadata to the MDS.
 	CapOpFlush
+	// CapOpFlushAck confirms the metadata flush to the client.
 	CapOpFlushAck
+	// CapOpFlushSnap submits client snapshot metadata to the MDS.
 	CapOpFlushSnap
+	// CapOpFlushSnapAck confirms a snapshot flush to the client.
 	CapOpFlushSnapAck
+	// CapOpRelease returns a capability to the MDS.
 	CapOpRelease
+	// CapOpRenew requests a capability renewal from the MDS.
 	CapOpRenew
 )
 

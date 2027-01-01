@@ -130,7 +130,7 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 	var receipt *osdBackoffReceipt
 	if decoded.Op == cephosd.BackoffBlock {
 		if previous == nil {
-			if len(b.active) >= 64 || size > b.limit-b.activeBytes {
+			if len(b.active) >= client.MaxQueueItems || size > b.limit-b.activeBytes {
 				return ErrBackoffOverflow
 			}
 			receipt = &osdBackoffReceipt{connection: o, block: decoded, generation: generation, globalID: globalID}
@@ -150,7 +150,22 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 			b.activeBytes -= previous.bytes
 		}
 	}
-	event := BackoffEvent{Op: decoded.Op, Pool: decoded.PG.Pool, Seed: decoded.PG.Seed, Shard: decoded.Shard, MapEpoch: decoded.MapEpoch, ID: decoded.ID, Begin: backoffCursor(decoded.Begin), End: backoffCursor(decoded.End), Source: o.target, GlobalID: globalID, SessionGeneration: generation, Matched: matched, RawFront: bytes.Clone(decoded.RawFront), receipt: receipt}
+	event := BackoffEvent{
+		Op:                decoded.Op,
+		Pool:              decoded.PG.Pool,
+		Seed:              decoded.PG.Seed,
+		Shard:             decoded.Shard,
+		MapEpoch:          decoded.MapEpoch,
+		ID:                decoded.ID,
+		Begin:             backoffCursor(decoded.Begin),
+		End:               backoffCursor(decoded.End),
+		Source:            o.target,
+		GlobalID:          globalID,
+		SessionGeneration: generation,
+		Matched:           matched,
+		RawFront:          bytes.Clone(decoded.RawFront),
+		receipt:           receipt,
+	}
 	b.queue.Push(event, size)
 	return nil
 }

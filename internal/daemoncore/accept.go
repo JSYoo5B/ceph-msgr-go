@@ -48,7 +48,8 @@ func (a *AdmissionLog) Record(r presence.ListenerRefusal) {
 	}
 	r.Sequence = a.Refused + a.Failed
 	a.Recent = append(a.Recent, r)
-	if len(a.Recent) > 32 {
+	const maxRecentRefusals = 32
+	if len(a.Recent) > maxRecentRefusals {
 		a.Recent = slices.Delete(a.Recent, 0, 1)
 	}
 }
