@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net/netip"
@@ -34,7 +35,7 @@ func TestAcceptFramesMatchNativeAssembly(t *testing.T) {
 		"hello":                  {Tag: transport.Hello, Segments: [][]byte{a.helloPayload()}},
 		"auth_reply_more":        {Tag: transport.AuthReplyMore, Segments: [][]byte{authReplyMorePayload(payload)}},
 		"auth_done":              {Tag: transport.AuthDone, Segments: [][]byte{authDonePayload(4242, SecureMode, payload)}},
-		"auth_bad_method":        {Tag: transport.AuthBadMethod, Segments: [][]byte{a.badMethodPayload(2, errnoEACCES)}},
+		"auth_bad_method":        {Tag: transport.AuthBadMethod, Segments: [][]byte{a.badMethodPayload(2, cephx.CodeEACCES)}},
 		"ident_missing_features": {Tag: transport.IdentMissingFeatures, Segments: [][]byte{identMissingFeaturesPayload(1 << 21)}},
 		"server_ident":           {Tag: transport.ServerIdent, Segments: [][]byte{a.serverIdentPayload()}},
 		"session_reset":          {Tag: transport.SessionReset, Segments: [][]byte{sessionResetPayload()}},

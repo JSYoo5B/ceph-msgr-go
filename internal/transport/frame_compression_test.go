@@ -35,10 +35,10 @@ func TestFrameCompressionRoundTrip(t *testing.T) {
 				t.Fatalf("method %d %s write: %v", method, tc.name, err)
 			}
 			onwire := buf.Bytes()
-			if len(onwire) < 32 {
+			if len(onwire) < preambleSize {
 				t.Fatalf("method %d %s: short onwire", method, tc.name)
 			}
-			gotComp := onwire[26]&FrameEarlyDataCompressed != 0
+			gotComp := onwire[flagsOffset]&FrameEarlyDataCompressed != 0
 			if gotComp != tc.wantComp {
 				t.Fatalf("method %d %s: compressed flag %v, want %v", method, tc.name, gotComp, tc.wantComp)
 			}
@@ -101,9 +101,13 @@ func TestFrameCompressionMixed(t *testing.T) {
 		{Tag: Message, Segments: [][]byte{[]byte("short")}},
 		{Tag: Message, Segments: [][]byte{bytes.Repeat([]byte("compress me "), 100)}},
 	}
-	for _, f := range frames {
+	for i, f := range frames {
+		start := buf.Len()
 		if err := w.Write(f); err != nil {
 			t.Fatal(err)
+		}
+		if compressed := buf.Bytes()[start+flagsOffset]&FrameEarlyDataCompressed != 0; compressed != (i == 1) {
+			t.Fatalf("frame %d compressed %v", i, compressed)
 		}
 	}
 	r := NewReader(&buf, 1<<20)

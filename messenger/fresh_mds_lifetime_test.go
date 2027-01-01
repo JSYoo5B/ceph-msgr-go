@@ -25,6 +25,7 @@ func TestFreshMDSHandshakeCancellationBeforeBanner(t *testing.T) {
 	if tr != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled setup returned a transport or lost its cause", err)
 	}
+	_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var one [1]byte
 	if _, err := peer.Read(one[:]); !errors.Is(err, io.EOF) {
 		t.Fatal("canceled setup retained its connection", err)
@@ -51,10 +52,7 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 				go func() { peerDone <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
-				duration := time.Second
-				if timeout {
-					duration = 150 * time.Millisecond
-				}
+				duration := time.Minute
 				finished := make(chan error, 1)
 				go func() {
 					tr, err := testFreshMDS(ctx, client, ceph.Address{Type: 2}, 0, auth, mode, 4096, duration, nil)
@@ -66,10 +64,14 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 				}()
 				select {
 				case <-entered:
-				case <-time.After(time.Second):
+				case <-time.After(5 * time.Second):
 					t.Fatal("setup did not reach the deterministic identification barrier")
 				}
-				if !timeout {
+				if timeout {
+					if err := client.SetDeadline(time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				} else {
 					cancel()
 				}
 				select {
@@ -82,7 +84,7 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 					} else if !errors.Is(err, context.Canceled) {
 						t.Fatal("setup cancellation lost its context cause", err)
 					}
-				case <-time.After(time.Second):
+				case <-time.After(5 * time.Second):
 					t.Fatal("fresh MDS setup did not stop")
 				}
 				if err := <-peerDone; err != nil {

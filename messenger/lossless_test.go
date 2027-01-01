@@ -404,8 +404,10 @@ func TestLosslessBoundsAndClose(t *testing.T) {
 	if _, err := lb.Next(context.Background()); !errors.Is(err, ErrLinkOverflow) {
 		t.Fatalf("terminal cause %v", err)
 	}
-	_ = o
 	la.Close()
+	if state, cause := o.State(); state != SendUncertain || !errors.Is(cause, ErrClosed) {
+		t.Fatalf("overflow send: %v %v", state, cause)
+	}
 	la.Close()
 	if _, err := la.Send(context.Background(), 1, ping(3)); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrClosed) {
 		t.Fatalf("send after close: %v", err)

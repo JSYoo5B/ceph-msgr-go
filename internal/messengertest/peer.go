@@ -123,7 +123,10 @@ func peerAuth(script *peertest.Script, a FixtureAuth, cfg PeerConfig) (bool, err
 		return false, nil
 	}
 	f, err := r.Read()
-	if err != nil || f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
+	if err != nil {
+		return false, fmt.Errorf("read auth request: %w", err)
+	}
+	if f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
 		return false, errors.New("auth request")
 	}
 	offer := wire.NewDecoder(f.Segments[0])

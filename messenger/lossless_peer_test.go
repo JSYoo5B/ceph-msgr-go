@@ -297,10 +297,11 @@ func TestLosslessDecodeSerializesPublication(t *testing.T) {
 		t.Run(op, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			entered, resume := make(chan struct{}), make(chan struct{})
+			entered, resume, decoded := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			r := &Lossless{links: make(map[ceph.Address]*Link)}
 			r.config = LosslessConfig{MaxInboundMessages: 1, MaxQueued: 1, MessageLimit: 1024,
 				DecodeSession: func(_ *Link, id LinkIdentity, _ message.Message) (any, error) {
+					defer close(decoded)
 					close(entered)
 					select {
 					case <-resume:
@@ -319,13 +320,15 @@ func TestLosslessDecodeSerializesPublication(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("decoder did not start")
 			}
-			if l.mu.TryLock() {
-				l.mu.Unlock()
-				t.Fatal("decoder ran outside the link lock")
-			}
-			started, finished := make(chan struct{}), make(chan error, 1)
+			finished := make(chan error, 1)
 			go func() {
-				close(started)
+				// This is the only contender while received is in DecodeSession.
+				if l.mu.TryLock() {
+					l.mu.Unlock()
+					finished <- errors.New("decoder ran outside the link lock")
+					return
+				}
+				close(resume)
 				var err error
 				switch op {
 				case "state":
@@ -343,15 +346,14 @@ func TestLosslessDecodeSerializesPublication(t *testing.T) {
 				case "close":
 					l.Close()
 				}
-				finished <- err
+				select {
+				case <-decoded:
+					finished <- err
+				default:
+					finished <- errors.New("operation completed during decode")
+				}
 			}()
-			<-started
-			select {
-			case err := <-finished:
-				t.Fatalf("%s completed during decode: %v", op, err)
-			default:
-			}
-			close(resume)
+
 			select {
 			case ok := <-received:
 				if !ok {

@@ -62,7 +62,7 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	standbyOf(t, la) // Both transport generations have retired.
 	if s := lb.State(); s.Ready || s.Queued != 1 || s.Closed {
 		t.Fatalf("server side left standby %+v", s)
 	}
@@ -70,7 +70,6 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 		t.Fatalf("queued message state %v", state)
 	}
 	// The peer resumes on its next send; the queued message follows.
-	standbyOf(t, la)
 	sendAcked(t, la, ping(3))
 	if m := next(t, lb); m.Generation != 1 || m.Message.Front[0] != 3 {
 		t.Fatalf("resumed delivery %+v", m)

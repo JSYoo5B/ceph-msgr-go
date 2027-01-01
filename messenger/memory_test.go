@@ -67,8 +67,9 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 				cause = ErrClosed
 				s.Fail(ErrClosed)
 				s.Wait()
-				if err := <-first; err != nil {
-					t.Logf("worker exited with %v", err)
+				var unknown *OutcomeUnknownError
+				if err := <-first; !errors.As(err, &unknown) || !errors.Is(err, ErrClosed) {
+					t.Fatal("partially written call lost its shutdown outcome", err)
 				}
 			} else {
 				cancel()
