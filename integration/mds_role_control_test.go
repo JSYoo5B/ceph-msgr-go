@@ -443,11 +443,11 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	} else {
 		fsidBytes = raw
 	}
-	version := "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)"
+	version := mdsSysInfo(t, "")["ceph_version"]
 	beaconBase := func(n string) cephmds.Beacon {
 		return cephmds.Beacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
+			SysInfo: mdsSysInfo(t, addresses[0].Endpoint.String())}
 	}
 
 	mdsPhase(t, "ignore_capless_beacon", func() {
@@ -823,4 +823,12 @@ func hexUUID(s string) ([16]byte, error) {
 		out[i] = byte(v)
 	}
 	return out, nil
+}
+
+// The consumer advertises the version of the stock rank whose feature set
+// it uses. That rank starts after the initial fixture inventory.
+func mdsSysInfo(t testing.TB, address string) map[string]string {
+	t.Helper()
+	r := testcluster.ReleaseOf(t, "mds")
+	return map[string]string{"hostname": "gotest", "ceph_version": "ceph version " + r.Version + " (gotest) " + r.Family + " (stable)", "ceph_version_short": r.Version, "ceph_release": r.Family, "addr": address}
 }

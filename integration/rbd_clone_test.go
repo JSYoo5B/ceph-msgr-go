@@ -788,7 +788,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		if plan.Clone == "" {
 			plan = result.Plan
 		}
-		if len(rbdNativeErrors(testcluster.FixtureRelease(t).Number, result.Process.Stderr)) != 0 {
+		if len(rbdNativeErrors(testcluster.ReleaseOf(t, "oracle").Number, result.Process.Stderr)) != 0 {
 			t.Fatalf("native RBD clone %s wrote to stderr: %s", action, result.Process.Stderr)
 		}
 		evidence.NativeActions = append(evidence.NativeActions, result.evidence(n.NativeGlobalID))
@@ -890,7 +890,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		RequireMinCompatClient string `json:"require_min_compat_client"`
 		MinCompatClient        string `json:"min_compat_client"`
 	}
-	if err := json.Unmarshal(dump.Data, &releases); err != nil || releases.RequireOSDRelease != testcluster.FixtureRelease(t).Family {
+	if err := json.Unmarshal(dump.Data, &releases); err != nil || releases.RequireOSDRelease != testcluster.ObservedReleases(t).RequiredOSD {
 		t.Fatal("osd dump release gates", releases, err)
 	}
 	evidence.RequireOSDRelease, evidence.RequireMinCompat, evidence.MinCompatClient = releases.RequireOSDRelease, releases.RequireMinCompatClient, releases.MinCompatClient

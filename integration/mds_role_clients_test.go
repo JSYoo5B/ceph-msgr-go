@@ -873,7 +873,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		g.rank = &mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot}
 		g.rank.base = cephmds.Beacon{FSID: fsidBytes, Name: name, GlobalID: daemon.Identity().GlobalID, MDSFeatures: stock.Features, FS: started.Filesystem,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)", "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
+			SysInfo: mdsSysInfo(t, addresses[0].Endpoint.String())}
 		g.clients = &stockClientConsumer{t: t, daemon: "mds." + name, epoch: g.rank.currentEpoch}
 		g.messenger, err = daemon.Serve(mds.MessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
 			AuthorizeClient: func(_ context.Context, id mds.ClientIdentity) error {

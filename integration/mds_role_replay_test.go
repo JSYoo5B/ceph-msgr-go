@@ -201,7 +201,7 @@ func TestCephMDSRoleReplayIntegration(t *testing.T) {
 		gid := d.Identity().GlobalID
 		b := cephmds.Beacon{FSID: r.admin.Snapshot().FSID, GlobalID: gid, Name: d.Identity().Name, FS: r.fs.Filesystem, MDSFeatures: stock.Features,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest) tentacle (stable)", "addr": r.addresses[0].Endpoint.String()}}
+			SysInfo: mdsSysInfo(t, r.addresses[0].Endpoint.String())}
 		c := &mdsRoleConsumer{mdsRankConsumer: mdsRankConsumer{t: t, daemon: d, base: b, state: mdsStateBoot}, replies: map[uint64]uint64{}, commands: map[uint64]cephmon.MonCommandReply{}, output: map[uint64][]byte{}}
 		run, cancel := context.WithCancel(ctx)
 		defer cancel()

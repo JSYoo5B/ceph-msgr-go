@@ -857,7 +857,6 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	version := "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)"
 
 	// start boots one Go MDS instance: a fresh nonce on a new port, the
 	// daemon, its MDS messenger and both consumers.
@@ -916,7 +915,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		rank := &mdsPeerRankConsumer{gid: gid, messenger: messenger, mdsRankConsumer: mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot,
 			base: cephmds.Beacon{FSID: fsidBytes, Name: name, GlobalID: gid, MDSFeatures: stock.Features,
 				Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-				SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}}}
+				SysInfo: mdsSysInfo(t, addresses[0].Endpoint.String())}}}
 		peers := newMDSPeerConsumer(t, label, messenger, rank, claims)
 		run, stop := context.WithCancel(ctx)
 		go rank.run(run)
