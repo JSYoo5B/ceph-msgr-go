@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -81,6 +82,13 @@ func TestBackoffCanonicalOrderAndRange(t *testing.T) {
 	}
 }
 
+const (
+	backoffPGVersionOffset = 6 // spg_t structure header
+	backoffPreferredOffset = backoffPGVersionOffset + 1 + 8 + 4
+	backoffOpcodeOffset    = backoffPreferredOffset + 4 + 1 + 4 // preferred, shard and epoch
+	backoffBeginOffset     = backoffOpcodeOffset + 1 + 8
+)
+
 func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 	b := backoffRange()
 	m, err := EncodeBackoff(b, 1024)
@@ -98,11 +106,11 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ack.Type != 61 || ack.Version != 1 || ack.CompatVersion != 1 || ack.Priority != 127 || ack.Transaction != 0 {
+	if ack.Type != ceph.OSDBackoffMessage || ack.Version != 1 || ack.CompatVersion != 1 || ack.Priority != 127 || ack.Transaction != 0 {
 		t.Fatal("ACK envelope", ack)
 	}
 	expected := bytes.Clone(m.Front)
-	expected[28] = cephosd.BackoffAckBlock
+	expected[backoffOpcodeOffset] = cephosd.BackoffAckBlock
 	if !bytes.Equal(ack.Front, expected) {
 		t.Fatal("ACK changed original epoch/id/bounds")
 	}
@@ -112,13 +120,14 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 	if !bytes.Equal(decoded.RawFront, saved) {
 		t.Fatal("decoded control aliases caller bytes")
 	}
-	decoded.Begin.Raw[6] = 255
-	if _, err := EncodeBackoffAck(decoded, 1024); err == nil {
+	// Keep the wire cursor valid and change only the typed key.
+	decoded.Begin.Key = "other"
+	if _, err := EncodeBackoffAck(decoded, 1024); !errors.Is(err, ErrRequest) {
 		t.Fatal("raw and typed range disagreement accepted")
 	}
 	// Full frame budget, including header, is checked identically in both paths.
 	fresh, _ := EncodeBackoff(b, 1024)
-	exact := uint32(41 + len(fresh.Front))
+	exact := uint32(fresh.FrameSize())
 	if _, err := EncodeBackoff(b, exact); err != nil {
 		t.Fatal("exact bound rejected", err)
 	}
@@ -142,12 +151,6 @@ func TestBackoffMalformedControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const (
-		pgVersion = 6 // spg_t structure header
-		preferred = pgVersion + 1 + 8 + 4
-		opcode    = preferred + 4 + 1 + 4 // preferred, shard and epoch
-		begin     = opcode + 1 + 8
-	)
 	for _, tc := range []struct {
 		name   string
 		want   error
@@ -161,13 +164,15 @@ func TestBackoffMalformedControls(t *testing.T) {
 		{"tail", message.ErrFrame, func(m *message.Message) { m.Front = append(m.Front, 0) }},
 		{"spg version", wire.ErrVersion, func(m *message.Message) { m.Front[0] = 2 }},
 		{"spg compat", wire.ErrVersion, func(m *message.Message) { m.Front[1] = 0 }},
-		{"pg version", wire.ErrVersion, func(m *message.Message) { m.Front[pgVersion] = 0 }},
-		{"preferred", message.ErrFrame, func(m *message.Message) { m.Front[preferred] = 0 }},
-		{"low opcode", cephosd.ErrOperation, func(m *message.Message) { m.Front[opcode] = 0 }},
-		{"high opcode", cephosd.ErrOperation, func(m *message.Message) { m.Front[opcode] = 4 }},
-		{"cursor version", wire.ErrVersion, func(m *message.Message) { m.Front[begin] = 5 }},
-		{"cursor compat", wire.ErrVersion, func(m *message.Message) { m.Front[begin+1] = 4 }},
-		{"cursor size", wire.ErrLimit, func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[begin+2:], math.MaxUint32) }},
+		{"pg version", wire.ErrVersion, func(m *message.Message) { m.Front[backoffPGVersionOffset] = 0 }},
+		{"preferred", message.ErrFrame, func(m *message.Message) { m.Front[backoffPreferredOffset] = 0 }},
+		{"low opcode", cephosd.ErrOperation, func(m *message.Message) { m.Front[backoffOpcodeOffset] = 0 }},
+		{"high opcode", cephosd.ErrOperation, func(m *message.Message) { m.Front[backoffOpcodeOffset] = 4 }},
+		{"cursor version", wire.ErrVersion, func(m *message.Message) { m.Front[backoffBeginOffset] = 5 }},
+		{"cursor compat", wire.ErrVersion, func(m *message.Message) { m.Front[backoffBeginOffset+1] = 4 }},
+		{"cursor size", wire.ErrLimit, func(m *message.Message) {
+			binary.LittleEndian.PutUint32(m.Front[backoffBeginOffset+2:], math.MaxUint32)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bad := good

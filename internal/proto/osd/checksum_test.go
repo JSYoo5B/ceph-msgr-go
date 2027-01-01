@@ -26,7 +26,7 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	union := wireLiteral(t, "1f12 00000000 0200000000000000 0800000000000000 04000000 02 00000000000000 04000000")
-	if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, []byte{255, 255, 255, 255}) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
+	if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, []byte{255, 255, 255, 255}) || binary.LittleEndian.Uint32(m.Front[nativeFlagsOffset(6):]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("checksum encoding differs", m)
 	}
 	for _, edit := range []func(*Operation){
@@ -71,8 +71,8 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 		snap.Object = r.Object
 		snap.Hash = r.Hash
 		snap.Operations = r.Operations
-		if _, err := EncodeRequest(snap, oracleFeatures, 1024); err == nil {
-			t.Fatal("invalid snapshot checksum admitted")
+		if _, err := EncodeRequest(snap, oracleFeatures, 1024); !errors.Is(err, ErrRequest) {
+			t.Fatal("invalid snapshot checksum", err)
 		}
 	}
 }
@@ -115,24 +115,36 @@ func TestChecksumReplyCountAndEOF(t *testing.T) {
 	if err := validateChecksumReply(op, refused, outputPolicy{success: false}); err != nil {
 		t.Fatal("unaligned trimmed refusal rejected", err)
 	}
-	for _, edit := range []func(*OperationResult){
-		func(r *OperationResult) { r.Checksum.Type = 1 }, func(r *OperationResult) { r.Checksum.ChunkSize = 8 }, func(r *OperationResult) { r.Length = 12 },
-		func(r *OperationResult) { r.Length = 7 },
-		func(r *OperationResult) { r.Length = 0; r.Data = checksumValues(); r.PayloadLength = 4 }, func(r *OperationResult) { r.Data = checksumValues(1, 2, 3); r.PayloadLength = 16 },
-		func(r *OperationResult) { r.Length = 4 }, func(r *OperationResult) { r.Data = checksumValues(); r.PayloadLength = 4 },
-		func(r *OperationResult) { r.Data = []byte{255, 255, 255, 255}; r.PayloadLength = 4 }, func(r *OperationResult) { r.Offset++ },
+	const extentMismatch = "differs from submitted extent or budget"
+	for _, tc := range []struct {
+		name, reason string
+		edit         func(*OperationResult)
+	}{
+		{"type", extentMismatch, func(r *OperationResult) { r.Checksum.Type = 1 }},
+		{"chunk", extentMismatch, func(r *OperationResult) { r.Checksum.ChunkSize = 8 }},
+		{"too long", extentMismatch, func(r *OperationResult) { r.Length = 12 }},
+		{"unaligned", "not chunk aligned", func(r *OperationResult) { r.Length = 7 }},
+		{"zero length", "zero returned length", func(r *OperationResult) { r.Length = 0 }},
+		{"too many bytes", extentMismatch, func(r *OperationResult) { r.Data = checksumValues(1, 2, 3); r.PayloadLength = 16 }},
+		{"shorter extent", "value count differs", func(r *OperationResult) { r.Length = 4 }},
+		{"zero count", "value count differs", func(r *OperationResult) { r.Data = checksumValues(); r.PayloadLength = 4 }},
+		{"offset", extentMismatch, func(r *OperationResult) { r.Offset++ }},
 	} {
-		bad := valid
-		edit(&bad)
-		if err := validateChecksumReply(op, bad, outputPolicy{success: true}); err == nil {
-			t.Fatal("contradictory checksum reply admitted", bad)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			bad := valid
+			tc.edit(&bad)
+			if err := validateChecksumReply(op, bad, outputPolicy{success: true}); err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("got %v, want %q", err, tc.reason)
+			}
+		})
 	}
-	for _, data := range [][]byte{{0}, {255, 255, 255, 255}, append(checksumValues(1), 0)} {
-		if _, err := DecodeChecksum(cephosd.ChecksumCRC32C, data); err == nil {
-			t.Fatal("malformed checksum count admitted", data)
-		}
+	badCount := valid
+	badCount.Data = []byte{255, 255, 255, 255}
+	badCount.PayloadLength = 4
+	if err := validateChecksumReply(op, badCount, outputPolicy{success: true}); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("impossible checksum count", err)
 	}
+	checkMalformedChecksums(t, cephosd.ChecksumCRC32C, checksumValues(1))
 	e := wire.Encoder{}
 	encodeChecksumUnion(&e, op)
 	d := wire.NewDecoderLimit(e.Data, 28)
@@ -279,19 +291,10 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 							t.Fatal("digest truncated or changed endianness", values)
 						}
 					}
-					for n := 1; n < len(result.Data); n++ {
-						if _, err := DecodeChecksum(tc.algorithm, result.Data[:n]); err == nil {
-							t.Fatal("truncated native output accepted", n)
-						}
-					}
-					for _, malformed := range [][]byte{append(append([]byte(nil), result.Data...), 0), {255, 255, 255, 255}} {
-						if _, err := DecodeChecksum(tc.algorithm, malformed); err == nil {
-							t.Fatal("malformed native output accepted")
-						}
-					}
+					checkMalformedChecksums(t, tc.algorithm, result.Data)
 					bad := result
 					bad.Checksum.Type = cephosd.ChecksumCRC32C
-					if err := validateChecksumReply(op, bad, outputPolicy{success: true}); err == nil {
+					if err := validateChecksumReply(op, bad, outputPolicy{success: true}); err == nil || !strings.Contains(err.Error(), "differs from submitted extent") {
 						t.Fatal("different algorithm reply accepted")
 					}
 				}
@@ -346,5 +349,21 @@ func TestChecksumReturnedLengthAndCharge(t *testing.T) {
 	whole.PayloadLength = uint32(len(whole.Data))
 	if err := validateWholeObjectChecksum(op, whole); err == nil || !strings.Contains(err.Error(), "value count differs") {
 		t.Fatal(err)
+	}
+}
+
+func checkMalformedChecksums(t *testing.T, algorithm uint8, valid []byte) {
+	t.Helper()
+	for n := 1; n < len(valid); n++ {
+		// The count and each value must fit the input byte limit.
+		if _, err := DecodeChecksum(algorithm, valid[:n]); !errors.Is(err, wire.ErrLimit) {
+			t.Fatalf("checksum prefix %d: %v", n, err)
+		}
+	}
+	if _, err := DecodeChecksum(algorithm, []byte{255, 255, 255, 255}); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("impossible count", err)
+	}
+	if _, err := DecodeChecksum(algorithm, append(bytes.Clone(valid), 0)); err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal("trailing checksum data", err)
 	}
 }

@@ -73,14 +73,22 @@ func TestReplicaReadFlagsEncodeAndRefuseUnsafeVectors(t *testing.T) {
 			"write":   {{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}},
 			"call":    {{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}},
 			"snaps":   {{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 8}}},
-			"watcher": {{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 8}}},
+			"watcher": {{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 10}}},
 		} {
 			r := nativeV8Request("mutation")
-			r.Operations, r.BalanceReads = ops, true
+			r.Operations = ops
 			if name != "write" {
 				r.MTimeSeconds, r.MTimeNanoseconds = 0, 0
 			}
-			if _, err := requestFlags(t, version, r); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			if _, err := requestFlags(t, version, r); err != nil {
+				t.Fatal("ordinary request refused", name, version, err)
+			}
+			want := cephosd.ErrOperation
+			if name == "write" {
+				want = ErrRequest
+			}
+			r.BalanceReads = true
+			if _, err := requestFlags(t, version, r); !errors.Is(err, want) {
 				t.Fatal("unsafe replica-read vector accepted", name, version, err)
 			}
 		}

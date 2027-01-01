@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -31,6 +32,16 @@ func pgListTestPage() []byte {
 	return e.Data
 }
 
+// The outer length is checked against the configured byte limit before
+// the decoder attempts to read the complete body.
+func truncatedEnvelopeCause(cut, size int) error {
+	const header = 6
+	if cut == 0 || cut >= 2 && cut < 4 || cut >= header && cut < size-header {
+		return wire.ErrLimit
+	}
+	return io.ErrUnexpectedEOF
+}
+
 func TestPGListBoundsAndMalformedCursor(t *testing.T) {
 	r := pgListNativeRequest()
 	if _, err := EncodePGListRequest(r, oracleFeatures, 1024); err != nil {
@@ -50,24 +61,28 @@ func TestPGListBoundsAndMalformedCursor(t *testing.T) {
 			t.Fatalf("bad request %+v: got %v, want %v", bad, err, want)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLS}}, 1024); err == nil {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLS}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("object request admitted PG opcode without PGOP")
 	}
 	cursor := initialPGCursor()
 	for n := 0; n < len(cursor); n++ {
-		if _, err := DecodePGCursor(cursor[:n]); err == nil {
-			t.Fatal("truncated cursor admitted", n)
+		if _, err := DecodePGCursor(cursor[:n]); !errors.Is(err, truncatedEnvelopeCause(n, len(cursor))) {
+			t.Fatalf("cursor prefix %d: %v, want %v", n, err, truncatedEnvelopeCause(n, len(cursor)))
 		}
 	}
 	max := bytes.Clone(cursor)
-	max[26] = 2 // max byte follows key/oid/snap/hash.
-	if _, err := DecodePGCursor(max); err == nil {
+	const (
+		cursorSnap = 6 + 4 + 4          // structure header and two empty strings
+		cursorMax  = cursorSnap + 8 + 4 // snap and hash
+	)
+	max[cursorMax] = 2
+	if _, err := DecodePGCursor(max); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal("nonboolean max admitted")
 	}
 	max = bytes.Clone(cursor)
-	max[26] = 1
-	max[14] = 1
-	if _, err := DecodePGCursor(max); err == nil {
+	max[cursorMax] = 1
+	max[cursorSnap] = 1
+	if _, err := DecodePGCursor(max); !errors.Is(err, ErrRequest) {
 		t.Fatal("noncanonical max admitted")
 	}
 	c, err := DecodePGCursor(cursor)
@@ -83,18 +98,18 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 		t.Fatal(page, err)
 	}
 	for n := 0; n < len(data); n++ {
-		if _, err := DecodePGList(data[:n], 2); err == nil {
-			t.Fatal("truncated page admitted", n)
+		if _, err := DecodePGList(data[:n], 2); !errors.Is(err, truncatedEnvelopeCause(n, len(data))) {
+			t.Fatalf("page prefix %d: %v, want %v", n, err, truncatedEnvelopeCause(n, len(data)))
 		}
 	}
-	for _, bad := range [][]byte{append(bytes.Clone(data), 0), func() []byte {
-		v := bytes.Clone(data)
-		binary.LittleEndian.PutUint32(v[6+len(initialPGCursor()):], ^uint32(0))
-		return v
-	}()} {
-		if _, err := DecodePGList(bad, 2); err == nil {
-			t.Fatal("malformed page admitted")
-		}
+	if _, err := DecodePGList(append(bytes.Clone(data), 0), 2); err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal("PG list trailing byte", err)
+	}
+	badCount := bytes.Clone(data)
+	const pageHeader = 6
+	binary.LittleEndian.PutUint32(badCount[pageHeader+len(initialPGCursor()):], ^uint32(0))
+	if _, err := DecodePGList(badCount, 2); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("PG list entry count", err)
 	}
 	if got, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) || !reflect.DeepEqual(got, PGListPage{}) {
 		t.Fatal("server exceeded requested count")
@@ -141,7 +156,7 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 	if err := ValidatePGListReply(small, reply, false); err == nil || !strings.Contains(err.Error(), "budget") {
 		t.Fatal(err)
 	}
-	if err := ValidatePGListReply(r, reply, true); err == nil {
+	if err := ValidatePGListReply(r, reply, true); err == nil || !strings.Contains(err.Error(), "failed OSD PG listing has output") {
 		t.Fatal("redirect returned inventory")
 	}
 }
