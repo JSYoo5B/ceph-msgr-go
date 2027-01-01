@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
@@ -119,12 +120,12 @@ func TestFreshMDSHandshakeDoesNotReuseCookieAcrossAttempts(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = tr.Conn.Close()
-		cookie := <-seen
+		cookie := peertest.Receive(t, seen)
 		if cookie == 0 || cookie == previous {
 			t.Fatal("fresh attempt reused its previous cookie")
 		}
 		previous = cookie
-		if err := <-done; err != nil {
+		if err := peertest.Receive(t, done); err != nil {
 			t.Fatal(err)
 		}
 	}

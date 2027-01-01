@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -115,7 +116,7 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				case <-ctx.Done():
 					t.Fatal("missing ClientIdent", ctx.Err())
 				}
-				if err := <-done; err != nil {
+				if err := peertest.Receive(t, done); err != nil {
 					t.Fatal("rejected handshake transmitted application traffic", err)
 				}
 			})
@@ -179,7 +180,7 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 					}
 					t.Fatal("unsupported peer requirement accepted", err)
 				}
-				if err := <-done; err != nil {
+				if err := peertest.Receive(t, done); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -212,7 +213,7 @@ func TestReplicatedPGV8HandshakeDoesNotDowngradeSecureMode(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "server selected connection mode") {
 		t.Fatal("security refusal class changed", err)
 	}
-	if err := <-done; err != nil {
+	if err := peertest.Receive(t, done); err != nil {
 		t.Fatal(err)
 	}
 }

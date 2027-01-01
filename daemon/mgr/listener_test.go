@@ -292,7 +292,11 @@ func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
 	for seq := uint64(1); seq <= 3; seq++ {
 		osd.Send(t, seq, rawOnlyType, []byte{byte(seq)})
 	}
-	<-peer.Done()
+	select {
+	case <-peer.Done():
+	case <-ctx.Done():
+		t.Fatal("overflow did not terminate the peer", ctx.Err())
+	}
 	for want := byte(1); want <= 2; want++ {
 		if m, err := peer.Next(ctx); err != nil || m.Front[0] != want {
 			t.Fatal("drained message", m, err)

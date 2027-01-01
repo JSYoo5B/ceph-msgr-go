@@ -128,7 +128,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-fake.conns
+	peer := clienttest.Receive(t, fake.conns)
 	fake.mu.Lock()
 	hello, idents := append([]uint8(nil), fake.hello...), append([]daemontest.ClientIdent(nil), fake.idents...)
 	fake.mu.Unlock()
@@ -180,7 +180,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	if err := peer.Send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
-	got := <-finished
+	got := clienttest.Receive(t, finished)
 	if got.err != nil || got.reply.Submission != (osd.Submission{Transaction: 1, GlobalID: 50, ClientIncarnation: 1, MapEpoch: 11}) ||
 		got.reply.Object != "call-codec" || len(got.reply.Operations) != 1 || string(got.reply.Operations[0].Data) != "Hello, Tester!" ||
 		!bytes.Equal(got.reply.RawFront, front) {
@@ -196,24 +196,28 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer2 := <-fake.conns
+	peer2 := clienttest.Receive(t, fake.conns)
 	if s2.MessengerName() != 2 || s2.Generation() != 2 {
 		t.Fatal("second session", s2.MessengerName(), s2.Generation())
 	}
 	go func() { r, err := s2.Request(ctx, mdsObjectCallRequest()); finished <- response{r, err} }()
-	request = <-fake.requests
+	request = clienttest.Receive(t, fake.requests)
 	if request.Transaction != 2 {
 		t.Fatal("daemon TID counter", request.Transaction)
 	}
 	// The connection breaks after the request was written: the outcome is
 	// unknown and nothing is repeated.
 	_ = peer2.Conn.Close()
-	got = <-finished
+	got = clienttest.Receive(t, finished)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || errors.Is(got.err, messenger.ErrNotSent) || got.reply.Submission.Transaction != 2 {
 		t.Fatal("lost request outcome", got.err, got.reply.Submission)
 	}
-	<-s2.Done()
+	select {
+	case <-s2.Done():
+	case <-ctx.Done():
+		t.Fatal("OSD session did not terminate", ctx.Err())
+	}
 	if _, err := s2.Request(ctx, mdsObjectCallRequest()); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("request on an ended session", err)
 	}
@@ -245,11 +249,11 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 			Operations: []osd.Operation{{Code: osd.Call, Data: []byte(""), Class: osd.ClassInput{Class: "hello", Method: "nope", Mode: osd.CallRead, MaxOutputBytes: 64}}}})
 		finished <- response{r, err}
 	}()
-	request = <-fake.requests
+	request = clienttest.Receive(t, fake.requests)
 	if err := peer.Send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
 		t.Fatal(err)
 	}
-	got = <-finished
+	got = clienttest.Receive(t, finished)
 	var server *osd.Error
 	if !errors.As(got.err, &server) || server.Code != -95 || errors.As(got.err, &unknown) {
 		t.Fatal("known refusal", got.err)
@@ -292,7 +296,7 @@ func testObjectSlotAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-fake.conns
+	peer := clienttest.Receive(t, fake.conns)
 	type response struct {
 		reply osd.Reply
 		err   error
@@ -344,7 +348,7 @@ func testObjectSlotAdmission(t *testing.T) {
 	if err := peer.Send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-first; got.err != nil {
+	if got := clienttest.Receive(t, first); got.err != nil {
 		t.Fatal("answered request", got.err)
 	}
 	sent()
@@ -354,7 +358,7 @@ func testObjectSlotAdmission(t *testing.T) {
 	notSent()
 	stopSecond()
 	var unknown *messenger.OutcomeUnknownError
-	if got := <-second; !errors.As(got.err, &unknown) {
+	if got := clienttest.Receive(t, second); !errors.As(got.err, &unknown) {
 		t.Fatal("cancelled sent request", got.err)
 	}
 	sent()
@@ -367,11 +371,11 @@ func testObjectSlotAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []chan response{third, fourth} {
-		if got := <-c; !errors.As(got.err, &unknown) {
+		if got := clienttest.Receive(t, c); !errors.As(got.err, &unknown) {
 			t.Fatal("outstanding request at close", got.err)
 		}
 	}
-	if got := <-fifth; !errors.Is(got.err, ErrPeerExpired) || !errors.Is(got.err, messenger.ErrNotSent) {
+	if got := clienttest.Receive(t, fifth); !errors.Is(got.err, ErrPeerExpired) || !errors.Is(got.err, messenger.ErrNotSent) {
 		t.Fatal("request queued at close", got.err)
 	}
 	if n := d.objects.InFlight(); n != 0 {
@@ -383,7 +387,7 @@ func testObjectSlotAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(s2)
-	<-fake.conns
+	clienttest.Receive(t, fake.conns)
 	for range 2 {
 		go func() { _, _ = s2.Request(ctx, mdsObjectCallRequest()) }()
 	}
@@ -416,7 +420,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-fake.conns
+	peer := clienttest.Receive(t, fake.conns)
 	for range 2 {
 		if err := peer.Send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
 			break

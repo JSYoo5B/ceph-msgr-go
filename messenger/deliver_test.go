@@ -6,11 +6,13 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
@@ -62,7 +64,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 			t.Fatal("missing queued delivery", len(s.queue))
 		}
 		cancel()
-		if err := <-second; !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
+		if err := peertest.Receive(t, second); !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
 			t.Fatal("a queued, canceled Deliver must be known not sent", err)
 		}
 		third := make(chan error, 1)
@@ -73,13 +75,13 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 		if m := readRequest(t, reader); string(m.Front) != "first" {
 			t.Fatal("first frame", m)
 		}
-		if err := <-first; err != nil {
+		if err := peertest.Receive(t, first); err != nil {
 			t.Fatal("a written Deliver must report nil", err)
 		}
 		if m := readRequest(t, reader); string(m.Front) != "third" || m.Sequence != 2 {
 			t.Fatal("the withdrawn message was written, or consumed a sequence", m)
 		}
-		if err := <-third; err != nil {
+		if err := peertest.Receive(t, third); err != nil {
 			t.Fatal(err)
 		}
 		// A fourth write starts, then the transport fails mid-frame.
@@ -92,7 +94,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 		}
 		_ = peer.Close()
 		var unknown *OutcomeUnknownError
-		if err := <-fourth; !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
+		if err := peertest.Receive(t, fourth); !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
 			t.Fatal("a started, failed write must be uncertain", err)
 		}
 		if err := s.Deliver(context.Background(), message.Message{Type: ceph.TellCommandReplyMessage}); !errors.Is(err, ErrNotSent) {
@@ -122,7 +124,7 @@ func TestDeliverSessionFailureWithdrawsQueuedMessage(t *testing.T) {
 		}
 		cause := errors.New("test failure")
 		s.Fail(cause)
-		if err := <-queued; !errors.Is(err, ErrNotSent) || !errors.Is(err, cause) {
+		if err := peertest.Receive(t, queued); !errors.Is(err, ErrNotSent) || !errors.Is(err, cause) {
 			t.Fatal("queued Deliver at session failure", err)
 		}
 	})
@@ -153,10 +155,10 @@ func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 	if m := readRequest(t, reader); string(m.Front) != "held" {
 		t.Fatal("held frame", m)
 	}
-	if err := <-first; err != nil {
+	if err := peertest.Receive(t, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-r.delivered; !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
+	if err := peertest.Receive(t, r.delivered); !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
 		t.Fatal("a request canceled before admission must be known not sent", err)
 	}
 	third := make(chan error, 1)
@@ -166,7 +168,7 @@ func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 	if m := readRequest(t, reader); string(m.Front) != "next" || m.Sequence != 2 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
-	if err := <-third; err != nil {
+	if err := peertest.Receive(t, third); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -187,7 +189,7 @@ func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := <-r.delivered; !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
+	if err := peertest.Receive(t, r.delivered); !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
 		t.Fatal("a request canceled during admission must be known not sent", err)
 	}
 	next := make(chan error, 1)
@@ -197,7 +199,7 @@ func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 	if m := readRequest(t, transport.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
-	if err := <-next; err != nil {
+	if err := peertest.Receive(t, next); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -212,8 +214,10 @@ func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 func TestDeliverCanceledWhileWriterWaitsForLockIsNeverStarted(t *testing.T) {
 	s, peer := pipeSession(t)
 	reached, held := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	defer release()
 	s.beforeStartLock = func() {
-		reached <- struct{}{}
+		close(reached)
 		<-held
 		s.beforeStartLock = nil // the writer alone reads it, after this
 	}
@@ -223,12 +227,16 @@ func TestDeliverCanceledWhileWriterWaitsForLockIsNeverStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-reached
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer did not reach the start decision")
+	}
 	s.mu.Lock()
-	close(held)
+	release()
 	cancel()
 	s.mu.Unlock()
-	if err := <-r.delivered; !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
+	if err := peertest.Receive(t, r.delivered); !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
 		t.Fatal("a request canceled while the writer waited for the lock must be known not sent", err)
 	}
 	next := make(chan error, 1)
@@ -238,7 +246,7 @@ func TestDeliverCanceledWhileWriterWaitsForLockIsNeverStarted(t *testing.T) {
 	if m := readRequest(t, transport.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
-	if err := <-next; err != nil {
+	if err := peertest.Receive(t, next); err != nil {
 		t.Fatal(err)
 	}
 }
