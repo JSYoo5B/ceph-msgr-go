@@ -241,8 +241,8 @@ type replicatedPGCase struct {
 //ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-reply-v8 run=^TestCephOSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|ReplyV8|EnforceSnapContext|ChecksumCompound)Integration$
 //ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-request-v9-reply-v8 run=^TestCephOSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|ReplyV8|RequestV9|PGListFilter|Redirect|Fadvise|WatchDisconnect|WatchBlocklist|WatchExpiredReconnect|WatchNotifyRedelivery|WatchPermissions|EnforceSnapContext|ChecksumCompound)Integration$ since=19
 //ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-v8 run=^TestCephOSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|EnforceSnapContext|ChecksumCompound)Integration$
-//ceph:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 run=^TestCephOSDReplicatedPGIntegration$
-//ceph:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 run=^TestCephOSDReplicatedPGIntegration$
+//ceph:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 run=^TestCephOSD(ReplicatedPG|EnforceSnapContext)Integration$
+//ceph:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 run=^TestCephOSD(ReplicatedPG|EnforceSnapContext)Integration$
 //scenario:covers CLIENT to OSD
 func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 	if !isReplicatedPGFixtureProfile() {

@@ -401,7 +401,7 @@ type nativeMDSCephFSDataObject struct {
 // checks independently compare the OSD sequence with the MDS snap context.
 func matchesNativeSnapSequence(t testing.TB, seq *uint64, want uint64) bool {
 	t.Helper()
-	if testcluster.FixtureRelease(t).Number < 19 {
+	if testcluster.ReleaseOf(t, "oracle").Number < 19 {
 		return seq == nil
 	}
 	return seq != nil && *seq == want

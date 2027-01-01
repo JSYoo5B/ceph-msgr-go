@@ -16,7 +16,6 @@ import sys
 
 import osd_pool_oracle as pool
 
-SOURCE = pool.SOURCE_COMMIT
 HEADS = ("enforce-snap-control", "enforce-snap-enforced")
 SNAP_NAME = "enforce-snap-S"
 CHANGED = b"C\x00\xffenforced-snapshot"
@@ -87,7 +86,7 @@ def observe(rados, cluster, root, request):
         raise RuntimeError("bounded native LISTSNAPS failed")
     listing = json.loads(result.stdout)
     # The rados tool of Squid is the first to print seq (src/tools/rados/rados.cc).
-    seq = request["snap_id"] if native_env.observed_release("osd")["number"] >= 19 else None
+    seq = request["snap_id"] if native_env.observed_release("oracle")["number"] >= 19 else None
     if listing.get("name") != name or listing.get("seq") != seq:
         raise ValueError("native clone listing identity differs")
     states["list_snaps"] = listing
@@ -116,11 +115,12 @@ def main(argv):
                 or descriptor.get("snap_mode") != "pool" or descriptor.get("snap_seq") != request["snap_id"]
                 or [(s.get("snapid"), s.get("name")) for s in descriptor.get("pool_snaps", [])] != [(request["snap_id"], SNAP_NAME)]):
             raise ValueError("owned pool/snapshot identity differs")
-        identity = {"source_commit": SOURCE, "fsid": dump["fsid"], **request}
+        source = native_env.observed_release("oracle")["commit"]
+        identity = {"source_commit": source, "fsid": dump["fsid"], **request}
         native_identity = {"name": "client.test", "global_id": int(lib.rados_get_instance_id(cluster))}
         if not native_identity["global_id"]:
             raise ValueError("native identity missing")
-        result = {"schema_version": 1, "source_commit": SOURCE, "action": action, "identity": identity,
+        result = {"schema_version": 1, "source_commit": source, "action": action, "identity": identity,
                   "native_identity": native_identity, "pool_epoch": dump["epoch"],
                   "native_enforce_flag_available": False}
         if action == "ordinary-write":
