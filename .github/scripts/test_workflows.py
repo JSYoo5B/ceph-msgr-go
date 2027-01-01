@@ -33,6 +33,10 @@ def permissions(job):
     return dict(re.findall(r"([\w-]+): (\w+)", found[1])) if found else None
 
 
+# Even a skipped job reports a check, so guard its name, not its steps.
+EXTRA = "${{ github.event_name != 'pull_request' && 'Extra ' || '' }}"
+
+
 class Rules(unittest.TestCase):
     def test_nothing_starts_when_a_pull_request_is_merged(self):
         # The pull request has tested the commit that it merges.
@@ -45,14 +49,29 @@ class Rules(unittest.TestCase):
         for workflow, (names, noting) in git_flow.RELEASE_CHECKS.items():
             text = WORKFLOWS[workflow]
             self.assertIn("    branches: [develop, main, 'support/**']\n", text)
+            self.assertIn("pull_request", triggers(text))
+            prefix = EXTRA if workflow == "code.yml" else ""
             for name in names:
                 variant = re.fullmatch(r"(.*) \((.*)\)", name)  # one job of a matrix
                 if variant:
                     self.assertIn("- {name: %s, " % variant[2], text)
                     name = variant[1] + " (${{ matrix.name }})"
-                self.assertRegex(text, "\n    name: .*" + re.escape(name))
-            note = next(body for body in jobs(text).values() if "    name: %s\n" % noting in body)
+                if workflow == "tests.yml":
+                    self.assertIn("'%s'" % name, jobs(text)["result"])
+                else:
+                    self.assertIn("\n    name: " + prefix + name + "\n", text)
+            note = next(body for body in jobs(text).values() if "    name: %s%s\n" % (prefix, noting) in body)
             self.assertIn("title=Tested tree::$(git rev-parse 'HEAD^{tree}') for #$PULL into $BASE", note)
+
+    def test_no_other_job_reports_a_required_check(self):
+        required = {*git_flow.CODE, git_flow.INTEGRATION, git_flow.RELEASE, git_flow.REQUESTED}
+        for workflow, text in WORKFLOWS.items():
+            for job, body in jobs(text).items():
+                name = re.search("^    name: (.*)", body, re.MULTILINE)[1]
+                variants = re.findall(r"- \{name: ([^,]+),", body) or [""]
+                for variant in variants:
+                    with self.subTest(workflow=workflow, job=job, variant=variant):
+                        self.assertNotIn(name.replace("${{ matrix.name }}", variant), required)
 
     def test_no_command_is_cut_off_by_a_comment(self):
         # In a value on the line of its key, YAML reads " #" as a comment.
@@ -73,8 +92,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(required["refs/heads/develop"], common | {git_flow.INTEGRATION})
         self.assertEqual(required["refs/heads/main"], common | {git_flow.RELEASE})
         self.assertEqual(required[git_flow.SUPPORT], common | {git_flow.RELEASE})
-        self.assertIn("    name: ${{ (github.base_ref == 'main' || startsWith(github.base_ref, 'support/'))"
-                      " && '%s' || '%s' }}\n" % (git_flow.RELEASE, git_flow.INTEGRATION), WORKFLOWS["tests.yml"])
+        self.assertIn("    name: ${{ github.event_name != 'pull_request' && 'Selected tests' || "
+                      "(github.base_ref == 'main' || startsWith(github.base_ref, 'support/'))"
+                      " && '%s' || '%s' }}\n" % (git_flow.RELEASE, git_flow.INTEGRATION), jobs(WORKFLOWS["tests.yml"])["result"])
         self.assertIn("pull_request:*)       plan all --release all ;;", WORKFLOWS["tests.yml"])
 
     def test_names_are_plain(self):

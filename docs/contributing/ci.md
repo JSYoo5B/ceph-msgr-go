@@ -268,6 +268,9 @@ request tested the tree of the merge, with every job of every release (see
 [Check the evidence](releasing.md#check-the-evidence)).
 
 To rehearse, run the workflow Tests by hand with `all` and release `all`.
+Manual and scheduled runs report `Selected tests`. Code checks prefixes its
+required job names with `Extra ` on these events, even for skipped jobs.
+Only a pull request reports the check names that branch rules require.
 
 ## Code checks
 

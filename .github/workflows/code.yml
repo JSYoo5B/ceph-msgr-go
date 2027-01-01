@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   # The jobs below are required checks, so they appear in every run. A skipped
-  # job counts as passed.
+  # job counts as passed. Give even skipped jobs distinct names outside PRs.
   changes:
     name: Changed files
     runs-on: ubuntu-24.04
@@ -44,7 +44,7 @@ jobs:
           fi
 
   unit:
-    name: Unit tests
+    name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}Unit tests
     needs: changes
     if: ${{ github.event_name != 'schedule' && !cancelled() }}
     runs-on: ubuntu-24.04
@@ -59,7 +59,7 @@ jobs:
       - run: make test
 
   race:
-    name: Race detector
+    name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}Race detector
     needs: changes
     if: ${{ github.event_name != 'schedule' && !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
@@ -72,7 +72,7 @@ jobs:
       - run: make race
 
   lint:
-    name: Lint
+    name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}Lint
     needs: changes
     if: ${{ github.event_name != 'schedule' && !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
@@ -91,7 +91,7 @@ jobs:
 
   # Also for documents: the tests compare some of them with the source.
   scripts:
-    name: CI scripts
+    name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}CI scripts
     needs: changes
     if: ${{ github.event_name != 'schedule' && !cancelled() }}
     runs-on: ubuntu-24.04
@@ -116,7 +116,7 @@ jobs:
   # The oldest and the latest Go release that get security fixes. The library
   # also supports an older one, whose own advisories nobody fixes.
   vulncheck:
-    name: Vulnerabilities (${{ matrix.name }})
+    name: ${{ github.event_name != 'pull_request' && 'Extra ' || '' }}Vulnerabilities (${{ matrix.name }})
     needs: changes
     # A matrix job skipped by a job-level condition might report under its
     # unexpanded name, which would leave the required check pending. The job
