@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -475,5 +477,35 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 				t.Fatal("refused fresh MDS retained slot", count)
 			}
 		})
+	}
+}
+
+func TestResumeRechecksIdentityAfterTicketWait(t *testing.T) {
+	c, m, _, _ := reconnectSlotFixture(t, 0, 0)
+	c.core.Wake = make(chan struct{}, 1)
+	c.core.Changed = make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := clienttest.Go(func() (*messenger.Transport, error) {
+		return m.resumeTransport(ctx, messenger.ResumeState{GlobalID: m.globalID})
+	})
+	select {
+	case <-c.core.Wake:
+	case got := <-done:
+		t.Fatal("missing ticket bypassed renewal", got.Err)
+	case <-ctx.Done():
+		t.Fatal("no renewal request", ctx.Err())
+	}
+	c.core.Mu.Lock()
+	c.core.Auth = &cephx.Client{GlobalID: m.globalID + 1}
+	c.core.Signal()
+	c.core.Mu.Unlock()
+	select {
+	case got := <-done:
+		if got.Value != nil || !errors.Is(got.Err, ErrIdentityChanged) || !errors.Is(got.Err, transport.ErrAuthentication) {
+			t.Fatal("resume after new identity", got.Err)
+		}
+	case <-ctx.Done():
+		t.Fatal("resume did not recheck identity", ctx.Err())
 	}
 }

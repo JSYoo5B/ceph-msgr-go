@@ -535,3 +535,49 @@ func TestCephFSDispatchBeforeOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionControlRefusalsBeforeSend(t *testing.T) {
+	_, m, _, _ := reconnectSlotFixture(t, 0, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	options := SessionOptions{RenewInterval: time.Hour}
+	if s, err := m.OpenSession(ctx, options); s != nil || !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled open", err)
+	}
+	s := &Session{conn: m, state: SessionOpening}
+	if err := s.FlushJournal(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled flush", err)
+	}
+	if err := s.FlushJournal(t.Context()); !errors.Is(err, ErrSessionNotOpen) {
+		t.Fatal("flush before open", err)
+	}
+	s.state = SessionLost
+	s.err = errors.New("session lost")
+	if err := s.FlushJournal(t.Context()); !errors.Is(err, s.err) {
+		t.Fatal("flush after loss", err)
+	}
+	c := m.client.mdsConns()
+	c.unresolved = map[ceph.Address]bool{m.address: true}
+	bound, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if got, err := m.OpenSession(bound, options); got != nil || !errors.Is(err, ErrSessionActive) {
+		t.Fatal("unresolved address", err)
+	}
+	delete(c.unresolved, m.address)
+	c.sessionGeneration = ^uint64(0)
+	if got, err := m.OpenSession(bound, options); got != nil || err == nil || err.Error() != "ceph: MDS session generations exhausted" {
+		t.Fatal("exhausted generation", err)
+	}
+	if m.cephfs != nil || c.sessionGeneration != ^uint64(0) {
+		t.Fatal("refusal installed a session or wrapped its generation")
+	}
+}
+
+func TestSnapPushSequenceCannotWrap(t *testing.T) {
+	_, m, _, _ := reconnectSlotFixture(t, 0, 0)
+	s := &Session{conn: m, state: SessionOpen, push: ^uint64(0)}
+	m.cephfs = s
+	if err := m.dispatchMDSMessage(snapSplit()); !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "push sequence exhausted") || s.push != ^uint64(0) {
+		t.Fatal("snap push", s.push, err)
+	}
+}
