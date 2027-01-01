@@ -262,7 +262,7 @@ func TestConcurrentReconnectReservations(t *testing.T) {
 }
 
 func TestReconnectAdmission(t *testing.T) {
-	for _, name := range []string{"disabled", "options", "nil", "foreign client", "same connection", "open", "identity", "rank", "filesystem", "address", "multi reconnect", "foreign call", "retry exhausted"} {
+	for _, name := range []string{"disabled", "options", "nil", "foreign client", "same connection", "open", "identity", "rank", "filesystem", "address", "multi reconnect", "resend encoding", "foreign call", "retry exhausted"} {
 		t.Run(name, func(t *testing.T) {
 			c, m, lost, state := reconnectSlotFixture(t, 1, 0)
 			options := SessionOptions{RenewInterval: time.Hour}
@@ -300,9 +300,12 @@ func TestReconnectAdmission(t *testing.T) {
 			case "address":
 				m.address = lost.conn.address
 				want = ErrSessionActive
-			case "multi reconnect":
+			case "multi reconnect", "resend encoding":
 				lost.open.SupportedFeatures = bytes.Clone(lost.open.SupportedFeatures)
-				const bit = ceph.CephFSFeatureMultiReconnect
+				bit := ceph.CephFSFeatureMultiReconnect
+				if name == "resend encoding" {
+					bit = ceph.CephFSFeatureReplyEncoding
+				}
 				lost.open.SupportedFeatures[bit/8] &^= 1 << (bit % 8)
 				want = ErrRequestFeatures
 			case "foreign call":
