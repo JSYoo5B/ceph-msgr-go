@@ -356,10 +356,13 @@ func TestOSDReleaseRequests(t *testing.T) {
 			ctx := osdTestContext(t)
 			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if mon >= 19 && osd < 19 {
-				if o != nil || !errors.Is(err, ceph.ErrFeatures) {
-					t.Fatal("OSD missing SERVER_SQUID", err)
+				if o != nil || !errors.Is(err, ceph.ErrFeatures) || dials.Load() != 1 {
+					t.Fatal("OSD missing SERVER_SQUID", err, dials.Load())
 				}
-				return
+				// Only a fresh client can select v8 against the same peer.
+				profile = control.OSDProfileReplicatedPGReplyV8
+				c, peers, dials = osdCluster(t, mon, osd, profile)
+				o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			}
 			if err != nil {
 				t.Fatal(err)

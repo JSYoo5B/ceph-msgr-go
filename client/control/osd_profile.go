@@ -27,7 +27,11 @@ func validateOSDProfile(options Options) error {
 // cannot change on an existing client; an unknown value fails locally, and a
 // replicated profile without EnableOSD fails before network activity.
 // Dial refuses request v9 with ceph.ErrRelease when the minimum MON release
-// is below Squid, before returning a client. It never substitutes a v8 request.
+// is below Squid (19). This check covers only the MONs. Each osd.Open needs
+// SERVER_SQUID on its target OSD and returns ceph.ErrFeatures if missing.
+// Choose request v8 while any Quincy or Reef OSD can serve a request.
+// Both v8 profiles work with Quincy through Umbrella OSDs. A change of
+// profile requires a new client. There is no fallback on an existing one.
 //
 // The replicated profiles add RESEND_ON_SPLIT (the incarnation-2 mask
 // 1<<21|1<<57 it shares with RADOS_BACKOFF, OSDMAP_PG_UPMAP,

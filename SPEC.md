@@ -770,8 +770,20 @@ number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
 force-disabled modules, MDSMap extension 18 without quiesce membership and
 inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
 for those fields and supports both key types. No older Squid key policy is
-inferred. Refuse the v9 request profile at Dial on Quincy and Reef. The v8 profiles do
-not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
+inferred.
+
+### OSD request profiles
+
+Use request v8 (OSDProfileReplicatedPG or OSDProfileReplicatedPGReplyV8)
+while Quincy or Reef OSDs can still be targets. Both work from Quincy through
+Umbrella. Request v9 adds the empty trace context and requires Squid or
+later at every target OSD. Dial checks the MON minimum only and returns
+ceph.ErrRelease below 19 for v9. Each osd.Open independently requires
+SERVER_SQUID for v9 and returns ceph.ErrFeatures if the peer lacks it.
+The profile stays fixed across map changes. To switch, dial a new client.
+There is no automatic downgrade or replay.
+
+No profile gains CRUSH_MSR or SERVER_TENTACLE
 as a condition for client object I/O. SetAllocHint sends AllocHintLog
 (1024) unchanged. Tentacle defines CEPH_OSD_ALLOC_HINT_FLAG_LOG in
 src/include/rados.h. Squid, Reef and Quincy do not define that advisory bit,
