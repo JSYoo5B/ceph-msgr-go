@@ -33,11 +33,11 @@ func TakeReply(m message.Message, limit uint32, version uint16) (Reply, error) {
 func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (decoded Reply, decodeErr error) {
 	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
-		return r, err
+	limit = codec.Limit(limit)
+	// Raw evidence is part of the reply error contract. Check the size
+	// before taking ownership and validate the header after adoption.
+	if m.FrameSize() > uint64(limit) {
+		return r, wire.ErrLimit
 	}
 	// A secure frame can place all three segments in one allocation.
 	// Detach the front (including redirect views) from a large read and

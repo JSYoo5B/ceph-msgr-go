@@ -193,14 +193,9 @@ func decodeBackoffCursor(d *wire.Decoder, raw []byte) cephosd.PGCursor {
 func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr error) {
 	defer codec.AbortDecode("MOSDBackoff", &decoded, &decodeErr)
 	var b Backoff
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.OSDBackoffMessage}, limit); err != nil {
 		return b, err
-	}
-	if m.Type != ceph.OSDBackoffMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return b, message.ErrFrame
 	}
 	if err := codec.Compatible(m, 1, 1); err != nil {
 		return b, err

@@ -135,14 +135,9 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeErr error) {
 	defer codec.WrapDecode("Caps", &decodeErr)
 	var c cephmds.Caps
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return c, wire.ErrLimit
-	}
-	if m.Type != ceph.ClientCapsMessage || len(m.Data) != 0 {
-		return c, message.ErrFrame
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.ClientCapsMessage, Middle: true}, limit); err != nil {
+		return c, err
 	}
 	if err := codec.Compatible(m, 11, 13); err != nil {
 		return c, err

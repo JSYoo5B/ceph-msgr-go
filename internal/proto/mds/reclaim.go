@@ -45,19 +45,10 @@ func EncodeReclaim(uuid string, flags uint32) (message.Message, error) {
 func DecodeReclaimReply(m message.Message, limit uint32) (decoded cephmds.ReclaimReply, decodeErr error) {
 	defer codec.WrapDecode("ReclaimReply", &decodeErr)
 	var r cephmds.ReclaimReply
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return r, wire.ErrLimit
-	}
-	if m.Type != ceph.ClientReclaimReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return r, message.ErrFrame
-	}
-	if err := codec.Compatible(m, 1, 1); err != nil {
+	d, err := codec.ClientDecoder(m, codec.Header{Type: ceph.ClientReclaimReplyMessage, Version: 1, Compat: 1}, 1, limit)
+	if err != nil {
 		return r, err
 	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	r.Result = int32(d.U32())
 	r.Epoch = d.U32()
 	// No target addresses decode as nil.

@@ -129,16 +129,12 @@ func (reader mapReader) decodeMessage(m message.Message, limit uint32) (decoded 
 	limit = codec.Limit(limit)
 	h := codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}
 	if reader == rankMap {
-		if _, err := codec.ExactDecoder(m, h, limit); err != nil {
-			return result, err
-		}
+		_, decodeErr = codec.ExactDecoder(m, h, limit)
 	} else {
-		if err := codec.CheckFrame(m, h, limit); err != nil {
-			return result, err
-		}
-		if err := codec.Compatible(m, 2, 2); err != nil {
-			return result, err
-		}
+		_, decodeErr = codec.ClientDecoder(m, h, 2, limit)
+	}
+	if decodeErr != nil {
+		return result, decodeErr
 	}
 	raw := bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(raw, limit)

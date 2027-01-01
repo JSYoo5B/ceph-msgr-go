@@ -181,14 +181,9 @@ type WatchEvent struct {
 func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, decodeErr error) {
 	defer codec.AbortDecode("MWatchNotify", &decoded, &decodeErr)
 	var event WatchEvent
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.WatchNotifyMessage, Data: true}, limit); err != nil {
 		return event, err
-	}
-	if m.Type != ceph.WatchNotifyMessage || len(m.Middle) != 0 {
-		return event, message.ErrFrame
 	}
 	if err := codec.Compatible(m, 3, 3); err != nil {
 		return event, err

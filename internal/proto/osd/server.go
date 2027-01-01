@@ -144,14 +144,9 @@ func decodeOTEL(d *wire.Decoder, raw []byte) []byte {
 func DecodeServerRequest(m message.Message, limit uint32) (decoded ServerRequest, decodeErr error) {
 	defer codec.AbortDecode("MOSDOp", &decoded, &decodeErr)
 	var r ServerRequest
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, messageHeaderSize, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.OSDOpMessage, Data: true}, limit); err != nil {
 		return r, err
-	}
-	if m.Type != ceph.OSDOpMessage || len(m.Middle) != 0 {
-		return r, message.ErrFrame
 	}
 	if m.Version != 9 && m.Version != 8 {
 		return r, fmt.Errorf("%w: %w: header %d/%d, admitted 8/3 or 9/3", ErrRequestVersion, wire.ErrVersion, m.Version, m.CompatVersion)

@@ -152,14 +152,9 @@ func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
 func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.ClientSession, decodeErr error) {
 	defer codec.WrapDecode("ClientSession", &decodeErr)
 	var result cephmds.ClientSession
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return result, wire.ErrLimit
-	}
-	if m.Type != ceph.ClientSessionMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return result, message.ErrFrame
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.ClientSessionMessage}, limit); err != nil {
+		return result, err
 	}
 	if codec.Compatible(m, 1, 7) != nil || m.Version != 1 && m.Version != 5 && m.Version < 7 {
 		return result, wire.ErrVersion
