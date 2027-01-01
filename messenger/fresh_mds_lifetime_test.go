@@ -20,13 +20,15 @@ import (
 func TestFreshMDSHandshakeCancellationBeforeBanner(t *testing.T) {
 	client, peer := net.Pipe()
 	defer cleanuptest.Close(peer)
+	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	tr, err := testFreshMDS(ctx, client, ceph.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, nil)
 	if tr != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled setup returned a transport or lost its cause", err)
 	}
-	_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var one [1]byte
 	if _, err := peer.Read(one[:]); !errors.Is(err, io.EOF) {
 		t.Fatal("canceled setup retained its connection", err)

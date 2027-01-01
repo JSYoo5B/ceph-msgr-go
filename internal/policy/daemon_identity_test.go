@@ -164,6 +164,9 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		self := valid
 		mutate(&self)
 		client, server := net.Pipe()
+		if err := server.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		_, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{},
 			Role:    4,
 			PeerID:  PeerID(3),
@@ -173,9 +176,6 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 			Timeout: time.Second}, self)
 		if err == nil || err.Error() != "ceph messenger: invalid daemon identity" {
 			t.Fatalf("%s: expected invalid daemon identity, got %v", name, err)
-		}
-		if err := server.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-			t.Fatal(err)
 		}
 		if _, readErr := server.Read(make([]byte, 1)); !errors.Is(readErr, io.EOF) {
 			t.Fatalf("%s: connection left open", name)

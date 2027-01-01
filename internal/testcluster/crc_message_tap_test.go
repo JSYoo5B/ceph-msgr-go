@@ -3,6 +3,7 @@ package testcluster
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -21,8 +22,8 @@ func tapFrame(t *testing.T, f transport.Frame) []byte {
 }
 func TestCRCMessageTapFragmentedFramesFilterAuthAndOwnSnapshots(t *testing.T) {
 	local, peer := net.Pipe()
-	defer local.Close()
-	defer peer.Close()
+	defer cleanuptest.Close(local)
+	defer cleanuptest.Close(peer)
 	tap := &CRCMessageTapConn{Conn: local}
 	for _, c := range []net.Conn{local, peer} {
 		if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
