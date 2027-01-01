@@ -180,7 +180,7 @@ func (h *osdReply) answer(ctx context.Context, m message.Message) error {
 	}
 	h.state = daemon.ReplySending
 	h.mu.Unlock()
-	err := h.peer.send(ctx, m, nil)
+	err := h.peer.send(ctx, m)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err != nil && errors.Is(err, messenger.ErrNotSent) {
@@ -197,17 +197,9 @@ func (p *osdPeer) hasFeatures(mask uint64) bool { return p.features&mask == mask
 // bytes that cannot fit in limit, before they are converted or copied.
 func boundedElements(limit uint32, n int, each uint64) error {
 	if uint64(n) > uint64(limit)/each {
-		return daemon.NotSent(fmt.Errorf("%w: %d elements exceed the frame limit", wire.ErrLimit, n))
+		return fmt.Errorf("%w: %d elements exceed the frame limit", wire.ErrLimit, n)
 	}
 	return nil
-}
-
-// encodeError marks a local encoding refusal as never sent.
-func encodeError(err error) error {
-	if err == nil || errors.Is(err, messenger.ErrNotSent) {
-		return err
-	}
-	return daemon.NotSent(err)
 }
 
 // Reply sends the MOSDOpReply of op on the session it was received on, with
@@ -222,7 +214,7 @@ func (op *ClientOp) Reply(ctx context.Context, r ClientOpReply) error {
 		return ErrPeerFeature
 	}
 	if err := boundedElements(h.peer.limit, len(r.Operations), osdproto.ReplyOperationWireSize); err != nil {
-		return err
+		return daemon.NotSent(err)
 	}
 	reply := osdproto.ServerReply{
 		Object: r.Object, PG: osdproto.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Flags: r.Flags, Result: r.Result,
@@ -237,7 +229,7 @@ func (op *ClientOp) Reply(ctx context.Context, r ClientOpReply) error {
 	}
 	m, err := osdproto.EncodeServerReply(reply, h.transaction, h.peer.limit)
 	if err != nil {
-		return encodeError(err)
+		return daemon.NotSent(err)
 	}
 	if r.Priority != 0 {
 		m.Priority = r.Priority
@@ -257,7 +249,7 @@ func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, 
 	// exceeds the frame limit before anything is built.
 	m, err := command.CommandReplyFor(h.family, h.transaction, ceph.Result{Code: result, Message: status, Data: output}, h.peer.limit)
 	if err != nil {
-		return encodeError(err)
+		return daemon.NotSent(err)
 	}
 	return h.answer(ctx, m)
 }
@@ -277,9 +269,9 @@ func (s *PeerSession) SendBackoff(ctx context.Context, b ClientBackoff) error {
 	m, err := osdproto.EncodeBackoff(osdproto.Backoff{PG: osdproto.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard, MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID,
 		Begin: b.Begin, End: b.End}, s.peer.limit)
 	if err != nil {
-		return encodeError(err)
+		return daemon.NotSent(err)
 	}
-	return s.peer.send(ctx, m, nil)
+	return s.peer.send(ctx, m)
 }
 
 // ownedCursor gives a received backoff bound its own Raw bytes.
@@ -296,9 +288,9 @@ func (s *PeerSession) SendWatchNotify(ctx context.Context, n cephosd.WatchNotify
 	}
 	m, err := osdproto.EncodeWatchNotify(n, s.peer.limit)
 	if err != nil {
-		return encodeError(err)
+		return daemon.NotSent(err)
 	}
-	return s.peer.send(ctx, m, nil)
+	return s.peer.send(ctx, m)
 }
 
 // SendOSDMap sends an MOSDMap 4/3 on a public session. It needs PGID64,
@@ -307,9 +299,9 @@ func (s *PeerSession) SendWatchNotify(ctx context.Context, n cephosd.WatchNotify
 func (s *PeerSession) SendOSDMap(ctx context.Context, share MapShare) error {
 	m, err := share.encode(s.peer.features, s.peer.limit)
 	if err != nil {
-		return encodeError(err)
+		return daemon.NotSent(err)
 	}
-	return s.peer.send(ctx, m, nil)
+	return s.peer.send(ctx, m)
 }
 
 func (share MapShare) encode(features uint64, limit uint32) (message.Message, error) {

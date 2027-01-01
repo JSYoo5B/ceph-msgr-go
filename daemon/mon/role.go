@@ -1111,7 +1111,7 @@ func (l *Listener) Close() error {
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
 // messenger.ErrLinkOverflow. Inputs may be reused after return. SendOpen,
-// SendReport and SendUpdate confirm a local write only. A transport refusal
+// SendReport and SendUpdate confirm a local write only. A refusal before writing
 // wraps messenger.ErrNotSent and an uncertain write returns a
 // *messenger.OutcomeUnknownError. No operation reconnects or retries.
 type MgrSession struct {

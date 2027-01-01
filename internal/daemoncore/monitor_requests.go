@@ -37,7 +37,7 @@ func (s *MonitorSession[T]) request(ctx context.Context, m message.Message, err 
 		}
 		return daemon.NotSent(err)
 	}
-	return s.Send(ctx, m, nil)
+	return s.Send(ctx, m)
 }
 
 // SendCommand sends MMonCommand 1/1 with header TID transaction and the

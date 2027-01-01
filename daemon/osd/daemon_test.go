@@ -92,8 +92,13 @@ var testOSDPublic = []ceph.Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustPa
 
 func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string, methods ...messenger.Compression) *Daemon {
 	t.Helper()
+	return dialOSDWithLimit(t, f, id, 0, methods...)
+}
+
+func dialOSDWithLimit(t *testing.T, f *daemontest.FakeMon, id string, limit uint32, methods ...messenger.Compression) *Daemon {
+	t.Helper()
 	key, _ := clienttest.CredentialKey(t)
-	options := Options{Compression: methods, Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
+	options := Options{MaxFrameSize: limit, Compression: methods, Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
 		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
@@ -242,8 +247,13 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 // admitting every peer, for the OSD's MGR session.
 func testManager(t *testing.T) (*mgr.Daemon, presence.Listener) {
 	t.Helper()
+	return testManagerWithLimit(t, 0)
+}
+
+func testManagerWithLimit(t *testing.T, limit uint32) (*mgr.Daemon, presence.Listener) {
+	t.Helper()
 	o := daemontest.NewFakeMon(t).Options()
-	d, err := mgr.Dial(context.Background(), mgr.Options{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
+	d, err := mgr.Dial(context.Background(), mgr.Options{MaxFrameSize: limit, Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
 		KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, DialContext: o.DialContext})
 	if err != nil {
 		t.Fatal(err)
@@ -426,7 +436,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	for _, typ := range []uint16{0x2b, 0x62} {
 		for _, pair := range [][2]*HeartbeatSession{{server, client}, {client, server}} {
 			raw := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: 17, Front: []byte("raw")}
-			if err := pair[0].peer.send(daemontest.Bounded(t), raw, nil); err != nil {
+			if err := pair[0].peer.send(daemontest.Bounded(t), raw); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := pair[1].Next(daemontest.Bounded(t)); err != nil || got.Type != typ || got.Transaction != 17 || string(got.Front) != "raw" {

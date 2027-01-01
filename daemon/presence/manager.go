@@ -28,7 +28,8 @@ type ManagerOpen struct {
 }
 
 // Manager is an admitted daemon-to-MGR connection. Methods are safe for
-// concurrent use. The daemon closes it on shutdown or failure.
+// concurrent use. The daemon closes it on shutdown or failure. Refusals
+// before writing wrap messenger.ErrNotSent and the cause.
 type Manager[T any] interface {
 	// Generation is the daemon's local dial count. OSD shares this
 	// counter with dialed heartbeat sessions.

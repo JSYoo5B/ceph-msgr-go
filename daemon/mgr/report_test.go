@@ -467,7 +467,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	for _, r := range rows {
 		var err error
 		bytes := alloctest.Bytes(10, func() { err = r.send() })
-		if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, messenger.ErrNotSent) {
+		if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) || strings.Count(err.Error(), messenger.ErrNotSent.Error()) != 1 {
 			t.Errorf("%s: %v", r.field, err)
 		}
 		if bytes > r.maxBytes {

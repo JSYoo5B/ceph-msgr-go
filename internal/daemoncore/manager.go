@@ -39,18 +39,8 @@ type managerPeer[T any] struct {
 // send delivers message as MonitorSession sends do: nil once the frame
 // was written, ErrPeerExpired when the session had ended before the
 // write started, a messenger.OutcomeUnknownError when it started and then failed.
-func (p *managerPeer[T]) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	if cause := p.session.Err(); cause != nil {
-		return p.role.Expire(cause)
-	}
-	err = p.session.Deliver(ctx, message)
-	if errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
-		return p.role.Expire(p.session.Err())
-	}
-	return err
+func (p *managerPeer[T]) send(ctx context.Context, m message.Message) error {
+	return daemon.Deliver(ctx, p.session, m, p.role.Expire)
 }
 
 type ManagerSession[T any] struct {
@@ -165,12 +155,15 @@ func (s *ManagerSession[T]) Close() error {
 // config-defaults blobs.
 func (s *ManagerSession[T]) SendOpen(ctx context.Context, open presence.ManagerOpen) error {
 	message, err := mgr.EncodeMgrDaemonOpen(s.peer.role.Name, "", open.Config, open.ConfigDefaults, s.peer.limit)
-	return s.peer.send(ctx, message, err)
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return s.peer.send(ctx, message)
 }
 
 // SendReport commits the schema on a completed or uncertain write.
 func (s *ManagerSession[T]) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
-	return s.reports.Send(ctx, r, s.peer.limit, func(ctx context.Context, m message.Message) error { return s.peer.send(ctx, m, nil) })
+	return s.reports.Send(ctx, r, s.peer.limit, s.peer.send)
 }
 
 // ManagerReports serializes schema validation and delivery on one session.
@@ -195,11 +188,11 @@ func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, li
 	}
 	next := s.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
-		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err)
+		return daemon.NotSent(fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err))
 	}
 	message, err := mgr.EncodeMgrDaemonReport(r, limit)
 	if err != nil {
-		return err
+		return daemon.NotSent(err)
 	}
 	err = deliver(ctx, message)
 	var unknown *messenger.OutcomeUnknownError
@@ -210,6 +203,6 @@ func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, li
 }
 
 func (s *ManagerSession[T]) Limit() uint32 { return s.peer.limit }
-func SendManager[T any](s *ManagerSession[T], ctx context.Context, msg message.Message, err error) error {
-	return s.peer.send(ctx, msg, err)
+func SendManager[T any](ctx context.Context, s *ManagerSession[T], msg message.Message) error {
+	return s.peer.send(ctx, msg)
 }

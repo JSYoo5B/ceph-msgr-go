@@ -84,12 +84,7 @@ func (s *MgrSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) 
 		return err
 	}
 	defer release()
-	err = s.reports.Send(ctx, r, s.maxFrame, s.send)
-	var unknown *messenger.OutcomeUnknownError
-	if errors.Is(err, messenger.ErrLimitExceeded) && !errors.As(err, &unknown) && !errors.Is(err, messenger.ErrNotSent) {
-		return daemon.NotSent(err)
-	}
-	return err
+	return s.reports.Send(ctx, r, s.maxFrame, s.send)
 }
 
 func (s *MgrSession) routeReply(m message.Message) {

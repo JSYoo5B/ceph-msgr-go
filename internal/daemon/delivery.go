@@ -138,7 +138,28 @@ const (
 )
 
 // NotSent wraps cause as a refused send (messenger.ErrNotSent).
-func NotSent(cause error) error { return fmt.Errorf("%w: %w", messenger.ErrNotSent, cause) }
+func NotSent(cause error) error {
+	if errors.Is(cause, messenger.ErrNotSent) {
+		return cause
+	}
+	return fmt.Errorf("%w: %w", messenger.ErrNotSent, cause)
+}
+
+// Deliver writes to a lossy peer. Keep uncertain writes distinct from
+// refusals when shutdown races the writer.
+func Deliver(ctx context.Context, s *messenger.Session, m message.Message, expire func(error) error) error {
+	if cause := s.Err(); cause != nil {
+		return expire(cause)
+	}
+	err := s.Deliver(ctx, m)
+	var unknown *messenger.OutcomeUnknownError
+	if err != nil && !errors.As(err, &unknown) && errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil {
+		if cause := s.Err(); cause != nil {
+			return expire(cause)
+		}
+	}
+	return err
+}
 
 // Len returns the number of undelivered messages.
 func (q *Queue[T]) Len() int {

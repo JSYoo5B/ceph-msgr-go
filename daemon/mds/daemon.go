@@ -467,7 +467,8 @@ func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, transport
 }
 
 // MonitorSession is a handle bound to one admitted MON session of a
-// Daemon. Sends through it follow mgr.MonitorSession.SendReport: refused
+// Daemon. Refusals before writing wrap messenger.ErrNotSent and the cause.
+// Sends through it follow mgr.MonitorSession.SendReport: refused
 // with ErrMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: a beacon reply, if any, arrives
 // through Next), a messenger.OutcomeUnknownError when the write started and then
@@ -511,12 +512,6 @@ func (s *MonitorSession) Next(ctx context.Context) (ControlMessage, error) {
 	return s.monitor.Next(ctx)
 }
 
-func (s *MonitorSession) limit() uint32 { return s.monitor.Limit() }
-
-func (s *MonitorSession) send(ctx context.Context, message message.Message, err error) error {
-	return s.monitor.Send(ctx, message, err)
-}
-
 // Subscribe sends MMonSubscribe 3/1 for exactly items (a stock MDS
 // subscribes to mdsmap, then mgrmap and, through its Objecter, osdmap); the
 // MON keeps the session's other subscriptions. The MON answers an MDS's
@@ -538,10 +533,9 @@ func (s *MonitorSession) Subscribe(ctx context.Context, items []cephmon.Subscrib
 // Next.
 func (s *MonitorSession) SendBeacon(ctx context.Context, b cephmds.Beacon) error {
 	if gid := s.daemon.Identity().GlobalID; b.GlobalID != gid {
-		return fmt.Errorf("%w: beacon %d, daemon %d", ErrBeaconIdentity, b.GlobalID, gid)
+		return daemon.NotSent(fmt.Errorf("%w: beacon %d, daemon %d", ErrBeaconIdentity, b.GlobalID, gid))
 	}
-	message, err := mdsproto.EncodeBeacon(b, s.limit())
-	return s.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, s.monitor, b, mdsproto.EncodeBeacon)
 }
 
 // SendLoadTargets sends MMDSLoadTargets 1/1: a global ID and the ranks it
@@ -549,8 +543,7 @@ func (s *MonitorSession) SendBeacon(ctx context.Context, b cephmds.Beacon) error
 // for a GID that holds a rank and answers nothing
 // (MDSMonitor::preprocess_offload_targets).
 func (s *MonitorSession) SendLoadTargets(ctx context.Context, t cephmds.LoadTargets) error {
-	message, err := mdsproto.EncodeLoadTargets(t, s.limit())
-	return s.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, s.monitor, t, mdsproto.EncodeLoadTargets)
 }
 
 // SendRemoveSnaps sends MRemoveSnaps 1/1: snapshot IDs by pool. A stock MON
@@ -558,8 +551,7 @@ func (s *MonitorSession) SendLoadTargets(ctx context.Context, t cephmds.LoadTarg
 // on this session, which negotiates the SERVER_OCTOPUS mask the answer
 // needs (OSDMonitor::preprocess_remove_snaps).
 func (s *MonitorSession) SendRemoveSnaps(ctx context.Context, r cephmds.RemoveSnaps) error {
-	message, err := mdsproto.EncodeRemoveSnaps(r, s.limit())
-	return s.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, s.monitor, r, mdsproto.EncodeRemoveSnaps)
 }
 
 // SendLog writes 1 to 65536 entries within the frame limit, supplying

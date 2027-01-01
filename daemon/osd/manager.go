@@ -67,18 +67,8 @@ func osdPeerExpired(cause error) error {
 // send delivers message as MonitorSession sends do: nil once the frame
 // was written, ErrPeerExpired when the session had ended before the
 // write started, a messenger.OutcomeUnknownError when it started and then failed.
-func (p *osdPeer) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	if cause := p.session.Err(); cause != nil {
-		return osdPeerExpired(cause)
-	}
-	err = p.session.Deliver(ctx, message)
-	if errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
-		return osdPeerExpired(p.session.Err())
-	}
-	return err
+func (p *osdPeer) send(ctx context.Context, m message.Message) error {
+	return daemon.Deliver(ctx, p.session, m, osdPeerExpired)
 }
 
 func (p *osdPeer) next(ctx context.Context) (ControlMessage, error) {
@@ -159,5 +149,8 @@ type managerSession struct {
 
 func (m *managerSession) SendPGStats(ctx context.Context, s cephmgr.PGStatsData) error {
 	msg, err := mgr.EncodePGStatsRaw(s, m.Limit())
-	return daemoncore.SendManager(m.ManagerSession, ctx, msg, err)
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return daemoncore.SendManager(ctx, m.ManagerSession, msg)
 }

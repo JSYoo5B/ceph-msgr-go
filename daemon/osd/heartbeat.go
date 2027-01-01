@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"net"
 	"net/netip"
 	"slices"
@@ -147,10 +148,14 @@ func (h *HeartbeatSession) Next(ctx context.Context) (ControlMessage, error) {
 	return h.peer.next(ctx)
 }
 
-// SendPing sends p as MOSDPing 5/4, every field as given.
+// SendPing sends p as MOSDPing 5/4, every field as given. A refusal
+// before writing wraps messenger.ErrNotSent and the cause.
 func (h *HeartbeatSession) SendPing(ctx context.Context, p cephosd.OSDPing) error {
 	message, err := osdproto.EncodeOSDPing(p, h.peer.limit)
-	return h.peer.send(ctx, message, err)
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return h.peer.send(ctx, message)
 }
 
 // Close ends the session and joins its workers. A stock peer sees a

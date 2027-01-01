@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -247,5 +248,20 @@ func TestScopedDialsAndManagerFailures(t *testing.T) {
 	_, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{{Type: 1, Endpoint: a.Endpoint}, {Type: 2}, a, b}, SecretID: 6, Secret: key})
 	if !errors.Is(err, first) || !errors.Is(err, second) || !slices.Equal(seen, []string{"[fe80::1%4]:1234", "[fe80::1%4]:1234", "[fe80::1%7]:1234"}) {
 		t.Fatalf("dials %v, causes %v", seen, err)
+	}
+}
+
+func TestMonManagerContentRefusals(t *testing.T) {
+	ctx, s, _ := monManagerPair(t)
+	s.maxFrame = 64
+	for name, err := range map[string]error{
+		"open":        s.SendOpen(ctx, MgrOpen{Config: make([]byte, 65)}),
+		"update":      s.SendUpdate(ctx, "a", nil),
+		"schema":      s.SendReport(ctx, cephmgr.MgrDaemonReport{Packed: []byte{1}}),
+		"report size": s.SendReport(ctx, cephmgr.MgrDaemonReport{Packed: []byte{1, 1, 0, 0, 0, 0}}),
+	} {
+		if !errors.Is(err, messenger.ErrNotSent) || strings.Count(err.Error(), messenger.ErrNotSent.Error()) != 1 {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

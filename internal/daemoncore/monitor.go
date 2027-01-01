@@ -19,6 +19,7 @@ import (
 // and delegates the rest here.
 type MonitorSession[T any] struct {
 	daemon     *Daemon
+	FrameLimit uint32
 	session    *messenger.Session
 	Delivery   any // Session-local queue or role-specific inbox.
 	generation uint64
@@ -39,7 +40,7 @@ func OpenMonitor[T any](ctx context.Context, d *Daemon, expire func(error) error
 	if err != nil {
 		return nil, err
 	}
-	s := &MonitorSession[T]{daemon: d, session: h.Session, generation: h.Generation, endpoint: h.Endpoint, features: h.Features, expire: expire}
+	s := &MonitorSession[T]{daemon: d, FrameLimit: d.options.MaxFrameSize, session: h.Session, generation: h.Generation, endpoint: h.Endpoint, features: h.Features, expire: expire}
 	if h.Inbound != nil {
 		s.Delivery = h.Inbound
 	}
@@ -69,15 +70,20 @@ func (s *MonitorSession[T]) Next(ctx context.Context) (T, error) {
 }
 
 // Limit is the daemon's frame limit, the bound of every encoded send.
-func (s *MonitorSession[T]) Limit() uint32 { return s.daemon.options.MaxFrameSize }
+func (s *MonitorSession[T]) Limit() uint32 { return s.FrameLimit }
 
-// Send writes message on the session through MonitorSend with the role's
-// expire, unless err, the refusal of its encoding, is set.
-func (s *MonitorSession[T]) Send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
+// Send writes an encoded message on the bound MON session.
+func (s *MonitorSession[T]) Send(ctx context.Context, message message.Message) error {
 	return s.daemon.MonitorSend(ctx, s.session, message, s.expire)
+}
+
+// SendMonitor encodes role-specific content before entering the writer.
+func SendMonitor[T, V any](ctx context.Context, s *MonitorSession[T], v V, encode func(V, uint32) (message.Message, error)) error {
+	m, err := encode(v, s.Limit())
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return s.Send(ctx, m)
 }
 
 // Subscribe sends MMonSubscribe for exactly items with the daemon's
@@ -86,10 +92,7 @@ func (s *MonitorSession[T]) Send(ctx context.Context, message message.Message, e
 // such a refusal happens before anything is sent.
 func (s *MonitorSession[T]) Subscribe(ctx context.Context, items []cephmon.SubscribeItem, refuse func(error) error) error {
 	message, err := mon.SubscribeItems(items, s.daemon.options.Hostname, s.Limit())
-	if refuse != nil {
-		err = refuse(err)
-	}
-	return s.Send(ctx, message, err)
+	return s.request(ctx, message, err, refuse)
 }
 
 // SubscribeMonMap is the MonitorSubscribe of a role whose daemon subscribes

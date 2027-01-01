@@ -458,7 +458,8 @@ func pushOSD(queue *daemon.Queue[ControlMessage], out ControlMessage, m message.
 }
 
 // MonitorSession is a handle bound to one admitted MON session of a
-// Daemon. Sends through it follow mgr.MonitorSession.SendReport: refused
+// Daemon. Refusals before writing wrap messenger.ErrNotSent and the cause.
+// Sends through it follow mgr.MonitorSession.SendReport: refused
 // with ErrMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: most OSD control messages have no
 // reply), a messenger.OutcomeUnknownError when the write started and then failed.
@@ -499,10 +500,6 @@ func (m *MonitorSession) Done() <-chan struct{} { return m.monitor.Done() }
 // the session's cause. ctx bounds only this wait.
 func (m *MonitorSession) Next(ctx context.Context) (ControlMessage, error) {
 	return m.monitor.Next(ctx)
-}
-
-func (m *MonitorSession) send(ctx context.Context, message message.Message, err error) error {
-	return m.monitor.Send(ctx, message, err)
 }
 
 // Subscribe sends MMonSubscribe for exactly items (a stock OSD subscribes
@@ -564,79 +561,66 @@ func osdContent(err error) error {
 // without ordering checks. All zeros sends two 0..0 ranges and does
 // not select the client's latest-full-map operation.
 func (m *MonitorSession) GetOSDMaps(ctx context.Context, request osdclient.MapRequest) error {
-	return m.send(ctx, mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast), nil)
+	return m.monitor.Send(ctx, mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast))
 }
-
-func (m *MonitorSession) limit() uint32 { return m.monitor.Limit() }
 
 // SendBoot sends MOSDBoot 7/7. OSDFeatures is the consumer's claim, carried
 // unchanged; a stock MON ignores a boot whose claim lacks the full
 // SERVER_REEF (Tentacle) or SERVER_SQUID (Umbrella) mask and logs
 // why (OSDMonitor::preprocess_boot).
 func (m *MonitorSession) SendBoot(ctx context.Context, b cephosd.OSDBoot) error {
-	message, err := osdproto.EncodeOSDBoot(b, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, b, osdproto.EncodeOSDBoot)
 }
 
 // SendAlive sends MOSDAlive 1/1.
 func (m *MonitorSession) SendAlive(ctx context.Context, a cephosd.OSDAlive) error {
-	message, err := osdproto.EncodeOSDAlive(a, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, a, osdproto.EncodeOSDAlive)
 }
 
 // SendFailure sends MOSDFailure 4/4: a failure report, or with
 // cephosd.OSDFailureAlive the cancellation of one.
 func (m *MonitorSession) SendFailure(ctx context.Context, f cephosd.OSDFailure) error {
-	message, err := osdproto.EncodeOSDFailure(f, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, f, osdproto.EncodeOSDFailure)
 }
 
 // SendMarkMeDown sends MOSDMarkMeDown 4/3. With RequestAck the MON echoes
 // it, delivered through Next.
 func (m *MonitorSession) SendMarkMeDown(ctx context.Context, r cephosd.OSDMarkMeDown) error {
-	message, err := osdproto.EncodeOSDMarkMeDown(r, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, r, osdproto.EncodeOSDMarkMeDown)
 }
 
 // SendMarkMeDead sends MOSDMarkMeDead 1/1.
 func (m *MonitorSession) SendMarkMeDead(ctx context.Context, r cephosd.OSDMarkMeDead) error {
-	message, err := osdproto.EncodeOSDMarkMeDead(r, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, r, osdproto.EncodeOSDMarkMeDead)
 }
 
 // SendFull sends MOSDFull 1/1.
 func (m *MonitorSession) SendFull(ctx context.Context, f cephosd.OSDFull) error {
-	message, err := osdproto.EncodeOSDFull(f, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, f, osdproto.EncodeOSDFull)
 }
 
 // SendBeacon sends MOSDBeacon 3/1.
 func (m *MonitorSession) SendBeacon(ctx context.Context, b cephosd.OSDBeacon) error {
-	message, err := osdproto.EncodeOSDBeacon(b, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, b, osdproto.EncodeOSDBeacon)
 }
 
 // SendPGTemp sends MOSDPGTemp 2/1; entries in ascending PG order.
 func (m *MonitorSession) SendPGTemp(ctx context.Context, t cephosd.OSDPGTemp) error {
-	message, err := osdproto.EncodeOSDPGTemp(t, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, t, osdproto.EncodeOSDPGTemp)
 }
 
 // SendPGCreated sends MOSDPGCreated 1/1.
 func (m *MonitorSession) SendPGCreated(ctx context.Context, c cephosd.OSDPGCreated) error {
-	message, err := osdproto.EncodeOSDPGCreated(c, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, c, osdproto.EncodeOSDPGCreated)
 }
 
 // SendPGReadyToMerge sends MOSDPGReadyToMerge 1/1.
 func (m *MonitorSession) SendPGReadyToMerge(ctx context.Context, r cephosd.OSDPGReadyToMerge) error {
-	message, err := osdproto.EncodeOSDPGReadyToMerge(r, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, r, osdproto.EncodeOSDPGReadyToMerge)
 }
 
 // GetPurgedSnaps sends MMonGetPurgedSnaps 1/1; the reply arrives through
 // Next.
 func (m *MonitorSession) GetPurgedSnaps(ctx context.Context, g cephosd.MonGetPurgedSnaps) error {
-	message, err := osdproto.EncodeMonGetPurgedSnaps(g, m.limit())
-	return m.send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, g, osdproto.EncodeMonGetPurgedSnaps)
 }
