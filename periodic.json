@@ -92,6 +92,12 @@
   }
  },
  "18.2.7": {
+  "TestCephOSDSetChunkGoIntegration ip_family=6 osd=1 osd_store=bluestore": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 116
+  },
   "TestCephRBDJournalErasureFencedPendingHoldIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-fenced-pending-hold": {
    "last": "2026-12-30",
    "result": "pass",
@@ -324,6 +330,12 @@
    "runs": 1,
    "seconds": 257
   },
+  "TestCephMDSCommandsIntegration ip_family=6 osd=1 mds_fresh=1 mds_commands=1": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 159
+  },
   "TestCephMDSMapsRecoveryIntegration ip_family=6 osd=1 osd_profile=replicated-pg-v8": {
    "last": "2026-12-30",
    "result": "pass",
@@ -440,6 +452,18 @@
    "runs": 1,
    "seconds": 399
   },
+  "TestCephOSDErasureRecoveryBackfillIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-recovery-paths": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 202
+  },
+  "TestCephRBDJournalErasureMultiPGHoldIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 108
+  },
   "TestCephRBDJournalErasurePendingHoldIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-erasure-pending-hold": {
    "last": "2026-12-30",
    "result": "pass",
@@ -513,6 +537,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 126
+  },
+  "TestCephRBDJournalReplicaHoldIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-replica-hold": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 184
   }
  },
  "20.2.5": {
@@ -716,6 +746,12 @@
    "runs": 1,
    "seconds": 252
   },
+  "TestCephMDSCephFSWaitingFlockRecoveryIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-held-flock-wait": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 386
+  },
   "TestCephMDSSessionRetryIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 mds_fresh=1 capabilities=mds-session-retry": {
    "last": "2026-12-31",
    "result": "pass",
@@ -740,6 +776,12 @@
    "runs": 1,
    "seconds": 63
   },
+  "TestCephMonPeerSessionIntegration": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 43
+  },
   "TestCephMonRoleIntegration key_type=aes connection_mode=crc ip_family=6": {
    "last": "2026-12-30",
    "result": "pass",
@@ -752,11 +794,23 @@
    "runs": 1,
    "seconds": 148
   },
+  "TestCephOSDCopyFromChunkSourceRemovalIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 190
+  },
   "TestCephOSDCopyFromMultiChunkPrimaryLossIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8": {
    "last": "2026-12-30",
    "result": "pass",
    "runs": 1,
    "seconds": 169
+  },
+  "TestCephOSDCopyFromThreeChunkLossIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 209
   },
   "TestCephOSDErasureOptimizedK2M2DegradedWaitAtDyingPrimaryIntegration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width": {
    "last": "2027-01-01",
@@ -775,6 +829,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 97
+  },
+  "TestCephOSDErasureOptimizedK3M1UnsupportedOperationsIntegration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 91
   },
   "TestCephOSDErasureOptimizedK4M2CopyFromChunksIntegration osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six": {
    "last": "2026-12-30",
@@ -892,6 +952,12 @@
    "runs": 1,
    "seconds": 101
   },
+  "TestCephMDSRoleReplayIntegration osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 148
+  },
   "TestCephMDSRoleStockClientIntegration osd=1 capabilities=mds-role-control,mds-role-fuse,mgr-daemon-control,mgr-peer-mds": {
    "last": "2026-12-30",
    "result": "pass",
@@ -916,11 +982,29 @@
    "runs": 1,
    "seconds": 134
   },
+  "TestCephOSDClientNetworksIntegration osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-client-networks": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 57
+  },
+  "TestCephOSDCopyFromMultiChunkPrimaryLossIntegration key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 since=20": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 165
+  },
   "TestCephOSDErasureK2M2MDSRoleDataIntegration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=mds-role-control,mds-role-data,mgr-daemon-control,mgr-peer-mds since=20": {
    "last": "2026-12-30",
    "result": "pass",
    "runs": 1,
    "seconds": 134
+  },
+  "TestCephOSDErasureOptimizedK2M2PartialWritePrimaryReplacementShardHistoryIntegration osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-pg-interval,osd-shard-history": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 205
   },
   "TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureIntegration osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six": {
    "last": "2026-12-31",
@@ -933,6 +1017,12 @@
    "result": "pass",
    "runs": 1,
    "seconds": 176
+  },
+  "TestCephOSDReplicatedPGIntegration ip_family=6 osd=1 osd_profile=replicated-pg-reply-v8 run=^TestCephOSD(ReplicatedPG|PGListV8|Backoff(LateAck)?|WatchReconnect|Split|SplitResubmit|ReplyV8|EnforceSnapContext|ChecksumCompound)Integration$": {
+   "last": "2027-01-01",
+   "result": "pass",
+   "runs": 1,
+   "seconds": 231
   },
   "TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8": {
    "last": "2026-12-31",
