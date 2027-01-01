@@ -72,12 +72,12 @@ const (
 	// redirects, replay requests or establish general CRUSH/EC compatibility.
 	OSDProfileReplicatedPGReplyV8
 	// OSDProfileReplicatedPGRequestV9ReplyV8 uses untraced v9/compat3 requests
-	// and strict v8/compat2 replies with explicit replicated placement. The
+	// and strict v8/compat2 replies with explicit PG placement. The
 	// request carries the canonical empty OTEL envelope (version 1, compat 1,
 	// length 1, is_valid false), as a native build without Jaeger sends it;
 	// nonempty trace input, CRUSH, automatic routing and uncertain-request
-	// replay are not provided. PG and scrub listings carry the caller's
-	// erasure-coded shard in spg_t as in v8.
+	// replay are not provided. Object requests, PG listings and scrub
+	// listings carry the caller's erasure-coded shard in spg_t as in v8.
 	OSDProfileReplicatedPGRequestV9ReplyV8
 )
 
