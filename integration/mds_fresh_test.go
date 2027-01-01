@@ -55,6 +55,7 @@ func mdsFreshConnectionMode(profile string) (messenger.ConnectionMode, error) {
 }
 
 type nativeMDSFresh struct {
+	MDSSource      string `json:"mds_source_commit"`
 	Source         string `json:"source_commit"`
 	Token          string `json:"token"`
 	FSID           string `json:"fsid"`
@@ -324,7 +325,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	}
 	identity := os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY")
 	token, tokenErr := hex.DecodeString(oracle.Token)
-	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSCID < 0 || oracle.FSName == "" || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
+	if oracle.Source != testcluster.ReleaseOf(t, "mon").Commit || oracle.MDSSource != testcluster.ReleaseOf(t, "mds."+oracle.MDS.Name).Commit || tokenErr != nil || len(token) != 16 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSCID < 0 || oracle.FSName == "" || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
 		t.Fatal("owned active-rank MDS fresh oracle identity or provenance differs")
 	}
 	endpoint, err := netip.ParseAddrPort(oracle.MDS.Endpoint)
@@ -355,7 +356,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence := mdsFreshEvidence{Source: testcluster.FixtureRelease(t).Commit, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
+	evidence := mdsFreshEvidence{Source: oracle.MDSSource, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
 		NativeIdentityMeaning: "native owned map identifies the daemon GID; ServerIdent identifies active rank 0; the MDS service key is shared and is not cryptographic proof of an individual daemon GID"}
 	defer func() {
 		data, err := json.Marshal(evidence)

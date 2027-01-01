@@ -42,6 +42,7 @@ type mdsFreshDaemon struct {
 	Nonce       uint32            `json:"nonce"`
 }
 type mdsFreshOracle struct {
+	MDSSource      string                  `json:"mds_source_commit"`
 	Source         string                  `json:"source_commit"`
 	Token          string                  `json:"token"`
 	FSID           string                  `json:"fsid"`
@@ -204,7 +205,7 @@ func parseMDSFreshOracle(p profile, token, name, identity string, owned map[stri
 		return result, errors.New("MDS fresh requires exactly one advertised v2 address of the selected family")
 	}
 	info.Addresses = info.Addrs.Vector
-	return mdsFreshOracle{Source: p.release().Commit, Token: token, FSID: p.fsid, FSCID: fs.ID, FSName: name,
+	return mdsFreshOracle{Source: p.release().Commit, MDSSource: p.roleRelease(mdsCeph).Commit, Token: token, FSID: p.fsid, FSCID: fs.ID, FSName: name,
 		FSMapEpoch: directory.Epoch, MDSMapEpoch: m.Epoch, MetadataPool: m.MetadataPool, DataPools: m.DataPools,
 		ClientIdentity: identity, MDS: info.mdsFreshDaemon, Filesystem: bytes.Clone(get), FSDump: bytes.Clone(dump)}, nil
 }
@@ -513,7 +514,7 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 		Sessions   []cephfssession.Session `json:"sessions"`
 		Filesystem json.RawMessage         `json:"filesystem"`
 		FSDump     json.RawMessage         `json:"fs_dump"`
-	}{c.profile.release().Commit, s.token, id, current.FSID, current.FSCID, current.FSName, current.MDS.GID, 0, gid, gids, presentIDs, present, sessions, current.Filesystem, current.FSDump}
+	}{c.profile.release().Commit, s.token, id, current.FSID, current.FSCID, current.FSName, current.MDS.GID, current.MDS.Rank, gid, gids, presentIDs, present, sessions, current.Filesystem, current.FSDump}
 	if err := writeMDSFreshJSON(out, "mds-fresh-session-result.json", result); err != nil {
 		return err
 	}

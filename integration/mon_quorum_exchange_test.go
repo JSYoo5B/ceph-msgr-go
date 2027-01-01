@@ -34,7 +34,8 @@ func verifyMonQuorum(t *testing.T, ctx context.Context, p *mon.Peer, dir string)
 		t.Fatal("unexpected stock voter")
 	}
 	gen := id.Generation
-	voterRelease := testcluster.ReleaseOf(t, "mon").Number
+	// The private stock voter runs inside the oracle container.
+	voterRelease := testcluster.ReleaseOf(t, "oracle").Number
 	fsid := plan.FSID
 	var proposal, epoch uint32
 	var pn uint64
