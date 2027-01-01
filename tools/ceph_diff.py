@@ -5,7 +5,11 @@ Uses Python's standard library. Sources stay in memory; reports go to stdout.
 Changed files require review and interoperability tests, not automatic porting.
 """
 
+import native_builder
 import native_env
+import wire_layouts as wire
+from pathlib import Path
+from functools import lru_cache
 import argparse
 import concurrent.futures
 import datetime
@@ -154,6 +158,7 @@ def resolve(ref):
     return sha
 
 
+@lru_cache(maxsize=2048)
 def source(sha, path):
     return fetch(f"https://raw.githubusercontent.com/ceph/ceph/{sha}/{path}", allow_missing=True)
 
@@ -182,12 +187,79 @@ def compare(area, path, base, head):
             "head_url": f"https://github.com/ceph/ceph/blob/{head}/{path}"}
 
 
+def wire_report(base, head, read=source):
+    known = json.loads((wire.HERE / "wire_changes.json").read_text())
+    def inspect(item):
+        scope, path = item
+        before, after = read(base, path), read(head, path)
+        if before is None and after is None:
+            if path == "src/mon/MgrMap.cc":
+                return []
+            raise ValueError(f"missing {path} on both sides")
+        if before == after:
+            return []
+        changes = list(wire.differences(path, before, after, known))
+        if not changes:
+            changes = [dict(path=path, field="source", before=describe(before), after=describe(after), issue=None)]
+        return [dict(scope=scope, **change) for change in changes]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        return [change for group in pool.map(inspect, wire.paths()) for change in group]
+
+
+def show_wire(base, head, as_json):
+    changes = wire_report(base, head)
+    if as_json:
+        print(json.dumps(dict(base=base, head=head, changes=changes), indent=2))
+        return
+    print(f"### {base} → {head}")
+    for scope in ("client", "daemon"):
+        rows = [r for r in changes if r["scope"] == scope]
+        source_only = [r["path"] for r in rows if r["field"] == "source"]
+        print(f"\n**{scope}**\n")
+        for row in rows:
+            if row["field"] == "source":
+                continue
+            state = "known #" + str(row["issue"]) if row["issue"] else "new"
+            print(f"- {state} `{row['path']}` {row['field']} `{row['before']}` → `{row['after']}`")
+        if source_only:
+            print("\nOther edits requiring inspection  " + ", ".join(source_only))
+        if not rows:
+            print("No changed files in scope.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("head", help="upstream tag, branch or commit to inspect")
+    parser.add_argument("--check-layouts", action="store_true", help="verify pinned source versions against the layout table")
+    parser.add_argument("--source-root", type=Path, help="local <producer>/ceph-<commit> trees for --check-layouts")
+    parser.add_argument("--wire", action="store_true", help="compare message and structure versions and features")
+    parser.add_argument("--weekly", action="store_true", help="compare main and the latest stable patches")
+    parser.add_argument("head", nargs="?", help="upstream tag, branch or commit to inspect")
     parser.add_argument("--base", default=REFERENCE, help="comparison base (default: pinned reference commit)")
     parser.add_argument("--json", action="store_true", help="include hashes for every watched path")
     args = parser.parse_args()
+    if args.check_layouts:
+        @lru_cache(maxsize=None)
+        def read(producer, path):
+            sha = native_builder.PRODUCERS[producer]["commit"]
+            if not args.source_root:
+                return source(sha, path)
+            file = args.source_root / producer / ("ceph-" + sha) / path
+            return file.read_bytes() if file.is_file() else None
+        print(f"Verified {wire.check_layouts(read)} message headers and all structure versions")
+        return 0
+    if args.weekly:
+        tags = wire.newest()
+        base = resolve(tags[-1])
+        for ref in ["main", *tags[:-1]]:
+            if not args.json:
+                print(f"## {tags[-1]} against {ref}")
+            show_wire(base, resolve(ref), args.json)
+        return 0
+    if not args.head:
+        parser.error("a head ref or --weekly is required")
+    if args.wire:
+        show_wire(resolve(args.base), resolve(args.head), args.json)
+        return 0
     started = time.monotonic()
     base, head = resolve(args.base), resolve(args.head)
     paths = [(area, path) for area, paths in GROUPS.items() for path in paths]

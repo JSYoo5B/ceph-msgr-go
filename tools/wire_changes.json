@@ -1,0 +1,46 @@
+[
+  {
+    "path": "src/messages/MMDSScrub.h",
+    "field": "HEAD_VERSION",
+    "before": [
+      "1"
+    ],
+    "after": [
+      "2"
+    ],
+    "issue": 1063
+  },
+  {
+    "path": "src/messages/MMDSScrub.h",
+    "field": "COMPAT_VERSION",
+    "before": [
+      "1"
+    ],
+    "after": [
+      "2"
+    ],
+    "issue": 1063
+  },
+  {
+    "path": "src/messages/MMDSScrub.h",
+    "field": "HEAD_VERSION",
+    "before": [
+      "2"
+    ],
+    "after": [
+      "1"
+    ],
+    "issue": 1063
+  },
+  {
+    "path": "src/messages/MMDSScrub.h",
+    "field": "COMPAT_VERSION",
+    "before": [
+      "2"
+    ],
+    "after": [
+      "1"
+    ],
+    "issue": 1063
+  }
+]

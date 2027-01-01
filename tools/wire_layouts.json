@@ -1,0 +1,1013 @@
+{
+  "families": {
+    "client": [
+      "quincy",
+      "reef",
+      "squid",
+      "20.2.4",
+      "tentacle",
+      "umbrella"
+    ],
+    "daemon": [
+      "20.2.4",
+      "tentacle",
+      "umbrella"
+    ]
+  },
+  "headers": [
+    {
+      "scope": "client",
+      "suite": "control_maps",
+      "default": "1/1",
+      "messages": [
+        "MMgrMap",
+        "MMonMap"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "daemon_log",
+      "default": "1/1",
+      "messages": [
+        "MConfig"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_caps",
+      "default": "1/1",
+      "messages": [
+        "MClientLease",
+        "MClientQuota",
+        "MClientSnap"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_caps",
+      "default": "12/1",
+      "quincy": "11/1",
+      "umbrella": "13/1",
+      "messages": [
+        "MClientCaps"
+      ],
+      "producer": "20.2.4",
+      "alternates": {
+        "11/1": "mds_caps/quincy",
+        "13/1": "mds_caps/umbrella"
+      }
+    },
+    {
+      "scope": "client",
+      "suite": "mds_caps",
+      "default": "2/1",
+      "messages": [
+        "MClientCapRelease"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_map",
+      "default": "1/1",
+      "messages": [
+        "MFSMapUser"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_map",
+      "default": "2/1",
+      "messages": [
+        "MMDSMap"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_reconnect",
+      "default": "5/4",
+      "messages": [
+        "MClientReconnect"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_request",
+      "default": "1/1",
+      "messages": [
+        "MClientReply",
+        "MClientRequestForward"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_request",
+      "default": "6/1",
+      "quincy": "5/1",
+      "messages": [
+        "MClientRequest"
+      ],
+      "producer": "20.2.4",
+      "alternates": {
+        "5/1": "mds_request/quincy"
+      }
+    },
+    {
+      "scope": "client",
+      "suite": "mds_server",
+      "default": "1/1",
+      "messages": [
+        "MClientMetrics",
+        "MClientReclaim",
+        "MClientReclaimReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mds_session",
+      "default": "7/1",
+      "quincy": "5/1",
+      "messages": [
+        "MClientSession"
+      ],
+      "producer": "20.2.4",
+      "alternates": {
+        "5/1": "mds_session/quincy"
+      }
+    },
+    {
+      "scope": "client",
+      "suite": "mgr_messages",
+      "default": "1/1",
+      "messages": [
+        "MCommand",
+        "MCommandReply",
+        "MMgrCommand",
+        "MMgrCommandReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mon_ping",
+      "default": "1/1",
+      "messages": [
+        "MPing"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mon_service",
+      "default": "1/1",
+      "messages": [
+        "MFSMap",
+        "MGetConfig",
+        "MGetPoolStats",
+        "MMonCommand",
+        "MMonCommandAck",
+        "MMonGetMap",
+        "MMonGetOSDMap",
+        "MMonGetVersion",
+        "MMonSubscribeAck",
+        "MPoolOpReply",
+        "MStatfsReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mon_service",
+      "default": "2/1",
+      "messages": [
+        "MGetPoolStatsReply",
+        "MMonGetVersionReply",
+        "MStatfs"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mon_service",
+      "default": "3/1",
+      "messages": [
+        "MMonSubscribe"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mon_service",
+      "default": "4/2",
+      "messages": [
+        "MPoolOp"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "mon_service",
+      "default": "4/3",
+      "messages": [
+        "MOSDMap"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "osd_reply_v8",
+      "default": "8/2",
+      "messages": [
+        "MOSDOpReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "osd_request_v9",
+      "default": "9/3",
+      "quincy": "8/3",
+      "reef": "8/3",
+      "messages": [
+        "MOSDOp"
+      ],
+      "producer": "20.2.4",
+      "alternates": {
+        "8/3": "osd_request_v8/20.2.4"
+      }
+    },
+    {
+      "scope": "client",
+      "suite": "osd_backoff",
+      "default": "1/1",
+      "messages": [
+        "MOSDBackoff"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "client",
+      "suite": "osd_watch_notify",
+      "default": "3/1",
+      "messages": [
+        "MWatchNotify"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "daemon_log",
+      "default": "1/1",
+      "messages": [
+        "MLog",
+        "MLogAck"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_peer",
+      "default": "1/1",
+      "messages": [
+        "MCacheExpire",
+        "MDentryLink",
+        "MDentryUnlink",
+        "MDirUpdate",
+        "MDiscover",
+        "MExportCapsAck",
+        "MExportDir",
+        "MExportDirAck",
+        "MExportDirCancel",
+        "MExportDirDiscover",
+        "MExportDirDiscoverAck",
+        "MExportDirFinish",
+        "MExportDirNotify",
+        "MExportDirNotifyAck",
+        "MExportDirPrep",
+        "MExportDirPrepAck",
+        "MGatherCaps",
+        "MMDSFindIno",
+        "MMDSFindInoReply",
+        "MMDSFragmentNotifyAck",
+        "MMDSOpenIno",
+        "MMDSOpenInoReply",
+        "MMDSResolve",
+        "MMDSResolveAck",
+        "MMDSSnapUpdate"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_peer",
+      "default": "2/1",
+      "messages": [
+        "MExportCaps",
+        "MMDSCacheRejoin",
+        "MMDSFragmentNotify"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_peer",
+      "default": "2/2",
+      "messages": [
+        "MDiscoverReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_rank",
+      "default": "1/1",
+      "umbrella": "2/2",
+      "messages": [
+        "MMDSScrub"
+      ],
+      "producer": "20.2.4",
+      "alternates": {
+        "2/2": "mds_rank/umbrella"
+      }
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_rank",
+      "default": "1/1",
+      "messages": [
+        "MHeartbeat",
+        "MInodeFileCaps",
+        "MLock",
+        "MMDSMetrics",
+        "MMDSPeerRequest",
+        "MMDSPing",
+        "MMDSQuiesceDbAck",
+        "MMDSQuiesceDbListing",
+        "MMDSTableRequest"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_rank",
+      "default": "2/1",
+      "messages": [
+        "MMDSScrubStats"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_role",
+      "default": "1/1",
+      "messages": [
+        "MMDSLoadTargets",
+        "MRemoveSnaps"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mds_role",
+      "default": "8/6",
+      "messages": [
+        "MMDSBeacon"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_daemon",
+      "default": "1/1",
+      "messages": [
+        "MAuth",
+        "MAuthReply",
+        "MMgrDigest"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_daemon",
+      "default": "11/8",
+      "messages": [
+        "MMgrBeacon"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_messages",
+      "default": "1/1",
+      "messages": [
+        "MMgrClose"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_messages",
+      "default": "2/1",
+      "messages": [
+        "MMgrUpdate",
+        "MPGStats"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_messages",
+      "default": "3/1",
+      "messages": [
+        "MMgrOpen"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_messages",
+      "default": "4/1",
+      "messages": [
+        "MMgrConfigure"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_messages",
+      "default": "9/1",
+      "messages": [
+        "MMgrReport"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mgr_report",
+      "default": "3/1",
+      "messages": [
+        "MMonMgrReport"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "1/1",
+      "messages": [
+        "MMonGlobalID",
+        "MMonHealthChecks",
+        "MMonPing",
+        "MMonUsedPendingKeys",
+        "MNVMeofGwBeacon",
+        "MNVMeofGwMap",
+        "MServiceMap",
+        "MTimeCheck2"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "2/1",
+      "messages": [
+        "MOSDPGTemp"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "2/2",
+      "messages": [
+        "MMonScrub",
+        "MMonSync"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "3/1",
+      "messages": [
+        "MOSDBeacon"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "3/2",
+      "messages": [
+        "MMonJoin"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "3/3",
+      "messages": [
+        "MRoute"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "4/3",
+      "messages": [
+        "MMonPaxos",
+        "MOSDMarkMeDown"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "4/4",
+      "messages": [
+        "MForward"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "8/5",
+      "messages": [
+        "MMonProbe"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_service",
+      "default": "9/5",
+      "messages": [
+        "MMonElection"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "mon_session",
+      "default": "1/1",
+      "messages": [
+        "MKVData"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role",
+      "default": "1/1",
+      "messages": [
+        "MMonGetPurgedSnaps",
+        "MMonGetPurgedSnapsReply",
+        "MOSDAlive",
+        "MOSDFull",
+        "MOSDMarkMeDead",
+        "MOSDPGCreated",
+        "MOSDPGReadyToMerge",
+        "MOSDScrub2"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role",
+      "default": "2/1",
+      "messages": [
+        "MOSDPGCreate2"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role",
+      "default": "2/2",
+      "messages": [
+        "MOSDForceRecovery"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role",
+      "default": "4/4",
+      "messages": [
+        "MOSDFailure"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role",
+      "default": "5/4",
+      "messages": [
+        "MOSDPing"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role",
+      "default": "7/7",
+      "messages": [
+        "MOSDBoot"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "1/1",
+      "messages": [
+        "MOSDPGInfo2",
+        "MOSDPGLease",
+        "MOSDPGLeaseAck",
+        "MOSDPGNotify2",
+        "MOSDPGPCT",
+        "MOSDPGQuery2"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "2/1",
+      "messages": [
+        "MOSDECSubOpReadReply",
+        "MOSDECSubOpWrite",
+        "MOSDECSubOpWriteReply",
+        "MOSDRepOpReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "2/2",
+      "messages": [
+        "MOSDPGTrim"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "3/1",
+      "messages": [
+        "MOSDPGUpdateLogMissing",
+        "MOSDPGUpdateLogMissingReply",
+        "MOSDRepOp"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "3/3",
+      "messages": [
+        "MOSDPGRemove"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "4/1",
+      "messages": [
+        "MOSDECSubOpRead"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_peering",
+      "default": "6/6",
+      "messages": [
+        "MOSDPGLog"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "1/1",
+      "messages": [
+        "MOSDPGBackfillRemove"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "2/1",
+      "messages": [
+        "MOSDPGRecoveryDelete",
+        "MOSDPGRecoveryDeleteReply"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "2/2",
+      "messages": [
+        "MOSDPGScan"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "3/2",
+      "messages": [
+        "MOSDPGPull",
+        "MOSDPGPushReply",
+        "MRecoveryReserve"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "3/3",
+      "messages": [
+        "MOSDPGBackfill"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "4/2",
+      "messages": [
+        "MOSDPGPush"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_recovery",
+      "default": "5/4",
+      "messages": [
+        "MBackfillReserve"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_scrub",
+      "default": "2/1",
+      "messages": [
+        "MOSDRepScrubMap"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_scrub",
+      "default": "3/1",
+      "messages": [
+        "MOSDScrubReserve"
+      ],
+      "producer": "20.2.4"
+    },
+    {
+      "scope": "daemon",
+      "suite": "osd_role_scrub",
+      "default": "9/6",
+      "messages": [
+        "MOSDRepScrub"
+      ],
+      "producer": "20.2.4"
+    }
+  ],
+  "structures": {
+    "MonMap": {
+      "scope": "client",
+      "versions": [
+        9,
+        9,
+        10,
+        10,
+        10,
+        10
+      ],
+      "vectors": {
+        "9": "control_maps/reef",
+        "10": "control_maps/20.2.4"
+      }
+    },
+    "MgrMap": {
+      "scope": "client",
+      "versions": [
+        13,
+        13,
+        14,
+        14,
+        14,
+        14
+      ],
+      "vectors": {
+        "13": "control_maps/reef",
+        "14": "control_maps/20.2.4"
+      }
+    },
+    "FSMap": {
+      "scope": "client",
+      "versions": [
+        7,
+        7,
+        8,
+        8,
+        8,
+        8
+      ],
+      "vectors": {
+        "7": "fsmap/reef",
+        "8": "fsmap/20.2.4"
+      }
+    },
+    "MDSMap extension": {
+      "scope": "client",
+      "versions": [
+        16,
+        18,
+        19,
+        19,
+        19,
+        19
+      ],
+      "vectors": {
+        "16": "mds_map/quincy",
+        "18": "mds_map/reef",
+        "19": "mds_map/20.2.4"
+      }
+    },
+    "InodeStat": {
+      "scope": "client",
+      "versions": [
+        6,
+        7,
+        8,
+        8,
+        8,
+        9
+      ],
+      "vectors": {
+        "6": "mds_request/quincy",
+        "7": "mds_request/reef",
+        "8": "mds_request/20.2.4",
+        "9": "mds_request/umbrella"
+      }
+    },
+    "pg_history_t": {
+      "scope": "daemon",
+      "versions": [
+        10,
+        10,
+        11
+      ],
+      "vectors": {
+        "10": "osd_versions/tentacle",
+        "11": "osd_versions/umbrella"
+      }
+    },
+    "pg_stat_t": {
+      "scope": "daemon",
+      "versions": [
+        30,
+        30,
+        31
+      ],
+      "vectors": {
+        "30": "osd_versions/tentacle",
+        "31": "osd_versions/umbrella"
+      }
+    },
+    "ObjectRecoveryInfo": {
+      "scope": "daemon",
+      "versions": [
+        3,
+        3,
+        4
+      ],
+      "vectors": {
+        "3": "osd_versions/tentacle",
+        "4": "osd_versions/umbrella"
+      }
+    },
+    "ECSubRead": {
+      "scope": "daemon",
+      "versions": [
+        3,
+        3,
+        4
+      ],
+      "vectors": {
+        "3": "osd_versions/tentacle",
+        "4": "osd_versions/umbrella"
+      }
+    },
+    "ECSubReadReply": {
+      "scope": "daemon",
+      "versions": [
+        2,
+        2,
+        3
+      ],
+      "vectors": {
+        "2": "osd_versions/tentacle",
+        "3": "osd_versions/umbrella"
+      }
+    }
+  },
+  "profiles": [
+    {
+      "name": "MOSDOp and MOSDOpReply v6",
+      "families": [
+        "quincy",
+        "reef",
+        "squid",
+        "20.2.4",
+        "tentacle",
+        "umbrella"
+      ],
+      "vector": "osd_pg_list/20.2.4",
+      "fixture": "PG listing"
+    },
+    {
+      "name": "MOSDOp v8",
+      "families": [
+        "quincy",
+        "reef",
+        "squid",
+        "20.2.4",
+        "tentacle",
+        "umbrella"
+      ],
+      "vector": "osd_request_v8/20.2.4",
+      "fixture": "masked features"
+    },
+    {
+      "name": "MOSDOpReply v8",
+      "families": [
+        "quincy",
+        "reef",
+        "squid",
+        "20.2.4",
+        "tentacle",
+        "umbrella"
+      ],
+      "vector": "osd_reply_v8/20.2.4",
+      "fixture": "masked features"
+    },
+    {
+      "name": "MOSDOp v9",
+      "families": [
+        "squid",
+        "20.2.4",
+        "tentacle",
+        "umbrella"
+      ],
+      "vector": "osd_request_v9/20.2.4",
+      "fixture": "SERVER_SQUID"
+    },
+    {
+      "name": "CephX AES",
+      "families": [
+        "quincy",
+        "reef",
+        "squid",
+        "20.2.4",
+        "tentacle",
+        "umbrella"
+      ],
+      "vector": "mgr_acceptor/20.2.4",
+      "fixture": "exchange-aes"
+    },
+    {
+      "name": "CephX AES256K",
+      "families": [
+        "squid",
+        "20.2.4",
+        "tentacle",
+        "umbrella"
+      ],
+      "vector": "mgr_acceptor/20.2.4",
+      "fixture": "exchange-aes256k"
+    }
+  ]
+}
