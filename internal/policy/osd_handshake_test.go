@@ -9,6 +9,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -60,8 +61,11 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 				t.Fatal("unsupported feature error classification", err)
 			}
 			// The peer waits for the next frame; connection cleanup ends its wait.
-			if err := <-done; err != nil {
-				t.Logf("worker exited with %v", err)
+			select {
+			case peerErr := <-done:
+				peertest.Check(t, peerErr)
+			case <-time.After(5 * time.Second):
+				t.Fatal("handshake peer did not stop")
 			}
 		})
 	}

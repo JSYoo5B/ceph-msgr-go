@@ -109,7 +109,7 @@ func cephfsOpen(t *testing.T) (*control.Client, *Connection, *Session, *mdsTestP
 	}
 	reply := mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false)
 	peer.send(t, reply)
-	result := <-pending
+	result := awaitSessionOpen(t, ctx, pending)
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
@@ -301,7 +301,7 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 		t.Fatal("close resend sequence", request)
 	}
 	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -419,7 +419,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	e.U32(0)
 	e.U64(^uint64(0))
 	peer3.send(t, message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data})
-	old := <-pending
+	old := awaitSessionOpen(t, ctx3, pending)
 	if old.err != nil {
 		t.Fatal(old.err)
 	}
@@ -464,7 +464,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	first.next(t)
 	first.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
-	opened := <-pending
+	opened := awaitSessionOpen(t, ctx, pending)
 	if opened.err != nil {
 		t.Fatal(opened.err)
 	}
@@ -509,7 +509,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	go func() { closed <- s.Close(ctx) }()
 	mdsSessionNext(t, second, cephmds.SessionRequestClose)
 	second.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 }

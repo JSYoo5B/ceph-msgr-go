@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -155,7 +156,7 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			reply := syntheticOSDReply(t, []Operation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
 			reply.Transaction = m.Transaction
 			_ = peer.writeMessage(reply)
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
 			switch {

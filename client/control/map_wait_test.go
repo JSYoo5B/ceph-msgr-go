@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"reflect"
-	"sync"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -13,17 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-type mapWaitTestContext struct {
-	context.Context
-	waiting chan struct{}
-	once    sync.Once
-}
-
-func (c *mapWaitTestContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.waiting) })
-	return c.Context.Done()
-}
 
 type mapWaitTestResult struct {
 	mon MonitorState
@@ -41,7 +29,8 @@ func mapWaitTestFixture(t *testing.T) *namedTestFixture {
 
 func mapWaitTestStart(t *testing.T, f *namedTestFixture, ctx context.Context, mgr bool, after uint32) <-chan mapWaitTestResult {
 	t.Helper()
-	observed := &mapWaitTestContext{Context: ctx, waiting: make(chan struct{})}
+	observedReady := make(chan struct{}, 1)
+	observed := clienttest.ObserveWait(ctx, observedReady)
 	result := make(chan mapWaitTestResult, 1)
 	go func() {
 		var got mapWaitTestResult
@@ -53,7 +42,7 @@ func mapWaitTestStart(t *testing.T, f *namedTestFixture, ctx context.Context, mg
 		result <- got
 	}()
 	select {
-	case <-observed.waiting:
+	case <-observedReady:
 	case got := <-result:
 		t.Fatal("map wait returned before a newer epoch", got)
 	case <-f.ctx.Done():

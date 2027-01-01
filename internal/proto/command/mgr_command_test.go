@@ -1,4 +1,4 @@
-package mon
+package command_test
 
 import (
 	"bytes"
@@ -32,7 +32,7 @@ func TestMgrCommandRequestAndReply(t *testing.T) {
 			t.Fatal("the client's reply decoder reads the reply", decoded.Code, decoded.Message, err)
 		}
 	}
-	if _, err := command.CommandReplyFor(ceph.MgrOpenMessage, 5, ceph.Result{Code: 0, Message: "", Data: nil}, 1<<20); err == nil {
+	if _, err := command.CommandReplyFor(ceph.MgrOpenMessage, 5, ceph.Result{Code: 0, Message: "", Data: nil}, 1<<20); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("reply to a non-command")
 	}
 	if r, err := command.CommandReplyFor(ceph.MgrCommandMessage, 0, ceph.Result{Code: 0, Message: "", Data: nil}, 1<<20); err != nil || r.Transaction != 0 {

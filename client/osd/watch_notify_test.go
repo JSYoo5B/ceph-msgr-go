@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -101,7 +102,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	if err := peer.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
 	}
-	registered := <-done
+	registered := clienttest.Receive(t, done)
 	if registered.e != nil {
 		t.Fatal(registered.e)
 	}
@@ -124,7 +125,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: NotifyAckOperation}, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-ack; err != nil {
+	if err := clienttest.Receive(t, ack); err != nil {
 		t.Fatal(err)
 	}
 	bad := next
@@ -138,7 +139,7 @@ func testWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: stream.cookie, Action: cephosd.WatchUnwatch}}, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-closed; err != nil {
+	if err := clienttest.Receive(t, closed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := registered.w.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
@@ -193,7 +194,8 @@ func testNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	d.U64(52)
 	d.U64(82)
 	event := watchSyntheticEvent(cephosd.WatchEventComplete, cookie, 99, nil, d.Data)
-	binary.LittleEndian.PutUint32(event.Front[len(event.Front)-12:], 0xffffff92)
+	const returnAndNotifier = 4 + 8
+	binary.LittleEndian.PutUint32(event.Front[len(event.Front)-returnAndNotifier:], 0xffffff92)
 	event.Transaction = req.Transaction
 	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
@@ -209,7 +211,7 @@ func testNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: cephosd.WatchInput{Cookie: cookie}}, output)); err != nil {
 		t.Fatal(err)
 	}
-	got := <-done
+	got := clienttest.Receive(t, done)
 	if got.e != nil {
 		t.Fatal(got.e)
 	}
@@ -264,7 +266,7 @@ func TestOSDWatchQueuesOverflowAndCloseKeepFirstCause(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-wait; !errors.Is(err, messenger.ErrClosed) {
+	if err := clienttest.Receive(t, wait); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal(err)
 	}
 	if w2.cookie == w.cookie {
@@ -357,7 +359,7 @@ func TestOSDWatchConcurrentNextAndDisconnect(t *testing.T) {
 	}
 	seen := map[uint64]bool{}
 	for i := 0; i < 8; i++ {
-		got := <-results
+		got := clienttest.Receive(t, results)
 		if got.err != nil || seen[got.event.NotifyID] {
 			t.Fatal("concurrent waiter lost/duplicated event", got)
 		}
@@ -413,7 +415,7 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	if err := peer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
-	err = <-done
+	err = clienttest.Receive(t, done)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("mismatched completion ended sent mutation incorrectly", err)
@@ -463,7 +465,7 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 	if err := peer.writeMessage(watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: cephosd.WatchInput{Cookie: cookie}}, output)); err != nil {
 		t.Fatal(err)
 	}
-	got := <-done
+	got := clienttest.Receive(t, done)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(unknown, message.ErrFrame) {
 		t.Fatal("mismatched early completion accepted", got.err)
@@ -495,7 +497,7 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 	}()
 	sent := peer.next(t)
 	stop()
-	got := <-done
+	got := clienttest.Receive(t, done)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.watch == nil || got.watch.Cookie() == 0 || got.reply.Submission.Transaction != sent.Transaction {
 		t.Fatal("canceled registration lost uncertain identity", got)
@@ -511,7 +513,7 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 	if err := peer.writeMessage(watchSyntheticReply(t, cleanup, op, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-cleaned; err != nil {
+	if err := clienttest.Receive(t, cleaned); err != nil {
 		t.Fatal(err)
 	}
 	if dials.Load() != 1 {

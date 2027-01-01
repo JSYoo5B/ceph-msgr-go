@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -36,17 +34,11 @@ var inventoryNativeShapes = []struct {
 	{"scrubls-snapsets", ceph.OSDOpScrubList, FlagRead | flagPGOp},
 }
 
-type inventoryNativeProof struct {
-	ignoreCacheNativeProof
-	Loader   string                          `json:"loader_audit"`
-	Fixtures map[string]cacheOpNativeFixture `json:"fixtures"`
-}
-
 // inventoryNativeRequest is the Go request with the logical input of one
 // native shape, encoded in the given request version.
 func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message.Message, error) {
 	t.Helper()
-	features := tierOpFeatures[version]
+	features := nativeRequestFeatures[version]
 	pg := PG{Pool: 7, Seed: 0x44}
 	var filterInput wire.Encoder
 	filterInput.String("_kx")
@@ -93,13 +85,7 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 	if shape != "isdirty" {
 		r.MTimeSeconds, r.MTimeNanoseconds = 1700000000, 123456789
 	}
-	switch version {
-	case 6:
-		return EncodeRequest(r, features, wire.DefaultLimit)
-	case 8:
-		return EncodeRequestV8(RoutedRequest{Request: r, PG: pg, Shard: -1}, features, wire.DefaultLimit)
-	}
-	return EncodeRequestV9(RoutedRequest{Request: r, PG: pg, Shard: -1}, features, wire.DefaultLimit)
+	return encodeNativeRequest(version, r, features, -1)
 }
 
 // TestInventoryOperationsRetainFreshNativeRequests compares the 21 requests
@@ -113,14 +99,7 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 // They prove request bytes only, not dirty, manifest or scrub state, or any
 // server result; the live results are the integration tests of each opcode.
 func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "inventory-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native inventory evidence; no skip or Go-generated substitute", err)
-	}
-	var proof inventoryNativeProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
+	proof := loadRequestProof[operationProof](t, "inventory")
 	if len(proof.Fixtures) != 3*len(inventoryNativeShapes) || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Architecture != "x86_64" ||
 		!proof.Canonical || !proof.Decoder || !proof.Header || proof.Execution.ExitCode == nil || *proof.Execution.ExitCode != 0 ||
 		proof.Execution.ContainerExists == nil || *proof.Execution.ContainerExists {
@@ -157,23 +136,17 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 				if !ok || f.Version != version || f.Shape != shape.name {
 					t.Fatal("native inventory identity differs")
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
-				message, err := message.Decode([][]byte{header, front, middle, data})
-				if err != nil || message.Type != ceph.OSDOpMessage || uint16(message.Version) != version || len(middle) != 0 {
+				header, front, middle, data := f.segments(t)
+				msg, err := message.Decode([][]byte{header, front, middle, data})
+				if err != nil || msg.Type != ceph.OSDOpMessage || uint16(msg.Version) != version || len(middle) != 0 {
 					t.Fatal("native inventory request envelope differs", err)
 				}
-				features := tierOpFeatures[version]
+				features := nativeRequestFeatures[version]
 				if f.Decoded.Features != features || features&FeatureCachePool != 0 {
 					t.Fatal("native vector must carry the default features without the cache-pool capability")
 				}
 				flags := cephosd.FlagOnDisk | FlagReturnVec | shape.flags
-				offset := 8
-				if version != 6 {
-					offset = 32
-				}
+				offset := nativeFlagsOffset(version)
 				if f.Decoded.Flags != flags || uint64(binary.LittleEndian.Uint32(front[offset:])) != flags {
 					t.Fatalf("native request flags %#x, want %#x", f.Decoded.Flags, flags)
 				}

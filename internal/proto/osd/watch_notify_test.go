@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,7 +34,12 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 	if err != nil || e.Cookie != 71 || e.NotifyID != 99 || e.NotifierGlobalID != 42 || !bytes.Equal(e.Payload, []byte{0, 1, 255}) {
 		t.Fatal(e, err)
 	}
-	m.Front[30] = 20
+	const (
+		formatOffset  = 0
+		opcodeOffset  = formatOffset + 1
+		payloadOffset = opcodeOffset + 1 + 8 + 8 + 8 + 4 // cookie, version, notify ID, length
+	)
+	m.Front[payloadOffset] = 20
 	if !bytes.Equal(e.Payload, []byte{0, 1, 255}) {
 		t.Fatal("decoder retained source bytes")
 	}
@@ -40,22 +47,35 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 	for n := 0; n < len(m.Front); n++ {
 		invalid := m
 		invalid.Front = m.Front[:n]
-		if _, err := DecodeWatchEvent(invalid, 1024); err == nil {
-			t.Fatal("truncation accepted", n)
+		if _, err := DecodeWatchEvent(invalid, 1024); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal("front prefix", n, err)
 		}
 	}
-	for _, edit := range []func(*message.Message){
-		func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 4 }, func(m *message.Message) { m.Type = 43 },
-		func(m *message.Message) { m.Front = append(m.Front, 0) }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Middle = []byte{0} },
-		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 8 },
+	for _, tc := range []struct {
+		name string
+		edit func(*message.Message)
+		want error
+	}{
+		{"version", func(m *message.Message) { m.Version = 2 }, wire.ErrVersion},
+		{"compatibility", func(m *message.Message) { m.CompatVersion = 4 }, wire.ErrVersion},
+		{"message type", func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage }, message.ErrFrame},
+		{"notify data", func(m *message.Message) { m.Data = []byte{0} }, message.ErrFrame},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, message.ErrFrame},
+		{"format", func(m *message.Message) { m.Front[formatOffset] = 2 }, wire.ErrVersion},
+		{"opcode", func(m *message.Message) { m.Front[opcodeOffset] = 8 }, cephosd.ErrOperation},
 	} {
 		invalid := m
 		invalid.Front = bytes.Clone(m.Front)
-		edit(&invalid)
-		if _, err := DecodeWatchEvent(invalid, 1024); err == nil {
-			t.Fatal("invalid event accepted")
+		tc.edit(&invalid)
+		if event, err := DecodeWatchEvent(invalid, 1024); !errors.Is(err, tc.want) || !reflect.DeepEqual(event, WatchEvent{}) {
+			t.Fatalf("%s: got %+v, %v, want empty event and %v", tc.name, event, err, tc.want)
 		}
 	}
+	m.Front = append(m.Front, 0)
+	if _, err := DecodeWatchEvent(m, 1024); !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal("front trailer", err)
+	}
+
 }
 
 func TestWatchCompletionCollectionBounds(t *testing.T) {
@@ -80,8 +100,16 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	for n := 0; n < len(m.Data); n++ {
 		invalid := m
 		invalid.Data = m.Data[:n]
-		if _, err := DecodeWatchEvent(invalid, 1024); err == nil {
-			t.Fatal("truncated completion accepted", n)
+		// A complete count must fit at least the fixed fields of its entries.
+		const replyCountEnd = 4
+		const minRepliesEnd = replyCountEnd + 2*NotifyReplyWireSize
+		const missedCountEnd = minRepliesEnd + 2 + 4 // first reply payload and missed count
+		want := io.ErrUnexpectedEOF
+		if n >= replyCountEnd && n < minRepliesEnd || n >= missedCountEnd {
+			want = wire.ErrLimit
+		}
+		if event, err := DecodeWatchEvent(invalid, 1024); !errors.Is(err, want) || !reflect.DeepEqual(event, WatchEvent{}) {
+			t.Fatalf("data prefix %d: got %+v, %v, want empty event and %v", n, event, err, want)
 		}
 	}
 	bad := m

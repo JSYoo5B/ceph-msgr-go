@@ -81,7 +81,8 @@ func TestNamedManagerEmptyMapAndWaitTermination(t *testing.T) {
 			c.core.Mu.Unlock()
 			ctx, cancel := context.WithCancel(f.ctx)
 			defer cancel()
-			gate := &mapWaitTestContext{Context: ctx, waiting: make(chan struct{})}
+			gateReady := make(chan struct{}, 1)
+			gate := clienttest.ObserveWait(ctx, gateReady)
 			done := make(chan error, 1)
 			go func() {
 				binding, err := c.namedManagerBinding(gate, active.Name)
@@ -91,7 +92,7 @@ func TestNamedManagerEmptyMapAndWaitTermination(t *testing.T) {
 				done <- err
 			}()
 			select {
-			case <-gate.waiting:
+			case <-gateReady:
 			case err := <-done:
 				t.Fatal("empty map did not wait", err)
 			case <-f.ctx.Done():
@@ -146,7 +147,8 @@ func TestNamedMonitorWaitsForReadmission(t *testing.T) {
 	fsid := ceph.FSID{1}
 	c := &Client{core: &client.Core{FSID: fsid, Changed: make(chan struct{}), Mon: new(messenger.Session)}}
 	c.core.MonMap = maps.Mon{FSID: fsid, Epoch: 1, Members: []maps.MonMember{{Name: "b", Addresses: []ceph.Address{namedTestAddressB()}}}}
-	gate := &mapWaitTestContext{Context: ctx, waiting: make(chan struct{})}
+	gateReady := make(chan struct{}, 1)
+	gate := clienttest.ObserveWait(ctx, gateReady)
 	type lookup struct {
 		fsid      ceph.FSID
 		addresses []ceph.Address
@@ -158,7 +160,7 @@ func TestNamedMonitorWaitsForReadmission(t *testing.T) {
 		done <- lookup{fsid, addresses, err}
 	}()
 	select {
-	case <-gate.waiting:
+	case <-gateReady:
 	case result := <-done:
 		t.Fatal("lookup used the unready map", result)
 	case <-ctx.Done():
@@ -223,5 +225,23 @@ func TestMapWaitTerminationPrecedence(t *testing.T) {
 	cancel()
 	if err := mapWaitError(ctx, true, rejection); !errors.Is(err, context.Canceled) {
 		t.Fatal("local cancellation", err)
+	}
+}
+
+func TestPingMonitorRefusedBeforeSetup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	core := &client.Core{Ctx: ctx, Calls: make(chan struct{}, 1)}
+	c := &Client{core: core}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	if reply, err := c.PingMonitor(canceled, "a"); !errors.Is(err, context.Canceled) || reply != nil || len(core.Calls) != 0 {
+		t.Fatal("canceled ping", reply, err, len(core.Calls))
+	}
+	// Close has marked the client closed, but the core context is still live.
+	// The slot acquired by PingMonitor must be released when BeginSetup fails.
+	core.Closed = true
+	if reply, err := c.PingMonitor(ctx, "a"); !errors.Is(err, messenger.ErrClosed) || reply != nil || len(core.Calls) != 0 {
+		t.Fatal("closed during admission", reply, err, len(core.Calls))
 	}
 }

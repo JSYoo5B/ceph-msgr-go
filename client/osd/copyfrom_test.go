@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -98,7 +99,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
 			if tc.invalid {
@@ -144,7 +145,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
-		got := <-done
+		got := clienttest.Receive(t, done)
 		if got.e != nil || got.r.Submission.Placement == nil || got.r.Submission.Placement.PG != input.Placement.PG || !bytes.Equal(got.r.RawFront, reply.Front) {
 			t.Fatal("v8 copy or actual PG identity", got.r, got.e)
 		}
@@ -168,7 +169,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 		sent := peer.next(t)
 		cancel()
-		got := <-done
+		got := clienttest.Receive(t, done)
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
@@ -247,7 +248,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	go func() { _, e := o.Request(ctx, input); done <- e }()
 	sent := peer.next(t)
 	cancel()
-	if err := <-done; !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, context.Canceled) {
+	if err := clienttest.Receive(t, done); !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, context.Canceled) {
 		t.Fatal("started request", err)
 	}
 	if sent.Transaction != before+1 {

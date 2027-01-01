@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
@@ -65,16 +66,12 @@ func (h *cephfsLatchHarness) push(op, caps uint32) {
 
 func (h *cephfsLatchHarness) waitLatch() cephfsDirtyFile {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		d, _ := h.a.dirtyState(cephfsLatchTestIno)
-		if d.Latch != nil {
-			return d
-		}
-		if !pollAgain(deadline, time.Millisecond) {
-			h.t.Fatalf("writeback did not latch: %+v", d)
-		}
+	synctest.Wait()
+	d, _ := h.a.dirtyState(cephfsLatchTestIno)
+	if d.Latch == nil {
+		h.t.Fatalf("writeback did not latch: %+v", d)
 	}
+	return d
 }
 
 func (h *cephfsLatchHarness) sentCaps() []cephmds.Caps {
@@ -100,6 +97,10 @@ func (h *cephfsLatchHarness) writebackEvents() int {
 }
 
 func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
+	synctest.Test(t, testCephFSRevokeWritebackLatchHoldsBufferUntilEviction)
+}
+
+func testCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	h := newCephFSLatchHarness(t)
 	h.buffer(&cephfsWritebackStopped{Phase: "b", Outcomes: []string{cephfsWriteCompleted, cephfsWriteUncertain}})
 	all := cephCapsForMode(cephFileModeRDWR) | cephCapPin
@@ -133,7 +134,7 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	h.push(cephmds.CapOpRevoke, revoked)
 	h.push(cephmds.CapOpGrant, all)
 	h.push(cephmds.CapOpGrant, revoked)
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait()
 	d, _ = h.a.dirtyState(cephfsLatchTestIno)
 	if h.calls.Load() != 1 || h.writebackEvents() != 1 || d.Latch == nil || d.Latch.Ignored != 2 || !d.Buffered {
 		t.Fatalf("a later push restarted or cleared the latched writeback: calls %d %+v", h.calls.Load(), d.Latch)
@@ -180,13 +181,17 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	}
 	h.push(cephmds.CapOpGrant, all)
 	h.push(cephmds.CapOpRevoke, revoked)
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait()
 	if h.calls.Load() != 1 || h.writebackEvents() != 1 || len(h.a.errs) != 0 {
 		t.Fatal("evicted data was written back", h.calls.Load(), h.a.errs)
 	}
 }
 
 func TestCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied(t *testing.T) {
+	synctest.Test(t, testCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied)
+}
+
+func testCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied(t *testing.T) {
 	h := newCephFSLatchHarness(t)
 	h.buffer(&cephfsWritebackStopped{Phase: "b", Outcomes: []string{cephfsWriteCompleted, cephfsWriteRefused}})
 	all := cephCapsForMode(cephFileModeRDWR) | cephCapPin
@@ -211,7 +216,7 @@ func TestCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied(t *testing.T) {
 	}
 	h.push(cephmds.CapOpGrant, all)
 	h.push(cephmds.CapOpRevoke, revoked)
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait()
 	if retries != 1 || h.calls.Load() != 1 {
 		t.Fatal("a push re-ran a latched recovery")
 	}
@@ -232,6 +237,9 @@ func TestCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied(t *testing.T) {
 }
 
 func TestCephFSRevokeWritebackLatchClassifiesAndCarriesOutcomes(t *testing.T) {
+	synctest.Test(t, testCephFSRevokeWritebackLatchClassifiesAndCarriesOutcomes)
+}
+func testCephFSRevokeWritebackLatchClassifiesAndCarriesOutcomes(t *testing.T) {
 	for _, tc := range []struct {
 		err     error
 		outcome string

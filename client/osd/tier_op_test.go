@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -197,7 +198,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
-				got := <-done
+				got := clienttest.Receive(t, done)
 				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &server) || server.Code != tc.refusal || errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {

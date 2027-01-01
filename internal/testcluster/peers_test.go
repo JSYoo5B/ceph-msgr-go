@@ -2,7 +2,7 @@ package testcluster
 
 import "testing"
 
-func TestNativePeerIdentityDoesNotDependOnPorts(t *testing.T) {
+func TestNativePeerIdentityRequiresMONPortAndIgnoresMGRPort(t *testing.T) {
 	t.Setenv("CEPH_MSGR_TEST_PEERS", `{"mon.a":"172.22.0.2:3300","mon.b":"[::ffff:172.22.0.3]:3300","mgr.a":"172.22.0.4:6800","mgr.b":"172.22.0.5"}`)
 	for _, tc := range []struct{ endpoint, want string }{
 		{"172.22.0.2:3300", "mon.a"}, {"172.22.0.3:3300", "mon.b"}, {"[::ffff:172.22.0.3]:3300", "mon.b"},

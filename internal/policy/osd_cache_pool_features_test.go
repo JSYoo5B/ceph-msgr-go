@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -117,9 +118,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					_ = client.Close()
 					select {
 					case err := <-done:
-						if err != nil {
-							t.Logf("worker exited with %v", err)
-						}
+						peertest.Check(t, err)
 					case <-ctx.Done():
 						t.Fatal("peer handshake did not finish")
 					}

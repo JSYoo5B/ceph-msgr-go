@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -1058,99 +1059,122 @@ func TestRBDGroupCreationSettlement(t *testing.T) {
 		expect              []rbdGroupExpectedAnswer // nil: expectOf(steps)
 		locked, compensated bool
 		lockRequest         []byte
-		ok                  bool
+		wantError           string
 	}{
-		{name: "accepted recorded before return", steps: accepted(), locked: true, ok: true},
-		{name: "accepted unquiesce and release recorded after return", steps: late(accepted(), 3, false), locked: true, ok: true},
+		{name: "accepted recorded before return", steps: accepted(), locked: true},
+		{name: "accepted unquiesce and release recorded after return", steps: late(accepted(), 3, false), locked: true},
 		// The unquiesce key holds the verdict until it is received; the
 		// release librbd waited for is already in flight.
-		{name: "accepted unquiesce received after return", steps: with(late(accepted(), 3, false), func(s []step) []step { s[3].unseen = true; return s }), locked: true, ok: true},
-		{name: "refused unquiesce recorded after return", steps: late(refused(), 1, false), ok: true},
-		{name: "refused unquiesce received after return", steps: late(refused(), 1, true), ok: true},
-		{name: "timed out", steps: timedOut(), ok: true},
-		{name: "timed out attempts recorded after return", steps: late(timedOut(), 1, false), ok: true},
-		{name: "retried", steps: retried(), locked: true, ok: true},
-		{name: "retried unanswered unquiesce recorded after return", steps: late(retried(), 4, false), locked: true, ok: true},
-		{name: "over limit", steps: overLimit(), locked: true, compensated: true, ok: true},
-		{name: "unquiesce never recorded", steps: with(refused(), func(s []step) []step { s[1].never = true; return s })},
-		{name: "unquiesce never received", steps: refused()[:1], expect: expectOf(refused())},
-		{name: "lock notification never recorded", steps: with(accepted(), func(s []step) []step { s[4].never = true; return s }), locked: true},
-		{name: "unexpected quiesce attempt", steps: append([]step{{id: 10, op: rbdNotifyQuiesce, ack: rbdResponseMessage(rbdGroupQuiesceRefusal)}}, refused()...), expect: expectOf(refused())},
-		{name: "duplicate notify ID", steps: append(accepted(), step{id: 15, op: rbdNotifyReleasedLock}), locked: true},
-		{name: "quiesce answered otherwise", steps: with(accepted(), func(s []step) []step { s[0].ack = rbdResponseMessage(-95); return s }), expect: expectOf(accepted()), locked: true},
-		{name: "unquiesce answered with a response", steps: with(refused(), func(s []step) []step { s[1].ack = rbdResponseMessage(0); return s }), expect: expectOf(refused())},
-		{name: "accepted without its release", steps: accepted()[:4], locked: true},
-		{name: "accepted with a second acquire", steps: append(accepted(), step{id: 16, op: rbdNotifyAcquiredLock}), locked: true},
-		{name: "release before the unquiesce", steps: with(accepted(), func(s []step) []step { s[3], s[4] = s[4], s[3]; return s }), locked: true},
-		{name: "refused with a lock notification", steps: append(refused(), step{id: 15, op: rbdNotifyReleasedLock})},
-		{name: "lock notification from another client", steps: with(accepted(), func(s []step) []step { s[1].notifier = native + 1; return s }), locked: true},
-		{name: "timed out with an answered attempt", steps: with(timedOut(), func(s []step) []step { s[0].omit, s[0].ack = false, rbdResponseMessage(0); return s }), expect: expectOf(timedOut())},
-		{name: "timed out without the retry", steps: timedOut()[1:], expect: expectOf(timedOut())},
-		{name: "timed out unquiesce unanswered", steps: with(timedOut(), func(s []step) []step { s[2].omit = true; return s }), expect: expectOf(timedOut())},
-		{name: "retried lock before the retry", steps: with(retried(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), locked: true},
-		{name: "retried unquiesce acknowledged", steps: with(retried(), func(s []step) []step { s[4].omit = false; return s }), expect: expectOf(retried()), locked: true},
-		{name: "over limit without the removal's header update", steps: with(overLimit(), func(s []step) []step { return append(s[:4], s[5]) }), locked: true, compensated: true},
-		{name: "held list without its unquiesce", steps: refused(), expect: expectOf(refused())[:1]},
-		{name: "lock refused", steps: lockRefused(), lockRequest: lockRefusal, ok: true},
-		{name: "lock refused recorded after return", steps: late(lockRefused(), 1, false), lockRequest: lockRefusal, ok: true},
-		{name: "lock request acknowledged empty", steps: with(lockRefused(), func(s []step) []step { s[1].ack = nil; return s }), lockRequest: lockRefusal},
-		{name: "lock request without a refusal expected", steps: lockRefused()},
-		{name: "lock refused without its request", steps: append(lockRefused()[:1], lockRefused()[2]), lockRequest: lockRefusal},
-		{name: "lock requested twice", steps: append(lockRefused(), step{id: 15, op: rbdNotifyRequestLock, ack: lockRefusal}), lockRequest: lockRefusal},
-		{name: "lock requested after the unquiesce", steps: with(lockRefused(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), lockRequest: lockRefusal},
-		{name: "lock refused and locked", steps: append(lockRefused(), step{id: 15, op: rbdNotifyAcquiredLock}), lockRequest: lockRefusal},
-		{name: "locked creation with a lock request", steps: append(accepted(), step{id: 16, op: rbdNotifyRequestLock}), locked: true},
+		{name: "accepted unquiesce received after return", steps: with(late(accepted(), 3, false), func(s []step) []step { s[3].unseen = true; return s }), locked: true},
+		{name: "refused unquiesce recorded after return", steps: late(refused(), 1, false)},
+		{name: "refused unquiesce received after return", steps: late(refused(), 1, true)},
+		{name: "timed out", steps: timedOut()},
+		{name: "timed out attempts recorded after return", steps: late(timedOut(), 1, false)},
+		{name: "retried", steps: retried(), locked: true},
+		{name: "retried unanswered unquiesce recorded after return", steps: late(retried(), 4, false), locked: true},
+		{name: "over limit", steps: overLimit(), locked: true, compensated: true},
+		{name: "unquiesce never recorded", wantError: "unrecorded notify IDs [14], 1 in flight", steps: with(refused(), func(s []step) []step { s[1].never = true; return s })},
+		{name: "unquiesce never received", wantError: "unrecorded notify IDs [14], 0 in flight", steps: refused()[:1], expect: expectOf(refused())},
+		{name: "lock notification never recorded", wantError: "unrecorded notify IDs [], 1 in flight", steps: with(accepted(), func(s []step) []step { s[4].never = true; return s }), locked: true},
+		{name: "unexpected quiesce attempt", wantError: "quiesce requests differ", steps: append([]step{{id: 10, op: rbdNotifyQuiesce, ack: rbdResponseMessage(rbdGroupQuiesceRefusal)}}, refused()...), expect: expectOf(refused())},
+		{name: "duplicate notify ID", wantError: "notification 15 recorded twice", steps: append(accepted(), step{id: 15, op: rbdNotifyReleasedLock}), locked: true},
+		{name: "quiesce answered otherwise", wantError: "quiesce request 0 differs", steps: with(accepted(), func(s []step) []step { s[0].ack = rbdResponseMessage(-95); return s }), expect: expectOf(accepted()), locked: true},
+		{name: "unquiesce answered with a response", wantError: "quiesce request 1 differs", steps: with(refused(), func(s []step) []step { s[1].ack = rbdResponseMessage(0); return s }), expect: expectOf(refused())},
+		{name: "accepted without its release", wantError: "lock notifications differ", steps: accepted()[:4], locked: true},
+		{name: "accepted with a second acquire", wantError: "lock notifications differ", steps: append(accepted(), step{id: 16, op: rbdNotifyAcquiredLock}), locked: true},
+		{name: "release before the unquiesce", wantError: "lock notifications differ", steps: with(accepted(), func(s []step) []step { s[3], s[4] = s[4], s[3]; return s }), locked: true},
+		{name: "refused with a lock notification", wantError: "creation without member locks", steps: append(refused(), step{id: 15, op: rbdNotifyReleasedLock})},
+		{name: "lock notification from another client", wantError: "member header notification differs", steps: with(accepted(), func(s []step) []step { s[1].notifier = native + 1; return s }), locked: true},
+		{name: "timed out with an answered attempt", wantError: "quiesce request 0 differs", steps: with(timedOut(), func(s []step) []step { s[0].omit, s[0].ack = false, rbdResponseMessage(0); return s }), expect: expectOf(timedOut())},
+		{name: "timed out without the retry", wantError: "unrecorded notify IDs [10], 0 in flight", steps: timedOut()[1:], expect: expectOf(timedOut())},
+		{name: "timed out unquiesce unanswered", wantError: "quiesce request 2 differs", steps: with(timedOut(), func(s []step) []step { s[2].omit = true; return s }), expect: expectOf(timedOut())},
+		{name: "retried lock before the retry", wantError: "lock notifications differ", steps: with(retried(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), locked: true},
+		{name: "retried unquiesce acknowledged", wantError: "quiesce request 2 differs", steps: with(retried(), func(s []step) []step { s[4].omit = false; return s }), expect: expectOf(retried()), locked: true},
+		{name: "over limit without the removal's header update", wantError: "no header update followed", steps: with(overLimit(), func(s []step) []step { return append(s[:4], s[5]) }), locked: true, compensated: true},
+		{name: "held list without its unquiesce", wantError: "held requests are not quiesce attempts", steps: refused(), expect: expectOf(refused())[:1]},
+		{name: "lock refused", steps: lockRefused(), lockRequest: lockRefusal},
+		{name: "lock refused recorded after return", steps: late(lockRefused(), 1, false), lockRequest: lockRefusal},
+		{name: "lock request acknowledged empty", wantError: "member header notification differs", steps: with(lockRefused(), func(s []step) []step { s[1].ack = nil; return s }), lockRequest: lockRefusal},
+		{name: "lock request without a refusal expected", wantError: "member header notification differs", steps: lockRefused()},
+		{name: "lock refused without its request", wantError: "a refused member lock was not requested once", steps: append(lockRefused()[:1], lockRefused()[2]), lockRequest: lockRefusal},
+		{name: "lock requested twice", wantError: "a refused member lock was not requested once", steps: append(lockRefused(), step{id: 15, op: rbdNotifyRequestLock, ack: lockRefusal}), lockRequest: lockRefusal},
+		{name: "lock requested after the unquiesce", wantError: "a refused member lock was not requested once", steps: with(lockRefused(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), lockRequest: lockRefusal},
+		{name: "lock refused and locked", wantError: "creation without member locks", steps: append(lockRefused(), step{id: 15, op: rbdNotifyAcquiredLock}), lockRequest: lockRefusal},
+		{name: "locked creation with a lock request", wantError: "creation that locked its members requested a lock", steps: append(accepted(), step{id: 16, op: rbdNotifyRequestLock}), locked: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newRBDGroupResponder()
-			r.begin("cell", rbdNotifyQuiesce, rbdNotifyUnquiesce, rbdNotifyAcquiredLock, rbdNotifyReleasedLock, rbdNotifyHeaderUpdate, rbdNotifyRequestLock)
-			started := time.Now()
-			deliver := func(s step) rbdGroupNotification {
-				notifier := s.notifier
-				if notifier == 0 {
-					notifier = native
+			synctest.Test(t, func(t *testing.T) {
+				r := newRBDGroupResponder()
+				r.begin("cell", rbdNotifyQuiesce, rbdNotifyUnquiesce, rbdNotifyAcquiredLock, rbdNotifyReleasedLock, rbdNotifyHeaderUpdate, rbdNotifyRequestLock)
+				started := time.Now()
+				deliver := func(s step) rbdGroupNotification {
+					notifier := s.notifier
+					if notifier == 0 {
+						notifier = native
+					}
+					n := r.receive(time.Now(), started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
+					n.Op, n.AckHex, n.AckDisposition = s.op, hex.EncodeToString(s.ack), rbdAckDispositionOf(s.omit, s.ack, nil)
+					return n
 				}
-				n := r.receive(time.Now(), started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
-				n.Op, n.AckHex, n.AckDisposition = s.op, hex.EncodeToString(s.ack), rbdAckDispositionOf(s.omit, s.ack, nil)
-				return n
-			}
-			// later holds, in delivery order, what the watcher records
-			// after the native creation returned.
-			var later []func()
-			for _, s := range tc.steps {
-				switch {
-				case s.unseen:
-					later = append(later, func() { r.record(deliver(s)) })
-				case s.never:
-					deliver(s)
-				case s.late:
-					n := deliver(s)
-					later = append(later, func() { r.record(n) })
-				default:
-					r.record(deliver(s))
+				// later holds, in delivery order, what the watcher records
+				// after the native creation returned.
+				var later []func()
+				for _, s := range tc.steps {
+					switch {
+					case s.unseen:
+						later = append(later, func() { r.record(deliver(s)) })
+					case s.never:
+						deliver(s)
+					case s.late:
+						n := deliver(s)
+						later = append(later, func() { r.record(n) })
+					default:
+						r.record(deliver(s))
+					}
 				}
-			}
-			// The native creation has returned here.
-			go func() {
-				time.Sleep(50 * time.Millisecond)
-				for _, f := range later {
-					f()
+				expect := tc.expect
+				if expect == nil {
+					expect = expectOf(tc.steps)
 				}
-			}()
-			expect := tc.expect
-			if expect == nil {
-				expect = expectOf(tc.steps)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			defer cancel()
-			events, err := settleRBDGroupCreation(ctx, r, "cell", expect, native, tc.locked, tc.compensated, tc.lockRequest)
-			if tc.ok && (err != nil || len(events) != len(tc.steps)) {
-				t.Fatal("settled creation refused", err, events)
-			}
-			if !tc.ok && err == nil {
-				t.Fatalf("creation verdict admitted %+v", events)
-			}
+				// The native creation has returned. Start the verdict before recording
+				// the remaining notifications, so a premature return is observable.
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				var events []rbdGroupNotification
+				var err error
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					events, err = settleRBDGroupCreation(ctx, r, "cell", expect, native, tc.locked, tc.compensated, tc.lockRequest)
+				}()
+				if len(later) > 0 {
+					synctest.Wait()
+					select {
+					case <-done:
+						t.Fatalf("settled before the late notifications: %v", err)
+					default:
+					}
+					for _, record := range later {
+						record()
+					}
+				}
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Fatal("settlement ignored its deadline")
+				}
+				if tc.wantError == "" {
+					if err != nil || len(events) != len(tc.steps) {
+						t.Fatal("settled creation refused", err, events)
+					}
+					return
+				}
+				wantDeadline := strings.HasPrefix(tc.wantError, "unrecorded notify IDs")
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || errors.Is(err, context.DeadlineExceeded) != wantDeadline {
+					t.Fatalf("settlement error %v, want %q", err, tc.wantError)
+				}
+			})
 		})
 	}
 }

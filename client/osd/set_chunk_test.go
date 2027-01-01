@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -112,7 +113,8 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			input := osdValidationRequest()
 			input.ClientIncarnation = 23
 			input.Operations = []Operation{setChunkTestOperation()}
-			offset := 8
+			const sourceLengthOffset = 8 // The source offset is the first uint64 in SET_CHUNK data.
+			flagsOffset := requestFlagsOffset
 			if profile == control.OSDProfileObjectHash {
 				c, peers, d := osdTestClient(t)
 				var err error
@@ -123,18 +125,19 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			} else {
 				_, o, peer, ctx, dials = replicatedReplyV8ProfileOpen(t, profile)
 				input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
-				offset = 32
+				const routedFlagsOffset = 32
+				flagsOffset = routedFlagsOffset
 			}
 			done := make(chan result, 1)
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			sent := peer.next(t)
 			want := uint32(osdproto.FlagRead | cephosd.FlagOnDisk | osdproto.FlagReturnVec)
-			if binary.LittleEndian.Uint32(sent.Front[offset:]) != want {
-				t.Fatalf("SET_CHUNK request flags %#x, want %#x", binary.LittleEndian.Uint32(sent.Front[offset:]), want)
+			if binary.LittleEndian.Uint32(sent.Front[flagsOffset:]) != want {
+				t.Fatalf("SET_CHUNK request flags %#x, want %#x", binary.LittleEndian.Uint32(sent.Front[flagsOffset:]), want)
 			}
 			packed := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpSetChunk)
 			packed = binary.LittleEndian.AppendUint32(packed, osdproto.OpWithReference)
-			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[requestFlagsOffset:]) != 8 {
+			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[sourceLengthOffset:]) != 8 {
 				t.Fatal("SET_CHUNK operation or indata not transmitted", sent.Data)
 			}
 			// A failed target reference is answered with the increment's code as
@@ -150,7 +153,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var server *Error
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(got.e, &server) || server.Code != -2 || errors.As(got.e, &unknown) || got.r.Operations[0].Result != -115 || got.r.Submission.Transaction != sent.Transaction {

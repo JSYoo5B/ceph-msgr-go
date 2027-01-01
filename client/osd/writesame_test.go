@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -92,7 +93,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
 			if tc.invalid {
@@ -138,7 +139,7 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
-		got := <-done
+		got := clienttest.Receive(t, done)
 		if got.e != nil || got.r.Operations[0].WriteSamePatternLength != 2 || got.r.Submission.Placement == nil || got.r.Submission.Placement.PG != input.Placement.PG || !bytes.Equal(got.r.RawFront, reply.Front) {
 			t.Fatal("v8 pattern or actual PG identity", got.r, got.e)
 		}
@@ -162,7 +163,7 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 		go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 		sent := peer.next(t)
 		cancel()
-		got := <-done
+		got := clienttest.Receive(t, done)
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)

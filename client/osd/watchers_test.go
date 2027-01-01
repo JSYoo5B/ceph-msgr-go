@@ -8,6 +8,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -100,7 +101,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 			reply := syntheticOSDReply(t, []Operation{op}, [][]byte{data}, []int32{code}, code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 			reply.Transaction = request.Transaction
 			_ = peer.writeMessage(reply)
-			got := <-done
+			got := clienttest.Receive(t, done)
 			switch kind {
 			case "valid":
 				if got.err != nil || len(got.reply.Operations[0].Watchers) != 1 {
@@ -163,7 +164,7 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			data := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "data")
 			reply := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = peer.writeMessage(reply)
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var server *Error
 			if name == "enoent" || name == "eacces" {
 				code := int32(-2)

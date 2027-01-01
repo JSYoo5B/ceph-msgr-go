@@ -1,6 +1,7 @@
 package objectsession
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -89,5 +91,50 @@ func TestSessionCancellationBeforeAndAfterWrite(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+func TestRequestAdjustmentAndReplyIdentity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	s := scriptedSession(t, func(m message.Message, send func(message.Message) error) (bool, error) {
+		if m.Type != ceph.OSDOpMessage || m.Version != 6 || !bytes.Contains(m.Front, []byte("object")) || bytes.Contains(m.Front, []byte("original")) {
+			return true, errors.New("expected adjusted object on the wire")
+		}
+		reply := readReply([]byte("ok"))
+		reply.Transaction = m.Transaction
+		if m.Transaction == 2 {
+			// Keep a valid frame and the right TID, but answer for another object.
+			reply.Front = bytes.Replace(reply.Front, []byte("object"), []byte("other!"), 1)
+		}
+		return true, send(reply)
+	})
+	req := osd.Request{Object: osd.Object{Pool: 1, Name: "original"}, MapEpoch: 5, Operations: []osd.Operation{{Code: osd.Read, Length: 2}}}
+	adjust := func(input *osdproto.Request) {
+		if input.Object != "original" || s.owner.InFlight() != 1 {
+			t.Fatal("adjustment must run under a slot", input.Object, s.owner.InFlight())
+		}
+		input.Object = "object"
+	}
+	got, err := s.RequestWith(ctx, req, adjust)
+	if err != nil || got.Transaction != 1 || got.Submission.Transaction != 1 || got.Submission.MapEpoch != 5 || len(got.Operations) != 1 || string(got.Operations[0].Data) != "ok" || s.owner.InFlight() != 0 {
+		t.Fatal("adjusted read", got, err, s.owner.InFlight())
+	}
+	got, err = s.RequestWith(ctx, req, adjust)
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "does not match request identity") || got.Submission.Transaction != 2 || got.Submission.MapEpoch != 5 || s.owner.InFlight() != 0 {
+		t.Fatal("foreign reply", got, err, s.owner.InFlight())
+	}
+	select {
+	case <-s.Done():
+	case <-ctx.Done():
+		t.Fatal("invalid reply did not terminate session", ctx.Err())
+	}
+	if !errors.Is(s.Err(), message.ErrFrame) {
+		t.Fatal("terminal cause", s.Err())
+	}
+	got, err = s.Request(ctx, req)
+	if !errors.Is(err, s.Err()) || errors.As(err, &unknown) || got.Submission.Transaction != 0 || s.owner.Transactions.Load() != 2 || s.owner.InFlight() != 0 {
+		t.Fatal("request after failure", got, err, s.owner.Transactions.Load(), s.owner.InFlight())
 	}
 }

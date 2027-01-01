@@ -5,10 +5,12 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -72,13 +74,18 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}) {
 		t.Fatal(got, err)
 	}
-	malformed := [][]byte{nil, {0, 0, 0}, append(bytes.Clone(valid), 0), mapExtBytes(cephosd.Extent{Offset: 3, Length: 0}), mapExtBytes(cephosd.Extent{Offset: math.MaxUint64, Length: 1}), mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 3, Length: 1}), mapExtBytes(cephosd.Extent{Offset: 20, Length: 8}, cephosd.Extent{Offset: 3, Length: 5}), mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 7, Length: 1})}
-	for cut := 4; cut < len(valid); cut++ {
-		malformed = append(malformed, valid[:cut])
+	malformed := [][]byte{mapExtBytes(cephosd.Extent{Offset: 3, Length: 0}), mapExtBytes(cephosd.Extent{Offset: math.MaxUint64, Length: 1}), mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 3, Length: 1}), mapExtBytes(cephosd.Extent{Offset: 20, Length: 8}, cephosd.Extent{Offset: 3, Length: 5}), mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 7, Length: 1})}
+	for cut := 0; cut < len(valid); cut++ {
+		if _, err := DecodeMapExt(valid[:cut]); !errors.Is(err, wire.ErrLimit) {
+			t.Fatalf("extent map prefix %d: %v", cut, err)
+		}
+	}
+	if _, err := DecodeMapExt(append(bytes.Clone(valid), 0)); err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal("trailing extent map data", err)
 	}
 	for _, data := range malformed {
-		if _, err := DecodeMapExt(data); err == nil {
-			t.Fatalf("accepted malformed map %x", data)
+		if _, err := DecodeMapExt(data); !errors.Is(err, message.ErrFrame) {
+			t.Fatalf("invalid extent %x: %v", data, err)
 		}
 	}
 	requested := Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}
@@ -104,16 +111,20 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 	} {
 		bad := reply
 		change(&bad)
-		if err := validateMapExtReply(requested, bad, outputPolicy{success: true}); err == nil {
-			t.Fatal("accepted invalid reply", bad)
+		reason := "reply differs from request or budget"
+		if !bytes.Equal(bad.Data, valid) {
+			reason = "range exceeds requested extent"
+		}
+		if err := validateMapExtReply(requested, bad, outputPolicy{success: true}); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Fatalf("got %v, want %q", err, reason)
 		}
 	}
 	small := requested
 	small.MapExt.MaxOutputBytes = 4
-	if err := validateMapExtReply(small, reply, outputPolicy{success: true}); err == nil {
+	if err := validateMapExtReply(small, reply, outputPolicy{success: true}); err == nil || !strings.Contains(err.Error(), "budget") {
 		t.Fatal("output budget ignored")
 	}
-	if err := validateMapExtReply(requested, reply, outputPolicy{success: false}); err == nil {
+	if err := validateMapExtReply(requested, reply, outputPolicy{success: false}); !errors.Is(err, errFailedOutput) {
 		t.Fatal("failed reply output accepted")
 	}
 	empty := reply
@@ -122,7 +133,7 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 	if err := validateMapExtReply(requested, empty, outputPolicy{success: false}); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateMapExtReply(requested, empty, outputPolicy{success: true}); err == nil {
+	if err := validateMapExtReply(requested, empty, outputPolicy{success: true}); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("successful missing map accepted")
 	}
 }
