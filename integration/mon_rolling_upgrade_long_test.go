@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
@@ -178,6 +180,12 @@ func TestCephRollingUpgradeIntegration(t *testing.T) {
 		default:
 			if s.GID != previous.GID || s.State != "up:active" {
 				t.Fatal("unexpected rank", s)
+			}
+		}
+		// The new MonMap must not enable fscrypt on the old rank.
+		if action == "mon-c" && testcluster.ReleaseOf(t, "mds").Number == 17 {
+			if err := session.SendCaps(step, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 1, FscryptFile: []byte{1}}, 1); !errors.Is(err, ceph.ErrRelease) {
+				t.Fatal("Quincy fscrypt update", err)
 			}
 		}
 		if _, err = session.Renew(step); err != nil {
