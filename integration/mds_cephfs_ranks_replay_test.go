@@ -1160,14 +1160,7 @@ func (sc *replayScenario) cleanupRestorePinsUnlinkReleaseClose(t *testing.T) {
 	for _, rank := range sc.ranks {
 		cephfsConsumer{session: sc.sessions[rank], agent: sc.agent(rank)}.release(t, sc.ctx)
 	}
-	samples := [][]int64{before}
-	for range 8 {
-		n := sc.numCaps(sc.observe(t))
-		samples = append(samples, n)
-		if slices.Max(n) == 0 {
-			break
-		}
-	}
+	samples := waitForRankReleases(t, sc.ctx, sc.gid, sc.ranks, before[:], sc.observe)
 	sc.facts["num_caps_before_after_release"] = samples
 	if last := samples[len(samples)-1]; slices.Max(last) != 0 {
 		t.Fatal("native num_caps did not reach zero after the release", samples)

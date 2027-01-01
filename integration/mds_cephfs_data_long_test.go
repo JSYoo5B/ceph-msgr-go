@@ -4105,18 +4105,15 @@ func (sc *dataScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 10 {
-		_, n = sc.observe(t)
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t)
+		return session
+	})
 	sc.facts["release"] = map[string]any{"items": items, "barrier": barrier, "num_caps": samples}
-	if n.Caps != 0 {
-		t.Fatal("native num_caps did not reach zero after the release", samples)
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
 	}
+
 	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
 	closeErr := sc.session.Close(closing)
 	stopClose()

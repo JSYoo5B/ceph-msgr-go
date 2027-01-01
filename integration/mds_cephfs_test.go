@@ -1173,20 +1173,16 @@ func (sc *cephfsScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 8 {
-		_, n = sc.observe(t)
-		if n == nil {
-			t.Fatal("Go session vanished before close")
-		}
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t)
+		return session
+	})
 	sc.facts["release_items"], sc.facts["release_barrier"], sc.facts["num_caps_before_after_release"] = items, barrier, samples
-	if samples[len(samples)-1] >= before || len(items) == 0 {
-		t.Fatal("native num_caps did not drop after the release", samples, len(items))
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	if len(items) == 0 {
+		t.Fatal("no caps submitted for release")
 	}
 	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
 	closeErr := sc.session.Close(closing)

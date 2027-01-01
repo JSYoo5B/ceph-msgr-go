@@ -2566,19 +2566,16 @@ func (sc *recoveryScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 8 {
-		if _, n = sc.observe(t, sc.gidR); n == nil {
-			t.Fatal("reconnected session vanished before close")
-		}
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t, sc.gidR)
+		return session
+	})
 	sc.facts["release_items"], sc.facts["num_caps_before_after_release"] = items, samples
-	if samples[len(samples)-1] >= before || len(items) == 0 {
-		t.Fatal("native num_caps did not drop after the release", samples)
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	if len(items) == 0 {
+		t.Fatal("no caps submitted for release")
 	}
 	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
 	closeErr := sc.active.Close(closing)
