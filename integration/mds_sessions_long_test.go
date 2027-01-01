@@ -214,9 +214,16 @@ func (x *mdsSessionsControl) request(ctx context.Context, action string, gids ..
 }
 
 func checkNativeOpenSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
+	if n == nil || n.AuthType != "client" || n.AuthID != strings.TrimPrefix(identity, "client.") {
+		return fmt.Errorf("native session auth name differs from the declared client: %+v", n)
+	}
+	return checkOpenSessionFields(n, metadata, "0x0")
+}
+
+func checkOpenSessionFields(n *nativeMDSSession, metadata map[string]string, emptyMetrics string) error {
 	declared := nativeFeatureBits(mds.SessionClientFeatures())
-	if n == nil || n.State != "open" || n.AuthType != "client" || n.AuthID != strings.TrimPrefix(identity, "client.") || n.EntityType != "client" || n.Address == "" || n.Caps != 0 || n.Leases != 0 ||
-		n.ClientFeatures != declared || n.ClientFeatures != "0x00000000000005ff" || n.MetricFlags != "0x0" || !maps.Equal(n.Metadata, metadata) {
+	if n == nil || n.State != "open" || n.EntityType != "client" || n.Address == "" || n.Caps != 0 || n.Leases != 0 ||
+		n.ClientFeatures != declared || n.ClientFeatures != "0x00000000000005ff" || n.MetricFlags != emptyMetrics || !maps.Equal(n.Metadata, metadata) {
 		return fmt.Errorf("native open session differs from the declared client: %+v", n)
 	}
 	return nil
@@ -295,7 +302,9 @@ const mdsSessionsCaseBudget = 4 * time.Minute
 // marks a capless session stale by default.
 // Reclaim encoding is checked only against the daemon. Not verified live:
 // RECALL_STATE, FLUSHMSG, FORCE_RO, root-claim and duplicate-uuid REJECTs, a
-// cancelled OPEN, reclaim EPERM and failover.
+// cancelled OPEN, reclaim EPERM and failover. The advisory 17.2.6 probe
+// observes one OPEN and confirmed CLOSE by GlobalID. Its MDS cannot
+// filter by auth name, so it cannot prove ownership for mutations.
 //
 //spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_sessions=1
@@ -391,6 +400,10 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// populated rank 0 of the active daemon that the native fs dump names,
 	// and its msgr2 address is exactly the target every session below uses.
 	if !leaf("mdsmap_selects_active_rank", sc.mdsMapSelectsActiveRank) {
+		return
+	}
+	if testcluster.FixtureRelease(t).Version == "17.2.6" {
+		leaf("observe_upgrade_session", sc.observeUpgradeSession)
 		return
 	}
 	// Sessions A and B span cases; their clients are set up under a bound of
@@ -657,7 +670,36 @@ func (sc *mdsSessionsScenario) mdsMapSelectsActiveRank(t *testing.T, ctx context
 	t.Logf("live MDSMap epoch %d (wire name %q) selects FSCID %d rank 0: GID %d (%s), incarnation %d, %s", u.Epoch, u.MapFSName, u.FilesystemID, d.GID, d.Name, d.Incarnation, selected.Address)
 }
 
-func (sc *mdsSessionsScenario) openNativeSession(t *testing.T, ctx context.Context) {
+func (sc *mdsSessionsScenario) observeUpgradeSession(t *testing.T, ctx context.Context) {
+	client, conn, dials := sc.newClient(t, ctx, "A", sc.identity, sc.freshKey)
+	sc.connA, sc.gidA, sc.metaA = conn, client.Snapshot().GlobalID, sc.metadata("")
+	sc.supported = sc.fresh.supportedFeatures()
+	sc.metric, _ = hex.DecodeString(mdsSessionNativeMetricHex)
+	observe := func() *nativeMDSSession {
+		native, err := sc.nativeControl.request(ctx, "observe", sc.gidA)
+		if err != nil {
+			t.Fatal("observe upgrade session", err)
+		}
+		return native.session(sc.gidA)
+	}
+	if sc.gidA == 0 || observe() != nil {
+		t.Fatal("expected a fresh GlobalID before OPEN")
+	}
+	sc.openSession(t, ctx)
+	// The 17.2.6 session dump prints the empty metric bitset as "0x".
+	if err := checkOpenSessionFields(observe(), sc.metaA, "0x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.sA.Close(ctx); err != nil || sc.sA.Status().State != mds.SessionClosed || !errors.Is(sc.sA.Err(), mds.ErrSessionClosed) {
+		t.Fatal("MDS did not confirm CLOSE", err, sc.sA.Err())
+	}
+	sc.sessions = append(sc.sessions, describeMDSSession("A-closed", sc.identity, sc.sA))
+	if observe() != nil || dials.MDS.Load() != 1 || dials.OSD.Load() != 0 {
+		t.Fatal("session remained after CLOSE or dial counts differed")
+	}
+}
+
+func (sc *mdsSessionsScenario) openSession(t *testing.T, ctx context.Context) {
 	var err error
 	sc.sA, err = sc.connA.OpenSession(ctx, mds.SessionOptions{Metadata: sc.metaA, RenewInterval: 2 * time.Second})
 	if err != nil {
@@ -669,16 +711,20 @@ func (sc *mdsSessionsScenario) openNativeSession(t *testing.T, ctx context.Conte
 	e.Metadata = sc.metaA
 	sc.sessions = append(sc.sessions, e)
 	// The identity's MDS cap "allow r fsname=<fs>" is one grant: any UID,
-	// no GIDs, no path, this filesystem name, read without write. Quincy
-	// sends no list of grants.
+	// no GIDs, no path, this filesystem name, read without write.
+	// MClientSession v5 carries no grant list.
 	if status.State != mds.SessionOpen || status.Generation != 1 || status.ConnectionGeneration != 1 || status.GlobalID != sc.gidA || status.Target != sc.target || status.Err != nil || status.ReadOnly || status.PushSequence != 0 ||
 		status.Open.Sequence != 0 || status.Open.Flags != 0 || len(status.Open.Metadata) != 0 ||
-		!isFilesystemGrant(testcluster.FixtureRelease(t).Number, status.Open.CapAuths, sc.fresh.FSName, false) {
+		!isFilesystemGrant(testcluster.FixtureRelease(t).Version, status.Open.CapAuths, sc.fresh.FSName, false) {
 		t.Fatalf("Go session OPEN state differs from the read-only fsname grant: %+v", e)
 	}
 	if !bytes.Equal(status.Open.SupportedFeatures, sc.supported) || !bytes.Equal(status.Open.MetricFlags, sc.metric) {
 		t.Fatalf("live OPEN feature images differ from the pinned server features: supported=%x metric=%x", status.Open.SupportedFeatures, status.Open.MetricFlags)
 	}
+}
+
+func (sc *mdsSessionsScenario) openNativeSession(t *testing.T, ctx context.Context) {
+	sc.openSession(t, ctx)
 	native, err := sc.nativeControl.request(ctx, "observe", sc.gidA)
 	if err != nil {
 		t.Fatal("native observation", err)
@@ -1423,6 +1469,20 @@ func (sc *mdsSessionsScenario) mdsOnlyDials(t *testing.T) {
 	}
 	if len(sc.dialRecords) != want {
 		t.Fatal("unexpected number of session clients", len(sc.dialRecords))
+	}
+}
+
+func TestMDSSessionProbeIsNotOwnershipEvidence(t *testing.T) {
+	meta := map[string]string{"entity_id": "owned"}
+	n := &nativeMDSSession{State: "open", EntityType: "client", Address: "192.0.2.1:0/1", ClientFeatures: "0x00000000000005ff", MetricFlags: "0x", Metadata: meta}
+	if err := checkOpenSessionFields(n, meta, "0x"); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range []string{"", "0x0", "0x1"} {
+		n.MetricFlags = flags
+		if checkOpenSessionFields(n, meta, "0x") == nil || checkNativeOpenSession(n, "client.owned", meta) == nil {
+			t.Fatal("unexpected metric image or unverified identity accepted", flags)
+		}
 	}
 }
 
