@@ -363,6 +363,10 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 }
 
 func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
+	synctest.Test(t, testNamedMonitorCloseJoinsIndependentHandshakeCleanup)
+}
+
+func testNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -392,10 +396,11 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	case <-f.ctx.Done():
 		t.Fatal("Close did not interrupt named handshake", f.ctx.Err())
 	}
+	synctest.Wait()
 	select {
 	case err := <-closed:
 		t.Fatal("Close returned before independent connection cleanup", err)
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 	unblock()
 	if err := admissionResult(t, f.ctx, closed); err != nil {

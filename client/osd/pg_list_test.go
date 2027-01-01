@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -23,7 +21,10 @@ import (
 func pgListRequest() PGListRequest {
 	return PGListRequest{MapEpoch: 11, PG: PGListTarget{Pool: 7, Seed: 0}, Namespace: "tenant", Count: 2, StartEpoch: 9, MaxOutputBytes: 512}
 }
-func pgListData() []byte {
+
+const pgReplySeed = 4 + 1 + 8 // empty object, PG version and pool
+
+func pgListData(count uint32) []byte {
 	c := wire.Encoder{}
 	c.String("route")
 	c.String("last")
@@ -34,7 +35,7 @@ func pgListData() []byte {
 	c.U64(7)
 	b := wire.Encoder{}
 	b.Struct(4, 3, c.Data)
-	b.U32(1)
+	b.U32(count)
 	b.String("tenant")
 	b.String("one")
 	b.String("route")
@@ -53,12 +54,11 @@ func pgSyntheticReply(t *testing.T, seed uint32, op Operation, data []byte, code
 	if code < 0 {
 		result = code
 	}
-	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, cephosd.FlagOnDisk|cephosd.FlagAck)
+	m := syntheticOSDReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, cephosd.FlagOnDisk|cephosd.FlagAck)
 	// This independent synthetic helper's object identity is osd-codec (9 bytes).
 	n := int(binary.LittleEndian.Uint32(m.Front))
 	m.Front = append(make([]byte, 4), m.Front[4+n:]...)
-	const seedOffset = 4 + 1 + 8 // empty object, PG version and pool
-	binary.LittleEndian.PutUint32(m.Front[seedOffset:], seed)
+	binary.LittleEndian.PutUint32(m.Front[pgReplySeed:], seed)
 	return m
 }
 func TestOSDPGListLocalRejectionNeverSends(t *testing.T) {
@@ -118,7 +118,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			done := make(chan outcome, 1)
 			go func() { reply, err := o.ListPG(ctx, r); done <- outcome{reply, err} }()
 			sent := peer.next(t)
-			data, code := pgListData(), int32(0)
+			data, code := pgListData(1), int32(0)
 			switch kind {
 			case "end":
 				code = 1
@@ -130,14 +130,14 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			case "unknown-result":
 				code = 2
 			case "count":
-				binary.LittleEndian.PutUint32(data[6+6+5+4+4+4+8+4+1+4+6+8:], 2)
+				data = pgListData(2)
 			}
 			reply := pgListSyntheticReply(t, r, data, code)
 			reply.Transaction = sent.Transaction
 			if kind == "identity" {
-				reply.Front[13]++
+				reply.Front[pgReplySeed]++
 			}
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			switch kind {
 			case "page", "end":
@@ -207,7 +207,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 	}
 }
 
-func TestListInconsistent(t *testing.T) {
+func TestPGListLocalLifetimeRefusals(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx := osdTestContext(t)
 	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
@@ -215,40 +215,23 @@ func TestListInconsistent(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer := nextOSDPeer(t, peers)
-	r := InconsistentRequest{MapEpoch: 11, PG: PGListTarget{Pool: 7, Seed: 3}, MaxOutputBytes: 512}
-	if reply, err := o.ListInconsistent(ctx, r); !errors.Is(err, cephosd.ErrRequest) || reply.Submission.Transaction != 0 {
-		t.Fatal("zero MaxReturn", err)
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	request := pgListRequest()
+	filter := PlainPGListFilter("_name", []byte{0, 255})
+	if filter.Name != "plain" || !bytes.Equal(filter.Input, []byte{5, 0, 0, 0, '_', 'n', 'a', 'm', 'e', 2, 0, 0, 0, 0, 255}) {
+		t.Fatal("plain PG filter", filter)
+	}
+	request.Filter = &filter
+	if r, err := o.ListPG(canceled, request); !errors.Is(err, context.Canceled) || r.Submission != (Submission{}) {
+		t.Fatal("canceled listing", r, err)
 	}
 	peer.requireNoRequest(t, o)
-	r.MaxReturn = 1
-	for _, code := range []int32{0, -2} {
-		done := clienttest.Go(func() (InconsistentReply, error) { return o.ListInconsistent(ctx, r) })
-		sent := peer.next(t)
-		var data []byte
-		if code == 0 {
-			body := wire.Encoder{}
-			body.U32(19)
-			body.U32(1)
-			body.Bytes([]byte("raw"))
-			e := wire.Encoder{}
-			e.Struct(1, 1, body.Data)
-			data = e.Data
-		}
-		m := pgSyntheticReply(t, r.PG.Seed, Operation{Code: Opcode(ceph.OSDOpScrubList)}, data, code)
-		m.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, m); err != nil {
-			t.Fatal(err)
-		}
-		got := <-done
-		if got.Value.Submission.Transaction != sent.Transaction || got.Value.Code != code {
-			t.Fatal("submission", got)
-		}
-		if code == 0 {
-			if got.Err != nil || got.Value.Interval != 19 || len(got.Value.Values) != 1 || string(got.Value.Values[0]) != "raw" {
-				t.Fatal(got)
-			}
-		} else if !errors.As(got.Err, new(*Error)) || len(got.Value.Values) != 0 {
-			t.Fatal(got)
-		}
+	if err := o.Close(); err != nil {
+		t.Fatal(err)
 	}
+	if r, err := o.ListPG(ctx, request); !errors.Is(err, messenger.ErrClosed) || r.Submission != (Submission{}) {
+		t.Fatal("closed listing", r, err)
+	}
+	peer.requireNoRequest(t, o)
 }

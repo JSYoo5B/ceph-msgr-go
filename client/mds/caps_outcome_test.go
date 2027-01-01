@@ -3,10 +3,12 @@ package mds
 import (
 	"context"
 	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -20,6 +22,10 @@ func capOutcomeUpdate() cephmds.Caps {
 }
 
 func TestCephFSSendCapsCancelledBeforeAdmissionIsNeverWritten(t *testing.T) {
+	synctest.Test(t, testCephFSSendCapsCancelledBeforeAdmissionIsNeverWritten)
+}
+
+func testCephFSSendCapsCancelledBeforeAdmissionIsNeverWritten(t *testing.T) {
 	_, _, s, peer, ctx := cephfsOpen(t)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
@@ -36,14 +42,19 @@ func TestCephFSSendCapsCancelledBeforeAdmissionIsNeverWritten(t *testing.T) {
 	if err != nil || frame.Transaction != 10 || got.Size != 8192 {
 		t.Fatal("refused cap frame reached the writer before the admitted one", frame.Transaction, got, err)
 	}
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("unexpected frame after the admitted cap", extra.Type, extra.Transaction)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 }
 
 func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testing.T) {
+	synctest.Test(t, testCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable)
+}
+
+func testCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
 	update := capOutcomeUpdate()
 	err := lost.SendCaps(ctx, update, 9)
@@ -78,10 +89,11 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 	}
 	s := opened.session
 	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("the library resent a refused cap frame by itself", extra.Type, extra.Transaction)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 	// The caller's explicit decision sends the original identity once.
 	if err := s.SendCaps(ctx, update, 9); err != nil {
@@ -98,11 +110,12 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 	if err != nil || event.Caps == nil || event.Caps.Op != cephmds.CapOpFlushAck || event.Transaction != 9 || event.Caps.Ino != update.Ino || event.Caps.Dirty != update.Dirty {
 		t.Fatal("FLUSH_ACK did not correlate with the original TID", event, err)
 	}
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		if extra.Type == ceph.ClientCapsMessage {
 			t.Fatal("the cap frame was transmitted twice", extra.Transaction)
 		}
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 }

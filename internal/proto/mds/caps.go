@@ -20,7 +20,7 @@ import (
 const (
 
 	// capsVersion is MClientCaps HEAD_VERSION, emitted when the connection
-	// negotiated FLOCK and EXPORT_PEER (older versions are not decoded).
+	// negotiated FLOCK and EXPORT_PEER.
 	capsVersion         = 12
 	capsHeadBytes       = 92
 	capsBodyBytes       = 84
@@ -63,13 +63,14 @@ func capsHeader(c cephmds.Caps) uint16 {
 // EncodeCaps builds the v12 or v13 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
 func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {
-	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: capsHeader(c), CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+	version := capsHeader(c)
+	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: version, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c, version), Middle: bytes.Clone(c.Xattrs)}
 }
 
-// encodeCapsFront writes the v12 or v13 MClientCaps front: the head, the export or
+// encodeCapsFront writes the v11, v12 or v13 MClientCaps front: the head, the export or
 // non-export body, the snap trace, the v2-v12 trailer fields and, for v13,
 // the subvolume ID.
-func encodeCapsFront(c cephmds.Caps) []byte {
+func encodeCapsFront(c cephmds.Caps, version uint16) []byte {
 	e := wire.Encoder{}
 	e.U32(c.Op)
 	e.U64(c.Ino)
@@ -120,8 +121,10 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 	e.U32(c.Flags)
 	e.U64(uint64(c.Files))
 	e.U64(uint64(c.Subdirs))
-	e.Bytes(c.FscryptAuth)
-	e.Bytes(c.FscryptFile)
+	if version >= capsVersion {
+		e.Bytes(c.FscryptAuth)
+		e.Bytes(c.FscryptFile)
+	}
 	if c.SubvolumeID != nil {
 		e.U64(*c.SubvolumeID)
 	}

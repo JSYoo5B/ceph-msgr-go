@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"maps"
 	"sync"
 	"time"
+
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -137,7 +138,13 @@ func Open(ctx context.Context, owner *control.Client, options Options) (*Service
 		releaseService(c, svc)
 		return nil, err
 	}
-	if err := startServiceWorkers(c, svc); err != nil {
+	return svc.register(ctx, open)
+}
+
+// register starts the lifetime workers before queueing MMgrOpen on the
+// bound session. A failure in either step releases the reserved identity.
+func (svc *Service) register(ctx context.Context, open message.Message) (*Service, error) {
+	if err := startServiceWorkers(svc.c, svc); err != nil {
 		return nil, err
 	}
 	if err := svc.s.SendControl(ctx, open); err != nil {
@@ -366,6 +373,11 @@ func (s *Service) queue(ctx context.Context, m message.Message) error {
 	}
 	return s.s.SendControl(ctx, m)
 }
+
+// PeerSupported returns this daemon's full Messenger feature mask from
+// SERVER_IDENT. It includes bits outside the negotiated intersection and
+// stays fixed for the lifetime of this handle.
+func (s *Service) PeerSupported() uint64 { return s.s.PeerSupported() }
 
 // Configure returns the latest statistics configuration pushed by the MGR.
 func (s *Service) Configure() cephmgr.Configure {

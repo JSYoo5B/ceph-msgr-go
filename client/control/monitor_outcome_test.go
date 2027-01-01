@@ -182,3 +182,46 @@ func TestNamedMonitorWaitsForReadmission(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestNamedLookupRechecksPrimaryBeforeReadingMaps(t *testing.T) {
+	primary := new(messenger.Session)
+	core := &client.Core{Mon: primary, MonReady: true}
+	c := &Client{core: core}
+	check := func(name string, want bool, cause error) {
+		t.Helper()
+		core.Mu.Lock()
+		current, err := c.checkPrimaryLocked(primary)
+		core.Mu.Unlock()
+		if current != want || !errors.Is(err, cause) {
+			t.Fatalf("%s: current=%t err=%v, want %t and %v", name, current, err, want, cause)
+		}
+	}
+	check("same session", true, nil)
+	core.Mon = new(messenger.Session)
+	check("replacement", false, nil)
+	core.Mon = primary
+	core.MonReady = false
+	check("readmission", false, nil)
+	core.MonReady = true
+	refusal := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
+	core.AuthErr = refusal
+	check("authentication rejected", false, refusal)
+	core.Closed = true
+	check("closed", false, messenger.ErrClosed)
+}
+
+func TestMapWaitTerminationPrecedence(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rejection := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
+	if err := mapWaitError(ctx, false, rejection); !errors.Is(err, rejection) {
+		t.Fatal("auth rejection", err)
+	}
+	if err := mapWaitError(ctx, true, rejection); !errors.Is(err, messenger.ErrClosed) {
+		t.Fatal("client closed", err)
+	}
+	cancel()
+	if err := mapWaitError(ctx, true, rejection); !errors.Is(err, context.Canceled) {
+		t.Fatal("local cancellation", err)
+	}
+}

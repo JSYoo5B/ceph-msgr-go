@@ -91,8 +91,7 @@ const MaxPeerEntries uint32 = 1 << 20
 // peerPriority is CEPH_MSG_PRIO_DEFAULT, the priority of every message here.
 const peerPriority uint16 = 127
 
-// peerHeaders holds each message's admitted header version and compat as
-// they appear on the wire.
+// peerHeaders holds the default header pair for each type. Scrub also admits 2/2.
 var peerHeaders = map[uint16][2]uint16{
 	ceph.MDSPeerRequestMessage:    {1, 1},
 	ceph.MDSLockMessage:           {1, 1},
@@ -127,7 +126,11 @@ func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []by
 	if err := codec.CheckFrame(m, codec.Header{Type: typ}, limit); err != nil {
 		return nil, nil, err
 	}
-	if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
+	if typ == ceph.MDSScrubMessage {
+		if m.Version != m.CompatVersion || (m.Version != 1 && m.Version != 2) {
+			return nil, nil, fmt.Errorf("%w: header %d/%d, admitted 1/1 or 2/2", cephmds.ErrPeerMessageVersion, m.Version, m.CompatVersion)
+		}
+	} else if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
 		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d, admitted %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion, h[0], h[1])
 	}
 	front := bytes.Clone(m.Front)
@@ -472,14 +475,28 @@ func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error),
 	return nil
 }
 
+var rankMessages = map[uint16]string{
+	ceph.MDSPeerRequestMessage:    "MDS peer MMDSPeerRequest",
+	ceph.MDSLockMessage:           "MDS peer MLock",
+	ceph.MDSInodeFileCapsMessage:  "MDS peer MInodeFileCaps",
+	ceph.MDSTableRequestMessage:   "MDS peer MMDSTableRequest",
+	ceph.MDSHeartbeatMessage:      "MDS peer MHeartbeat",
+	ceph.MDSPingMessage:           "MDS peer MMDSPing",
+	ceph.MDSMetricsMessage:        "MDS peer MMDSMetrics",
+	ceph.MDSScrubMessage:          "MDS peer MMDSScrub",
+	ceph.MDSScrubStatsMessage:     "MDS peer MMDSScrubStats",
+	ceph.MDSQuiesceListingMessage: "MDS peer MMDSQuiesceDbListing",
+	ceph.MDSQuiesceAckMessage:     "MDS peer MMDSQuiesceDbAck",
+	ceph.ClientRequestMessage:     "MDS peer MClientRequest",
+	ceph.ClientReplyMessage:       "MDS peer MClientReply",
+}
+
 // DecodePeerMessage decodes m when its type is one of the rank service, cache or migrator
 // port messages above; known=false (and no error) for any other type, which
 // the caller delivers raw. MMDSMap is not part of this inventory: it is
 // decoded by DecodeMDSMapMessage.
 func DecodePeerMessage(m message.Message, limit uint32) (p cephmds.PeerMessage, known bool, err error) {
 	switch m.Type {
-	case ceph.MDSPeerRequestMessage, ceph.MDSLockMessage, ceph.MDSInodeFileCapsMessage, ceph.MDSTableRequestMessage, ceph.MDSHeartbeatMessage, ceph.MDSPingMessage, ceph.MDSMetricsMessage, ceph.MDSScrubMessage, ceph.MDSScrubStatsMessage, ceph.MDSQuiesceListingMessage, ceph.MDSQuiesceAckMessage, ceph.ClientRequestMessage, ceph.ClientReplyMessage:
-		err = decodeRank(&p, m, limit)
 	case ceph.MDSResolveMessage:
 		err = decodeInto(&p.Resolve, DecodeResolve, m, limit)
 	case ceph.MDSResolveAckMessage:
@@ -539,7 +556,12 @@ func DecodePeerMessage(m message.Message, limit uint32) (p cephmds.PeerMessage, 
 	case ceph.MDSGatherCapsMessage:
 		err = decodeInto(&p.GatherCaps, DecodeGatherCaps, m, limit)
 	default:
-		return cephmds.PeerMessage{}, false, nil
+		name, ok := rankMessages[m.Type]
+		if !ok {
+			return cephmds.PeerMessage{}, false, nil
+		}
+		err = decodeRank(&p, m, limit)
+		codec.WrapDecode(name, &err)
 	}
 	if err != nil {
 		return cephmds.PeerMessage{}, true, err

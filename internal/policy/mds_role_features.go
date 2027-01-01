@@ -130,7 +130,7 @@ const MDSPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.Feat
 // selects a form the client-traffic codecs implement (internal/proto/mds):
 //
 //   - FLOCK (3) and EXPORT_PEER (37) are both required for MClientCaps
-//     12/1 (Tentacle) and 13/1 (Umbrella) in both directions. The codecs
+//     11/1 (Quincy), 12/1 and 13/1 in both directions. The codecs
 //     refuse the legacy forms 1 and 2 (messages/MClientCaps.h).
 //   - MDSENC (29): a client whose MDS does not advertise the CephFS feature
 //     MULTI_RECONNECT writes MClientReconnect 3 with it (messages

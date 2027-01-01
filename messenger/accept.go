@@ -237,7 +237,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	}
 	a.r.SetLimit(policy.MessageLimit)
 	a.w.SetLimit(policy.MessageLimit)
-	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features, Compression: a.peer.Compression}
+	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features, peerSupported: a.peer.PeerSupported, Compression: a.peer.Compression}
 	if a.claim != nil {
 		claim := a.claim
 		a.claim = nil

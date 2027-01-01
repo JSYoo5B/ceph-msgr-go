@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -106,53 +107,56 @@ func TestDaemonLeaseRequestsKeepTheFixtureWireFormat(t *testing.T) {
 // does not end End's wait, and a pause whose lease ended first is an error
 // that carries the record.
 func TestDaemonLeaseSettlesOnlyOnItsEndedAcknowledgement(t *testing.T) {
-	dir := t.TempDir()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	l := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
-	other := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
-	acknowledge(t, dir, l, DaemonLeaseRecord{State: DaemonLeaseRequested})
-	acknowledge(t, dir, l, DaemonLeaseRecord{State: DaemonLeasePaused, PausedAt: 1})
-	acknowledge(t, dir, other, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseExpired})
-	ended := make(chan DaemonLeaseRecord, 1)
-	go func() {
-		r, err := l.End(ctx, "cleanup")
-		if err != nil {
-			t.Error(err)
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		l := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
+		other := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
+		acknowledge(t, dir, l, DaemonLeaseRecord{State: DaemonLeaseRequested})
+		acknowledge(t, dir, l, DaemonLeaseRecord{State: DaemonLeasePaused, PausedAt: 1})
+		acknowledge(t, dir, other, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseExpired})
+		ended := make(chan DaemonLeaseRecord, 1)
+		go func() {
+			r, err := l.End(ctx, "cleanup")
+			if err != nil {
+				t.Error(err)
+			}
+			ended <- r
+		}()
+		pendingEnvelope(t, ctx, dir, "end-daemon-lease")
+		synctest.Wait()
+		select {
+		case r := <-ended:
+			t.Fatal("End returned before the lease's ended acknowledgement", r)
+		default:
 		}
-		ended <- r
-	}()
-	pendingEnvelope(t, ctx, dir, "end-daemon-lease")
-	select {
-	case r := <-ended:
-		t.Fatal("End returned before the lease's ended acknowledgement", r)
-	default:
-	}
-	acknowledge(t, dir, l, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseResumed, End: "cleanup", PausedAt: 1, EndedAt: 3})
-	if r := <-ended; r.Reason != DaemonLeaseResumed || r.HeldFor() != 2 {
-		t.Fatal("ended record", r)
-	}
-	// Ended already: End returns the record and publishes nothing more.
-	before := envelopes(t, dir, "end-daemon-lease")
-	if r, err := l.End(ctx, "cleanup"); err != nil || r.Reason != DaemonLeaseResumed || len(envelopes(t, dir, "end-daemon-lease")) != len(before) {
-		t.Fatal("a second end", r, err)
-	}
-	// A pause whose lease ended before it.
-	late := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
-	acknowledge(t, dir, late, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseEndedBeforePause})
-	_, err := late.Pause(ctx)
-	var endedErr *DaemonLeaseEndedError
-	if !errors.As(err, &endedErr) || endedErr.Record.Reason != DaemonLeaseEndedBeforePause {
-		t.Fatal("a pause of an ended lease", err)
-	}
-	// An acknowledgement that names another lease is refused.
-	wrong := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
-	if err := os.WriteFile(wrong.ack(DaemonLeaseEnded), []byte(`{"lease":"1","state":"ended"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := wrong.Ended(); err == nil || !strings.Contains(err.Error(), "names lease") {
-		t.Fatal("a record of another lease was accepted", err)
-	}
+		acknowledge(t, dir, l, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseResumed, End: "cleanup", PausedAt: 1, EndedAt: 3})
+		if r := <-ended; r.Reason != DaemonLeaseResumed || r.HeldFor() != 2 {
+			t.Fatal("ended record", r)
+		}
+		// Ended already: End returns the record and publishes nothing more.
+		before := envelopes(t, dir, "end-daemon-lease")
+		if r, err := l.End(ctx, "cleanup"); err != nil || r.Reason != DaemonLeaseResumed || len(envelopes(t, dir, "end-daemon-lease")) != len(before) {
+			t.Fatal("a second end", r, err)
+		}
+		// A pause whose lease ended before it.
+		late := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
+		acknowledge(t, dir, late, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseEndedBeforePause})
+		_, err := late.Pause(ctx)
+		var endedErr *DaemonLeaseEndedError
+		if !errors.As(err, &endedErr) || endedErr.Record.Reason != DaemonLeaseEndedBeforePause {
+			t.Fatal("a pause of an ended lease", err)
+		}
+		// An acknowledgement that names another lease is refused.
+		wrong := NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
+		if err := os.WriteFile(wrong.ack(DaemonLeaseEnded), []byte(`{"lease":"1","state":"ended"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := wrong.Ended(); err == nil || !strings.Contains(err.Error(), "names lease") {
+			t.Fatal("a record of another lease was accepted", err)
+		}
+	})
 }
 
 // Cancellation at each step leaves the lease endable: a pause whose context

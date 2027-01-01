@@ -2,33 +2,17 @@ package mds
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-type mdsRoleVector struct {
-	Type     uint16          `json:"type"`
-	Version  uint16          `json:"version"`
-	Compat   uint16          `json:"compat"`
-	Priority uint16          `json:"priority"`
-	Header   string          `json:"header_hex"`
-	Front    string          `json:"front_hex"`
-	Middle   string          `json:"middle_hex"`
-	Data     string          `json:"data_hex"`
-	Decoded  json.RawMessage `json:"decoded"`
-}
 
 // mdsRoleVectors loads testdata/mds-role-native-provenance.json: the MDS
 // daemon role's MON control messages built by fresh native Ceph v20.2.4
@@ -45,63 +29,22 @@ type mdsRoleVector struct {
 // Headers are an
 // offline MessageFrame projection (sequence 1, ACK 3), not a ProtocolV2
 // capture.
-func mdsRoleVectors(t *testing.T) map[string]mdsRoleVector {
+func mdsRoleVectors(t *testing.T) map[string]mdsVector {
 	t.Helper()
-	var proof struct {
-		Commit       string                   `json:"ceph_commit"`
-		Image        string                   `json:"image"`
-		Architecture string                   `json:"build_architecture"`
-		Wrapper      string                   `json:"wrapper_sha256"`
-		Driver       string                   `json:"build_driver_sha256"`
-		Bootstrap    map[string]string        `json:"bootstrap_sources_sha256"`
-		Canonical    bool                     `json:"canonical_message_encode_verified"`
-		Decoder      bool                     `json:"native_payload_decoder_verified"`
-		Loader       bool                     `json:"matching_native_loader_verified"`
-		Fixtures     map[string]mdsRoleVector `json:"fixtures"`
-	}
-	raw, err := os.ReadFile("testdata/mds-role-native-provenance.json")
-	if err != nil || json.Unmarshal(raw, &proof) != nil {
-		t.Fatal("native provenance", err)
-	}
-	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
-		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 8 {
-		t.Fatal("pinned native provenance missing")
-	}
-	producers := map[string]string{"mds_role_native_encoder.cc": proof.Wrapper, "mds_role_native_encoder.py": proof.Driver}
-	for _, path := range prototest.EncoderInputs {
-		producers[path] = proof.Bootstrap[path]
-	}
-	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
-			t.Fatal("producer differs from retained proof", path)
-		}
-	}
-	return proof.Fixtures
-}
-
-func mdsRoleHex(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := hex.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+	return daemonVectors(t, "tentacle", "role", 8)
 }
 
 // nativeMDSRoleMessage checks a vector's envelope: the header's type,
 // version, compat and priority, TID 0, and empty middle and data segments.
-func nativeMDSRoleMessage(t *testing.T, vectors map[string]mdsRoleVector, name string) message.Message {
+func nativeMDSRoleMessage(t *testing.T, vectors map[string]mdsVector, name string) message.Message {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
 		t.Fatal("missing native vector", name)
 	}
-	header := mdsRoleHex(t, v.Header)
-	m, err := message.Decode([][]byte{header, mdsRoleHex(t, v.Front), nil, nil})
-	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat || m.Priority != v.Priority ||
-		m.Transaction != 0 || m.Sequence != 1 || m.AckSequence != 3 || v.Middle != "" || v.Data != "" || !bytes.Equal(header, m.Segments()[0]) {
-		t.Fatal("native envelope", name, m, err)
+	m, _ := v.frame(t, name)
+	if m.Transaction != 0 || v.Middle != "" || v.Data != "" {
+		t.Fatal("unexpected control envelope", name, m)
 	}
 	return m
 }

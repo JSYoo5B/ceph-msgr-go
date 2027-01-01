@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 // UnusedAddress is a msgr2 address nothing listens on.
@@ -73,4 +74,24 @@ func ReleaseAfterWaiters(t *testing.T, ctx context.Context, ready <-chan struct{
 			t.Fatalf("only %d of %d callers joined the pending handshake: %v", i, cap(ready), ctx.Err())
 		}
 	}
+}
+
+// CheckListenerFailure holds a TCP handshake open, fails the listener and
+// waits for both the terminal cause and retirement of the handshake.
+func CheckListenerFailure(t *testing.T, address string, listener net.Listener, state func() (int, error)) {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ctx := Bounded(t)
+	clienttest.WaitFor(t, ctx, "stalled handshake", func() bool { n, _ := state(); return n > 0 })
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	clienttest.WaitFor(t, ctx, "handshake cancellation on listener failure", func() bool {
+		n, err := state()
+		return n == 0 && err != nil
+	})
 }

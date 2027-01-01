@@ -8,7 +8,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
 	"reflect"
 	"testing"
 
@@ -180,14 +179,8 @@ type nativeCapsProof struct {
 
 func readNativeCapsProof(t *testing.T) nativeCapsProof {
 	t.Helper()
-	data, err := os.ReadFile("testdata/mds-caps-native-provenance.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var proof nativeCapsProof
-	if err = json.Unmarshal(data, &proof); err != nil {
-		t.Fatal(err)
-	}
+	readMDSProof(t, "", "caps", &proof)
 	return proof
 }
 

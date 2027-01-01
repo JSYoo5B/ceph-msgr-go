@@ -17,9 +17,9 @@ import (
 func resubmitReply(t *testing.T, input Request, attempt int32, tid uint64) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
-	m := osdXattrSyntheticReply(t, input.Operations, outputs, make([]int32, len(input.Operations)), 0, cephosd.FlagOnDisk)
-	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
-	binary.LittleEndian.PutUint32(m.Front[start+38*len(input.Operations):], uint32(attempt))
+	m := syntheticOSDReply(t, input.Operations, outputs, make([]int32, len(input.Operations)), 0, cephosd.FlagOnDisk)
+	start := replyOpsOffset(input.Object.Name)
+	binary.LittleEndian.PutUint32(m.Front[start+replyOpBytes*len(input.Operations):], uint32(attempt))
 	m.Transaction = tid
 	return m
 }
@@ -46,11 +46,11 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 		return peer.next(t), done
 	}
 	first, firstDone := run(input)
-	if binary.LittleEndian.Uint32(first.Front[8:])&uint32(osdproto.FlagRetry) != 0 {
+	if binary.LittleEndian.Uint32(first.Front[requestFlagsOffset:])&uint32(osdproto.FlagRetry) != 0 {
 		t.Fatal("first attempt carried the retry flag")
 	}
 	reply := resubmitReply(t, input, 0, first.Transaction)
-	if err := osdMapsWrite(peer, reply); err != nil {
+	if err := peer.writeMessage(reply); err != nil {
 		t.Fatal(err)
 	}
 	got := <-firstDone
@@ -61,10 +61,10 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 	again := input
 	again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 	second, secondDone := run(again)
-	if second.Transaction != first.Transaction || binary.LittleEndian.Uint32(second.Front[8:])&uint32(osdproto.FlagRetry) == 0 {
+	if second.Transaction != first.Transaction || binary.LittleEndian.Uint32(second.Front[requestFlagsOffset:])&uint32(osdproto.FlagRetry) == 0 {
 		t.Fatal("resubmission changed the transaction or lacks the retry flag", second.Transaction, first.Transaction)
 	}
-	if err := osdMapsWrite(peer, resubmitReply(t, again, 1, second.Transaction)); err != nil {
+	if err := peer.writeMessage(resubmitReply(t, again, 1, second.Transaction)); err != nil {
 		t.Fatal(err)
 	}
 	r := <-secondDone
@@ -76,7 +76,7 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 	third := input
 	third.Resubmit, third.RetryAttempt = &got.r.Submission, 2
 	third2, thirdDone := run(third)
-	if err := osdMapsWrite(peer, resubmitReply(t, third, 0, third2.Transaction)); err != nil {
+	if err := peer.writeMessage(resubmitReply(t, third, 0, third2.Transaction)); err != nil {
 		t.Fatal(err)
 	}
 	var unknown *messenger.OutcomeUnknownError
@@ -101,7 +101,7 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 	warm := make(chan error, 1)
 	go func() { _, e := o.Request(ctx, good); warm <- e }()
 	sent := peer.next(t)
-	if err := osdMapsWrite(peer, resubmitReply(t, good, 0, sent.Transaction)); err != nil || <-warm != nil {
+	if err := peer.writeMessage(resubmitReply(t, good, 0, sent.Transaction)); err != nil || <-warm != nil {
 		t.Fatal("warm-up request", err)
 	}
 	submission := func(tid uint64) *Submission {

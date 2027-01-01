@@ -85,6 +85,20 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 		Caps:   []cephmds.CapReconnect{{Ino: 0x10000000001, CapID: 5, Wanted: 0x55, Issued: 0x55, SnapRealm: 1, PathBase: 1, Path: "f", Flock: []byte{0, 0, 0, 0}}, {Ino: 1, CapID: 4, Wanted: 1, Issued: 1, SnapRealm: 1}},
 		Realms: []cephmds.RealmReconnect{{Ino: 1, Seq: 1}},
 	}
+	// A replacement that supports MULTI_RECONNECT cannot add the bit
+	// to the previous OPEN. Use the next valid reconnect as a wire barrier.
+	lost.mu.Lock()
+	original := lost.open.SupportedFeatures
+	lost.open.SupportedFeatures = append([]byte(nil), original...)
+	const bit = ceph.CephFSFeatureMultiReconnect
+	lost.open.SupportedFeatures[bit/8] &^= 1 << (bit % 8)
+	lost.mu.Unlock()
+	if s, calls, err := m.ReconnectSession(ctx, lost, ReconnectState{}, SessionOptions{RenewInterval: time.Hour}); s != nil || calls != nil || !errors.Is(err, ErrRequestFeatures) {
+		t.Fatal("missing MULTI_RECONNECT", s, calls, err)
+	}
+	lost.mu.Lock()
+	lost.open.SupportedFeatures = original
+	lost.mu.Unlock()
 	pending := make(chan mdsSessionOpenResult, 1)
 	go func() {
 		s, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})

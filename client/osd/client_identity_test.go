@@ -36,18 +36,14 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 		if !errors.As(got.err, &osdErr) || osdErr.Code != Blocklisted || got.reply.Code != Blocklisted || got.reply.Transaction != request.Transaction || len(got.reply.RawFront) == 0 {
 			t.Fatalf("blocklisted refusal not returned as a known result: %+v %v", got.reply, got.err)
 		}
-		select {
-		case again := <-peer.requests:
-			t.Fatal("refused request sent again", again.Transaction)
-		case <-time.After(100 * time.Millisecond):
-		}
+		peer.requireNoRequest(t, o)
 		return got.reply
 	}
 	first, err := Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer1 := <-peers
+	peer1 := nextOSDPeer(t, peers)
 	refusedOn(first, peer1)
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
@@ -56,7 +52,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer2 := <-peers
+	peer2 := nextOSDPeer(t, peers)
 	refusedOn(second, peer2)
 	if peer1.nonce == 0 || peer2.nonce != peer1.nonce || peer2.nonce != c.Snapshot().AddressNonce || peer2.globalSeq <= peer1.globalSeq {
 		t.Fatalf("reopened OSD connection changed the fenced identity: nonce %d then %d (client %d), global sequence %d then %d",

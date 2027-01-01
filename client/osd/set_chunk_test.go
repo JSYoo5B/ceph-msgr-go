@@ -78,7 +78,7 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
-			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {
 				o := cachePreflightConnection(profile)
 				r := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 				if profile.ReplicatedPG() {
@@ -88,10 +88,6 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				switch name {
 				case "nonzero-offset", "failok", "compound", "without-reference":
 					want = cephosd.ErrOperation
-				case "erasure":
-					if profile.RequestV9() {
-						want = cephosd.ErrOperation
-					}
 				}
 				requirePreflightRefusal(t, o, r, edit, want)
 			})
@@ -109,7 +105,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
+		t.Run(profileName(profile), func(t *testing.T) {
 			var o *Connection
 			var peer *osdTestPeer
 			var dials *atomic.Uint32
@@ -139,7 +135,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			}
 			packed := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpSetChunk)
 			packed = binary.LittleEndian.AppendUint32(packed, osdproto.OpWithReference)
-			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[8:]) != 8 {
+			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[requestFlagsOffset:]) != 8 {
 				t.Fatal("SET_CHUNK operation or indata not transmitted", sent.Data)
 			}
 			// A failed target reference is answered with the increment's code as
@@ -147,12 +143,12 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// live); both pass through unchanged.
 			var reply message.Message
 			if profile == control.OSDProfileObjectHash {
-				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
+				reply = syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
 			} else {
 				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk, false)
 			}
 			reply.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
@@ -193,7 +189,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 			flags uint64
 			ok    bool
 		}{{"ack-only", cephosd.FlagAck, false}, {"onnvram-only", cephosd.FlagOnNVRAM, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, false}, {"ondisk", cephosd.FlagOnDisk, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, true}} {
-			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+tc.name, func(t *testing.T) {
 				var o *Connection
 				var peer *osdTestPeer
 				ctx := osdTestContext(t)
@@ -215,12 +211,12 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				sent := peer.next(t)
 				var reply message.Message
 				if profile == control.OSDProfileObjectHash {
-					reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
+					reply = syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
 				} else {
 					reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{0}, 0, tc.flags, false)
 				}
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
 				var got result

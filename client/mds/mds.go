@@ -186,6 +186,11 @@ func (c *clientRef) nextMDSTransaction() (uint64, error) {
 	return client.NextTargetTransaction(&c.mdsConns().next)
 }
 
+// PeerSupported returns this daemon's full Messenger feature mask from
+// SERVER_IDENT. It includes bits outside the negotiated intersection and
+// stays fixed for the lifetime of this handle.
+func (m *Connection) PeerSupported() uint64 { return m.session.PeerSupported() }
+
 // Done closes when this handle's Messenger session becomes terminal. Without
 // EnableCephFS that is the end of its one transport. With EnableCephFS a
 // transport fault that resumes does not close it; only a failed resume or a

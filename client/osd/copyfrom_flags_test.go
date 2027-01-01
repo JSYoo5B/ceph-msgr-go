@@ -54,7 +54,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 				t.Fatal(err)
 			}
 			o.client.options.EnableOSDCachePools = tc.cache
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = []Operation{copyFromRequest(tc.code)}
 			input.Operations[0].CopyFrom.SourceSnapshot = tc.snapshot
@@ -92,13 +92,13 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			if at < 0 || bytes.Count(sent.Front, packed[:]) != 1 || sent.Front[at+22] != tc.want {
 				t.Fatalf("copy flag byte at %d of %x, want %02x", at, sent.Front, tc.want)
 			}
-			start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+			start := replyOpsOffset(input.Object.Name)
 			reply := copyFromSyntheticReply(t, input, []int32{0}, 0, cephosd.FlagOnDisk, false)
 			reply.Transaction = sent.Transaction
 			if tc.badEcho {
-				reply.Front[start+6+16] ^= osdproto.CopyFromIgnoreCache
+				reply.Front[start+replyOpHeaderBytes+16] ^= osdproto.CopyFromIgnoreCache
 			}
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

@@ -8,7 +8,9 @@ package mds
 // owner IDs and OwnerUID/OwnerGID are the caller's, and at version 1 only the
 // legacy 8-bit retry and forward counts exist, as the native decoder fills
 // them. The MDS role delivers the request's TID in
-// daemon/mds.ClientMessage.Transaction.
+// daemon/mds.ClientMessage.Transaction. ClientMessage.Version is the outer
+// header version. At 5, FscryptAuth and FscryptFile are absent and decode
+// as nil even when the inode uses encryption.
 type InboundRequest struct {
 	HeadVersion uint16
 	ClientRequest
