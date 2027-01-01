@@ -692,12 +692,13 @@ each of them:
 The client sends Quincy the same request and capability layouts as Reef. That MDS
 reads their beginning and would skip fscrypt fields without an error, so Submit,
 SendCaps and ReconnectSession refuse those with `ceph.ErrRelease` before
-transmission. They do so below a minimum MON release of 18, and for an MDS whose
-OPEN had version 5, which covers an upgrade that has not reached the MDS yet.
+transmission. They check SERVER_REEF on the receiving MDS connection. A reconnect
+checks all selected resends and pending flushes against the replacement's
+SERVER_IDENT before sending any of them.
 A SETATTR whose mask selects an fscrypt attribute is refused in the same way even if
 the field is empty, because Reef would clear the attribute and Quincy ignores the bit.
 SendCaps refuses the fields with `ErrSessionNotOpen` until the first OPEN has arrived,
-because the MDS is unknown before.
+including while the session is closing.
 
 Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
 striped data, capability flushes, reconnect after an MDS restart and multi-frame

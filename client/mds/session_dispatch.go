@@ -46,8 +46,6 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 			// The first OPEN may cross REQUEST_CLOSE. Keep the reply
 			// without reopening a closing session.
 			s.open, s.opened = info, true
-			// Only Quincy writes version 5 (src/messages/MClientSession.h of v17.2.8).
-			s.noFscrypt = update.Version == 5
 		} else {
 			// Native clients refresh MDS features from a later OPEN.
 			s.open.SupportedFeatures, s.open.MetricFlags = info.SupportedFeatures, info.MetricFlags

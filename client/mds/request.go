@@ -68,7 +68,7 @@ func (e *RequestForwardedError) Error() string {
 // return EOPNOTSUPP (before Squid and Reef respectively). The caller
 // decodes Extra.
 //
-// FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS Submit
+// FscryptAuth and FscryptFile need Reef. Without SERVER_REEF, Submit
 // refuses them with ceph.ErrRelease, because that MDS would ignore them. The
 // same holds for a SETATTR whose mask in Args selects either attribute, even if
 // its field is empty: Reef would clear the attribute. ResubmitForwarded checks
@@ -280,6 +280,9 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 // submitRequest admits new and forwarded requests. A zero TID requests a
 // fresh one. Reconnect resends have their own slots and no payload charge.
 func (s *Session) submitRequest(ctx context.Context, request Request, features []byte, tid uint64) (*RequestCall, error) {
+	if err := s.conn.checkFscrypt(requestUsesFscrypt(request)); err != nil {
+		return nil, err
+	}
 	charge, err := s.conn.client.core.Reserve(ctx, s.done, uint64(len(request.Data)))
 	if err != nil {
 		return nil, s.requestAdmissionError(err)
@@ -436,13 +439,6 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		var err error
 		transaction, err = c.nextMDSTransaction()
 		if err != nil {
-			return nil, err
-		}
-	}
-	// A resend precedes the OPEN of its new session. Submit has checked the
-	// request against the MDS of the Lost one.
-	if !id.reconnect {
-		if err := s.checkFscrypt(requestUsesFscrypt(request)); err != nil {
 			return nil, err
 		}
 	}
