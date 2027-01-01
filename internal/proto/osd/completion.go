@@ -254,7 +254,7 @@ func validateReplyOutput(requested Operation, op OperationResult, policy outputP
 			if err != nil {
 				return err
 			}
-			if len(data.Data) > int(requested.CopyGet.MaxBytes) {
+			if uint64(len(data.Data)) > uint64(requested.CopyGet.MaxBytes) {
 				return errors.New("COPY_GET exceeds requested size")
 			}
 		}

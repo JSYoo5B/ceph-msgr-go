@@ -7,6 +7,8 @@ or test fixture is not a claim that the corresponding product feature is complet
 
 ## Product policy
 
+Only 64-bit architectures are supported.
+
 - Implement Ceph Messenger directly in Go, without a product dependency on CGO,
   go-ceph, librados, Ceph CLI subprocesses or an OS-specific Ceph installation.
 - Develop within the family scopes in [Reference and release admission](#reference-and-release-admission).
