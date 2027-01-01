@@ -331,36 +331,8 @@ func classifyHandshake(e *mgrHandshakeEvent, function, message string) bool {
 func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([]mgrHandshakeProcess, []mgrHandshakeEvent, []mgrHandshakeEvent, error) {
 	scanner := newLogScanner(r, limit)
 	var processes []mgrHandshakeProcess
-	var events, unattributed []mgrHandshakeEvent
-	type lifetime struct {
-		process int
-		conn    string
-	}
-	pending := map[lifetime][]mgrHandshakeEvent{}
-	held := 0
-	match := func(vectors ...string) int {
-		for i, endpoint := range endpoints {
-			for _, v := range vectors {
-				if v != "" && addressNames(v, endpoint) {
-					return i
-				}
-			}
-		}
-		return -1
-	}
-	keep := func(list *[]mgrHandshakeEvent, e ...mgrHandshakeEvent) error {
-		if len(events)+len(unattributed)+held+len(e) > maxEvents {
-			return errHandshakeEventsExceedBound
-		}
-		*list = append(*list, e...)
-		return nil
-	}
-	end := func(key lifetime) error {
-		held -= len(pending[key])
-		err := keep(&unattributed, pending[key]...)
-		delete(pending, key)
-		return err
-	}
+
+	h := handshakeAttribution{endpoints: endpoints, maxEvents: maxEvents, pending: map[handshakeLifetime][]mgrHandshakeEvent{}}
 	for number := 1; scanner.Scan(); number++ {
 		line := scanner.Text()
 		stamp := handshakeStamp.FindStringSubmatch(line)
@@ -371,77 +343,133 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 			processes = append(processes, mgrHandshakeProcess{Process: len(processes) + 1, Time: stamp[1], Name: m[1], PID: m[2]})
 			continue
 		}
-		e := mgrHandshakeEvent{Line: number, Time: stamp[1], Process: len(processes), Endpoint: -1}
-		if m := handshakeV2Prefix.FindStringSubmatch(line); m != nil {
-			e.Peer, e.Conn, e.State, e.Lossy = m[2], m[3], m[4], m[5]
-			if !classifyHandshake(&e, m[8], m[9]) {
-				continue
-			}
-			// The prefix prints its cookies in decimal, the frames in
-			// hex; labels compare the values.
-			if m[6] != "" {
-				e.ClientCookie, e.ServerCookie = decimalCookie(m[6]), decimalCookie(m[7])
-			} else if e.Kind == "ready" {
-				e.ClientCookie, e.ServerCookie = e.Cookie, e.PeerCookie
-			}
-		} else if m := handshakeConnPrefix.FindStringSubmatch(line); m != nil {
-			e.Peer, e.Conn, e.State, e.Lossy, e.Kind = m[2], m[3], m[4], m[5], "socket_failure_injected"
-		} else {
+
+		e, ok := decodeHandshake(line, number, stamp[1], len(processes))
+		if !ok {
 			continue
 		}
-		key := lifetime{e.Process, e.Conn}
-		if e.Kind == "accept" || e.Kind == "connect" {
-			if err := end(key); err != nil {
-				return nil, nil, nil, err
-			}
-		}
-		// The addresses a daemon sends in its own identification are its
-		// own, never the peer's.
-		peer := []string{e.Peer}
-		switch e.Kind {
-		case "client_ident_sent":
-			peer = append(peer, e.Target)
-		case "client_ident_received", "server_ident_received":
-			peer = append(peer, e.Addrs)
-		}
-		named := slices.ContainsFunc(peer, func(v string) bool { return v != "" })
-		if !named {
-			pending[key] = append(pending[key], e)
-			if held++; len(events)+len(unattributed)+held > maxEvents {
-				return nil, nil, nil, errHandshakeEventsExceedBound
-			}
-			if e.Kind == "stop" {
-				// The lifetime ended without naming a peer; the pointer may
-				// be reused by another connection.
-				if err := end(key); err != nil {
-					return nil, nil, nil, err
-				}
-			}
-			continue
-		}
-		endpoint := match(peer...)
-		earlier := pending[key]
-		held -= len(earlier)
-		delete(pending, key)
-		if endpoint < 0 {
-			continue // the connection's peer is another endpoint
-		}
-		for i := range earlier {
-			earlier[i].Endpoint = endpoint
-		}
-		e.Endpoint = endpoint
-		if err := keep(&events, append(earlier, e)...); err != nil {
-			return nil, nil, nil, err
+		if err := h.attribute(e); err != nil {
+			return nil, nil, nil, fmt.Errorf("attribute handshake line %d: %w", number, err)
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, fmt.Errorf("scan handshake log: %w", err)
 	}
-	for key := range pending {
-		if err := end(key); err != nil {
-			return nil, nil, nil, err
+	for key := range h.pending {
+		if err := h.end(key); err != nil {
+			return nil, nil, nil, fmt.Errorf("finish handshake attribution: %w", err)
 		}
 	}
+	labelHandshakes(h.events, h.unattributed)
+	return processes, h.events, h.unattributed, nil
+}
+
+func decodeHandshake(line string, number int, stamp string, process int) (mgrHandshakeEvent, bool) {
+	e := mgrHandshakeEvent{Line: number, Time: stamp, Process: process, Endpoint: -1}
+	if m := handshakeV2Prefix.FindStringSubmatch(line); m != nil {
+		e.Peer, e.Conn, e.State, e.Lossy = m[2], m[3], m[4], m[5]
+		if !classifyHandshake(&e, m[8], m[9]) {
+			return e, false
+		}
+		// The prefix prints its cookies in decimal, the frames in
+		// hex; labels compare the values.
+		if m[6] != "" {
+			e.ClientCookie, e.ServerCookie = decimalCookie(m[6]), decimalCookie(m[7])
+		} else if e.Kind == "ready" {
+			e.ClientCookie, e.ServerCookie = e.Cookie, e.PeerCookie
+		}
+	} else if m := handshakeConnPrefix.FindStringSubmatch(line); m != nil {
+		e.Peer, e.Conn, e.State, e.Lossy, e.Kind = m[2], m[3], m[4], m[5], "socket_failure_injected"
+	} else {
+		return e, false
+	}
+
+	return e, true
+}
+
+type handshakeAttribution struct {
+	endpoints            []string
+	maxEvents, held      int
+	events, unattributed []mgrHandshakeEvent
+	pending              map[handshakeLifetime][]mgrHandshakeEvent
+}
+type handshakeLifetime struct {
+	process int
+	conn    string
+}
+
+func (h *handshakeAttribution) match(vectors ...string) int {
+	for i, endpoint := range h.endpoints {
+		for _, v := range vectors {
+			if v != "" && addressNames(v, endpoint) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (h *handshakeAttribution) keep(list *[]mgrHandshakeEvent, e ...mgrHandshakeEvent) error {
+	if len(h.events)+len(h.unattributed)+h.held+len(e) > h.maxEvents {
+		return errHandshakeEventsExceedBound
+	}
+	*list = append(*list, e...)
+	return nil
+}
+
+func (h *handshakeAttribution) end(key handshakeLifetime) error {
+	h.held -= len(h.pending[key])
+	err := h.keep(&h.unattributed, h.pending[key]...)
+	delete(h.pending, key)
+	return err
+}
+
+func (h *handshakeAttribution) attribute(e mgrHandshakeEvent) error {
+	key := handshakeLifetime{e.Process, e.Conn}
+	if e.Kind == "accept" || e.Kind == "connect" {
+		if err := h.end(key); err != nil {
+			return err
+		}
+	}
+	// The addresses a daemon sends in its own identification are its
+	// own, never the peer's.
+	peer := []string{e.Peer}
+	switch e.Kind {
+	case "client_ident_sent":
+		peer = append(peer, e.Target)
+	case "client_ident_received", "server_ident_received":
+		peer = append(peer, e.Addrs)
+	}
+	named := slices.ContainsFunc(peer, func(v string) bool { return v != "" })
+	if !named {
+		h.pending[key] = append(h.pending[key], e)
+		if h.held++; len(h.events)+len(h.unattributed)+h.held > h.maxEvents {
+			return errHandshakeEventsExceedBound
+		}
+		if e.Kind == "stop" {
+			// The lifetime ended without naming a peer; the pointer may
+			// be reused by another connection.
+			if err := h.end(key); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	endpoint := h.match(peer...)
+	earlier := h.pending[key]
+	h.held -= len(earlier)
+	delete(h.pending, key)
+	if endpoint < 0 {
+		return nil // the connection's peer is another endpoint
+	}
+	for i := range earlier {
+		earlier[i].Endpoint = endpoint
+	}
+	e.Endpoint = endpoint
+	return h.keep(&h.events, append(earlier, e)...)
+}
+
+func labelHandshakes(events, unattributed []mgrHandshakeEvent) {
 	byLine := func(a, b mgrHandshakeEvent) int { return a.Line - b.Line }
 	slices.SortFunc(events, byLine)
 	slices.SortFunc(unattributed, byLine)
@@ -458,7 +486,6 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 			}
 		}
 	}
-	return processes, events, unattributed, nil
 }
 
 // parseHandshakeEndpoint accepts "<ip>:<port>/<nonce>", a msgr2 entry, or
