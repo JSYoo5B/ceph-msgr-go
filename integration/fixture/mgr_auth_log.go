@@ -125,7 +125,7 @@ func (c *fixtureCluster) mgrAuthLog(ctx context.Context, out string, fields []st
 		})
 		cancel()
 		if err != nil {
-			return fmt.Errorf("Ceph %s %s log for %s: %w", c.profile.release().Version, receipt.Daemon, fields[1], err)
+			return fmt.Errorf("%s log for %s on Ceph %s: %w", receipt.Daemon, fields[1], c.profile.release().Version, err)
 		}
 	}
 	data, err := json.Marshal(receipt)

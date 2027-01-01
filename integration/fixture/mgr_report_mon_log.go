@@ -81,7 +81,7 @@ func (c *fixtureCluster) mgrReportMONLog(ctx context.Context, out string, fields
 		})
 		cancel()
 		if err != nil {
-			return fmt.Errorf("Ceph %s mon.%s log for %s: %w", c.profile.release().Version, fields[2], fields[1], err)
+			return fmt.Errorf("mon.%s log for %s on Ceph %s: %w", fields[2], fields[1], c.profile.release().Version, err)
 		}
 	}
 	data, err := json.Marshal(receipt)
