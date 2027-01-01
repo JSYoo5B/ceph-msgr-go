@@ -16,9 +16,26 @@ runs:
       run: python3 .github/scripts/tests.py job "$JOB" --output artifacts/results.json
     - name: Save the results and what failed tests kept
       if: always()
+      id: upload
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: attempt-${{ github.run_attempt }}-${{ fromJSON(inputs.job).artifact }}
         path: artifacts/
         retention-days: 14
-        if-no-files-found: ignore
+        if-no-files-found: error
+    # An empty ID could select other artifacts, including an earlier pass.
+    - name: Require a finalized artifact
+      shell: bash
+      env:
+        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+      run: test -n "$ARTIFACT_ID"
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{ steps.upload.outputs.artifact-id }}
+        merge-multiple: true
+        path: ${{ runner.temp }}/saved
+    - name: Check the saved results against the plan
+      shell: bash
+      env:
+        JOB: ${{ inputs.job }}
+      run: python3 .github/scripts/native_results.py "$JOB" "$RUNNER_TEMP/saved/results.json"

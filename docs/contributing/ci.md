@@ -186,7 +186,11 @@ passes on the second attempt is flaky and needs an issue.
 Each job saves an artifact such as `attempt-1-20.2.6 osd role (crc)` for
 14 days. A retry writes a new artifact and preserves the first attempt. It holds `results.json` with the result and
 time of every case, and one directory per case with the logs and observations
-that the fixture kept.
+that the fixture kept. Before a job can pass, it downloads its own upload by
+artifact ID and checks the job details, finish time and a timed pass for
+every planned case. A failed upload leaves the job failed even when the
+tests passed. If finalization failed, look in the job log for that attempt.
+A retry cannot recover an artifact that was never finalized.
 
 ## Tested releases
 

@@ -217,6 +217,21 @@ class Rules(unittest.TestCase):
         self.assertIn("      max-parallel: ${{ inputs.parallel }}\n      matrix:\n        job: ${{ fromJSON(inputs.jobs) }}\n", called)
         self.assertIn("          ref: ${{ inputs.ref }}\n", called)
 
+    def test_a_native_job_checks_its_own_upload_before_passing(self):
+        action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
+        upload, separator, download = action.partition("uses: actions/download-artifact@")
+        self.assertTrue(separator, "a successful test alone cannot prove its result was saved")
+        self.assertIn("if: always()", upload)
+        self.assertIn("id: upload", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn('test -n "$ARTIFACT_ID"', upload)
+        self.assertIn("ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}", upload)
+        self.assertIn("artifact-ids: ${{ steps.upload.outputs.artifact-id }}", download)
+        self.assertIn("merge-multiple: true", download)
+        self.assertIn("path: ${{ runner.temp }}/saved", download)
+        self.assertIn('native_results.py "$JOB" "$RUNNER_TEMP/saved/results.json"', download)
+        self.assertNotIn("continue-on-error", action)
+
     def test_attempts_preserve_diagnostics_and_only_new_results_are_counted(self):
         action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
         self.assertNotIn("overwrite: true", action)
