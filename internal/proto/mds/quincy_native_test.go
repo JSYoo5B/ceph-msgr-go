@@ -3,8 +3,6 @@ package mds
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
-	"os"
 	"reflect"
 	"testing"
 
@@ -18,17 +16,6 @@ import (
 // from the pinned v17.2.8 source. TestReleaseNativeSegments binds the bytes to
 // their receipts. Each test here compares the Go decoder with what the native
 // decoder of v17.2.8 reported for the same bytes.
-
-func readQuincyProof(t *testing.T, kind string, proof any) {
-	t.Helper()
-	data, err := os.ReadFile("testdata/quincy/mds-" + kind + "-native-provenance.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, proof); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestQuincyNativeMDSMap(t *testing.T) {
 	for name, epoch := range map[string]uint32{"empty": 0, "populated": 23, "unknown": 24} {
@@ -84,7 +71,7 @@ func quincyMapCompat(empty bool) cephmds.CompatSet {
 
 func TestQuincyNativeSessions(t *testing.T) {
 	var proof nativeSessionProof
-	readQuincyProof(t, "session", &proof)
+	readMDSProof(t, "quincy", "session", &proof)
 	extended := 0
 	for name, fixture := range proof.Fixtures {
 		r := fixture.Decoded
@@ -127,7 +114,7 @@ func checkQuincyInode(t *testing.T, what string, got *cephmds.InodeStat, r *nati
 
 func TestQuincyNativeInodes(t *testing.T) {
 	var proof nativeRequestProof
-	readQuincyProof(t, "request", &proof)
+	readMDSProof(t, "quincy", "request", &proof)
 	decode := func(name string) (cephmds.ClientReply, *nativeReplyReceipt, cephmds.Trace) {
 		m := nativeRequestMessage(t, "quincy/"+name, ceph.ClientReplyMessage, 1)
 		reply, err := DecodeClientReply(m, wire.DefaultLimit)
@@ -166,7 +153,7 @@ const quincyFscryptTail = "\x00\x00\x00\x00\x00\x00\x00\x00"
 
 func TestQuincyNativeRequestsAreAPrefix(t *testing.T) {
 	var proof nativeRequestProof
-	readQuincyProof(t, "request", &proof)
+	readMDSProof(t, "quincy", "request", &proof)
 	count := 0
 	for name, fixture := range proof.Fixtures {
 		if fixture.Request == nil {
@@ -186,7 +173,7 @@ func TestQuincyNativeRequestsAreAPrefix(t *testing.T) {
 
 func TestQuincyNativeCaps(t *testing.T) {
 	var proof nativeCapsProof
-	readQuincyProof(t, "caps", &proof)
+	readMDSProof(t, "quincy", "caps", &proof)
 	for _, kind := range []string{"grant", "export", "import", "flush-ack", "update"} {
 		name := "mds-caps-native-caps-" + kind
 		var tid uint64

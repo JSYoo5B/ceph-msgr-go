@@ -63,7 +63,7 @@ func TestCapsRoundTripAllBodies(t *testing.T) {
 	}
 }
 
-func TestCapReleaseLeaseSnapQuota(t *testing.T) {
+func TestCapReleaseRoundTrip(t *testing.T) {
 	items := []cephmds.CapItem{{Ino: 1, CapID: 2, MigrateSeq: 3, IssueSeq: 4}, {Ino: 5, CapID: 6}}
 	m, err := EncodeCapRelease(items, 9)
 	if err != nil || m.Version != 2 || len(m.Front) != 4+2*capItemBytes+4 {
@@ -73,6 +73,9 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if err != nil || barrier != 9 || !reflect.DeepEqual(gotItems, items) {
 		t.Fatal(gotItems, barrier, err)
 	}
+}
+
+func TestLeaseRoundTrip(t *testing.T) {
 	lease := cephmds.Lease{Action: cephmds.LeaseRevoke, Mask: 1, Ino: 1, First: 2, Last: NoSnap, Seq: 3, DurationMS: 0, DentryName: "f"}
 	lm := EncodeLease(lease)
 	if len(lm.Front) != leaseHeadBytes+5 {
@@ -81,6 +84,9 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if got, err := DecodeLease(lm, 0); err != nil || got != lease {
 		t.Fatal(got, err)
 	}
+}
+
+func TestDecodeSnapSplit(t *testing.T) {
 	e := wire.Encoder{}
 	e.U32(cephmds.SnapOpSplit)
 	e.U64(0x10000000002)
@@ -97,6 +103,9 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if _, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("truncated snap accepted", err)
 	}
+}
+
+func TestDecodeQuotaLimits(t *testing.T) {
 	q := wire.Encoder{}
 	q.U64(1)
 	q.U32(1700000000)
