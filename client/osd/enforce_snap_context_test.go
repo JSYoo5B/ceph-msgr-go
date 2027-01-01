@@ -206,7 +206,8 @@ func TestOSDEnforceSnapContextWatchPreflightPreservesCookieAndOwner(t *testing.T
 			older := &Connection{client: c, generation: o.generation - 1, globalID: o.globalID}
 			oldRequest := request
 			oldRequest.EnforceSnapContext = false
-			old := &WatchStream{connection: older, cookie: 99, request: oldRequest, options: options, changed: make(chan struct{})}
+			old := &WatchStream{connection: older, cookie: 99, request: oldRequest, options: options}
+			_, _, changed, _ := old.queue.Poll(nil)
 			// The intentionally held control gate also proves refusal precedes
 			// acquisition, without relying on a running writer or MON.
 			registration := &osdWatchRegistration{client: c, globalID: o.globalID, owner: old, lastSessionGeneration: older.generation, generation: 5, gate: make(chan struct{}, 1)}
@@ -242,7 +243,7 @@ func TestOSDEnforceSnapContextWatchPreflightPreservesCookieAndOwner(t *testing.T
 				t.Fatal("invalid snapshot flag changed the confirmed owner's authority")
 			}
 			select {
-			case <-old.changed:
+			case <-changed:
 				t.Fatal("invalid reconnect terminated old delivery")
 			default:
 			}

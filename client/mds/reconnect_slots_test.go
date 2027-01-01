@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -181,7 +182,7 @@ func TestReconnectLossImmediatelyAfterResubmit(t *testing.T) {
 	c.core.Calls <- struct{}{}
 	chosen := state.Resubmit[0]
 	oldest := chosen.Transaction()
-	call, err := s.submit(t.Context(), chosen.request, allMDSCephFSFeatures, oldest, &oldest)
+	call, err := s.submit(t.Context(), chosen.request, allMDSCephFSFeatures, submission{transaction: oldest, reconnect: true, oldest: oldest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,4 +194,68 @@ func TestReconnectLossImmediatelyAfterResubmit(t *testing.T) {
 	if !c.mdsConns().unresolved[m.address] || m.cephfs != nil || len(c.core.Calls) != 0 {
 		t.Fatal("loss after resend failed to retire the session and fence the address")
 	}
+}
+
+func TestReconnectExceedingCallLimit(t *testing.T) {
+	c, m, lost, state := reconnectSlotFixture(t, 5, 0)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	s, calls, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
+	if !errors.Is(err, messenger.ErrLimitExceeded) || s != nil || calls != nil || len(c.core.Calls) != 0 || m.cephfs != nil {
+		t.Fatal("impossible reservation admitted work", err)
+	}
+}
+
+func TestConcurrentReconnectReservations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, a, lostA, stateA := reconnectSlotFixture(t, 3, 0)
+		_, b, lostB, stateB := reconnectSlotFixture(t, 3, 0)
+		b.client, lostB.conn.client = c, c
+		b.target.Rank, lostB.conn.target.Rank = 1, 1
+		b.address.Nonce, lostB.conn.address.Nonce = 4, 3
+		for _, r := range stateB.Resubmit {
+			r.transaction += 3
+		}
+		// Saturate the shared client, then let both reconnects wait before
+		// releasing capacity. Interleaved single-slot reservations would give
+		// each rank two slots and leave both waiting for a third.
+		for range cap(c.core.Calls) {
+			c.core.Calls <- struct{}{}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		results := make(chan error, 2)
+		start := func(m *Connection, lost *Session, state ReconnectState) {
+			_, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
+			results <- err
+		}
+		go start(a, lostA, stateA)
+		synctest.Wait()
+		go start(b, lostB, stateB)
+		synctest.Wait()
+		for range cap(c.core.Calls) {
+			c.core.ReleaseCall()
+			synctest.Wait()
+		}
+		for _, m := range []*Connection{a, b} {
+			s := m.cephfs
+			if s == nil || len(s.requests) != 3 || !s.queued {
+				t.Fatal("reconnect did not admit its three resends", m.target.Rank)
+			}
+			// A refusal resolves all three calls and releases the next rank.
+			s.finish(SessionClosed, ErrSessionReconnectDenied)
+			synctest.Wait()
+			select {
+			case err := <-results:
+				if !errors.Is(err, ErrSessionReconnectDenied) {
+					t.Fatal(err)
+				}
+			default:
+				t.Fatal("reconnect did not return after refusal")
+			}
+		}
+		if n := len(c.core.Calls); n != 0 {
+			t.Fatal("leaked slots", n)
+		}
+	})
 }

@@ -1,25 +1,10 @@
 package osd
 
 import (
-	"context"
-	"errors"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
-
-func (o *Connection) operationError(err error) error {
-	if o.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
-		return err
-	}
-	var unknown *messenger.OutcomeUnknownError
-	if errors.As(err, &unknown) {
-		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
-	}
-	return errors.Join(err, messenger.ErrClosed)
-}
 
 // publicOSDReply builds client/osd's reply view: per-operation results with
 // decoded sparse-read, extent, checksum, watcher and snapshot data, and the

@@ -27,7 +27,9 @@ var (
 	// confirmed closed. The MDS binds sessions to the client GlobalID, so a new
 	// connection to that address would take over the remote session. A Lost
 	// session is reattached only by ReconnectSession on a new connection to
-	// a new incarnation (another address) of the same rank.
+	// a new incarnation (another address) of the same rank. The unresolved
+	// address remains refused for the lifetime of the control.Client, even
+	// after that reconnect. Dial a new control.Client to reuse the address.
 	ErrSessionActive = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
 	// ErrSessionClosed reports a confirmed MDS close.
 	ErrSessionClosed = errors.New("ceph: MDS closed the CephFS session")
@@ -77,6 +79,28 @@ const (
 )
 
 func (s SessionState) terminal() bool { return s >= SessionClosed }
+
+// admit snapshots OPEN metadata for an operation. The caller may read
+// its slices after unlocking but must not mutate or expose them.
+func (s *Session) admit(allowed ...SessionState) (SessionOpenInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.admitLocked(allowed...); err != nil {
+		return SessionOpenInfo{}, err
+	}
+	return s.open, nil
+}
+
+// admitLocked preserves a terminal cause ahead of a local state refusal.
+func (s *Session) admitLocked(allowed ...SessionState) error {
+	if s.state.terminal() {
+		return s.err
+	}
+	if !slices.Contains(allowed, s.state) {
+		return ErrSessionNotOpen
+	}
+	return nil
+}
 
 // SessionClientFeatures is the CephFS client feature bitset a session
 // declares without EnableCephFS: bits 0-8 and 10 (raw little-endian
@@ -314,13 +338,6 @@ func (s *Session) Next(ctx context.Context) (SessionEvent, error) {
 func cloneOpenInfo(in SessionOpenInfo) SessionOpenInfo {
 	out := in
 	out.SupportedFeatures, out.MetricFlags, out.Metadata = slices.Clone(in.SupportedFeatures), slices.Clone(in.MetricFlags), maps.Clone(in.Metadata)
-	out.CapAuths = make([]cephmds.CapAuth, len(in.CapAuths))
-	for i, a := range in.CapAuths {
-		out.CapAuths[i] = a
-		out.CapAuths[i].GIDs = slices.Clone(a.GIDs)
-	}
-	if in.CapAuths == nil {
-		out.CapAuths = nil
-	}
+	out.CapAuths = copyCapAuths(in.CapAuths)
 	return out
 }

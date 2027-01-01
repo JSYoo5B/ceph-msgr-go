@@ -76,30 +76,70 @@ func init() {
 // Close owns the returned client's lifetime. Until then the client recovers
 // MON sessions and renews tickets in the background. On error no connection
 // or worker remains.
-func Dial(ctx context.Context, options Options) (*Client, error) {
+func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := validateOSDProfile(options); err != nil {
+	if err := normalizeOptions(&options); err != nil {
 		return nil, err
 	}
+	auth, err := clientAuth(options)
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{options: options}
+	c.core, err = client.New(client.Config{
+		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, Hostname: options.Hostname,
+		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
+		MaxInFlightBytes: options.MaxInFlightBytes,
+		MaxFrameSize:     options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
+		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
+		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
+		EnableMgrService: options.EnableMgrService,
+	}, auth, options.MaxInFlight)
+	if err != nil {
+		return nil, err
+	}
+	// Dial owns the core until every admission check succeeds.
+	defer func() {
+		if err != nil {
+			c.core.Close()
+		}
+	}()
+	c.core.FSID = options.ExpectedFSID
+	if err = c.core.Start(ctx); err != nil {
+		return nil, err
+	}
+	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < 19 {
+		if options.OSDProfile.RequestV9() {
+			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
+		}
+		return nil, fmt.Errorf("%w: CephFS CHARMAP requires Squid or later", ceph.ErrRelease)
+	}
+	return c, nil
+}
+
+func normalizeOptions(options *Options) error {
+	if err := validateOSDProfile(*options); err != nil {
+		return err
+	}
 	if connect.Mode(options.ConnectionMode) == 0 {
-		return nil, errors.New("ceph: invalid connection mode")
+		return errors.New("ceph: invalid connection mode")
 	}
 	if len(options.Monitors) == 0 {
-		return nil, errors.New("ceph: at least one monitor is required")
+		return errors.New("ceph: at least one monitor is required")
 	}
 	options.Monitors = append([]string(nil), options.Monitors...)
 	for _, seed := range options.Monitors {
 		if _, _, err := connect.SeedAddress(seed); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if options.ConnectTimeout == 0 {
 		options.ConnectTimeout = 10 * time.Second
 	}
 	if options.ConnectTimeout < 0 {
-		return nil, errors.New("ceph: negative connect timeout")
+		return errors.New("ceph: negative connect timeout")
 	}
 	if options.KeepaliveInterval == 0 {
 		options.KeepaliveInterval = 15 * time.Second
@@ -108,48 +148,52 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 		options.KeepaliveTimeout = 45 * time.Second
 	}
 	if options.KeepaliveInterval < 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return nil, errors.New("ceph: keepalive timeout must exceed a positive interval")
+		return errors.New("ceph: keepalive timeout must exceed a positive interval")
 	}
 	if options.MaxFrameSize == 0 {
 		options.MaxFrameSize = wire.DefaultLimit
 	}
 	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return nil, errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
+		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
 	}
 	if options.MaxInFlight == 0 {
 		options.MaxInFlight = 64
 	}
 	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
-		return nil, errors.New("ceph: MaxInFlight must be between 1 and 1024")
+		return errors.New("ceph: MaxInFlight must be between 1 and 1024")
 	}
 	if options.EnableCephFS && !options.EnableMDS {
-		return nil, errors.New("ceph: EnableCephFS requires EnableMDS")
+		return errors.New("ceph: EnableCephFS requires EnableMDS")
 	}
 	if options.EnableCephFSCharmap && !options.EnableCephFS {
-		return nil, errors.New("ceph: EnableCephFSCharmap requires EnableCephFS")
+		return errors.New("ceph: EnableCephFSCharmap requires EnableCephFS")
 	}
 	if options.MaxMDSConnections == 0 {
 		options.MaxMDSConnections = 16
 	}
 	if options.MaxMDSConnections < 1 || options.MaxMDSConnections > 1024 {
-		return nil, errors.New("ceph: MaxMDSConnections must be between 1 and 1024")
+		return errors.New("ceph: MaxMDSConnections must be between 1 and 1024")
 	}
 	if options.MaxOSDConnections == 0 {
 		options.MaxOSDConnections = 16
 	}
 	if options.MaxOSDConnections < 1 || options.MaxOSDConnections > 1024 {
-		return nil, errors.New("ceph: MaxOSDConnections must be between 1 and 1024")
+		return errors.New("ceph: MaxOSDConnections must be between 1 and 1024")
 	}
 	if options.MaxBufferedOSDMapBytes == 0 {
 		options.MaxBufferedOSDMapBytes = options.MaxFrameSize
 	}
 	if options.MaxBufferedOSDMapBytes < 1024 || options.MaxBufferedOSDMapBytes > 1<<30 {
-		return nil, errors.New("ceph: OSD map buffer limit must be between 1 KiB and 1 GiB")
+		return errors.New("ceph: OSD map buffer limit must be between 1 KiB and 1 GiB")
 	}
 	if options.DialContext == nil {
 		dialer := &net.Dialer{Timeout: options.ConnectTimeout}
 		options.DialContext = dialer.DialContext
 	}
+	return nil
+}
+
+func clientAuth(options Options) (*cephx.Client, error) {
 	var services uint32
 	if options.EnableOSD || options.EnableMDS {
 		services = ceph.EntityTypeAuth | ceph.EntityTypeMgr
@@ -174,31 +218,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if uint64(len(options.Hostname))+requestBytes > uint64(options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}
-	c := &Client{options: options}
-	c.core, err = client.New(client.Config{
-		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, Hostname: options.Hostname,
-		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxInFlightBytes: options.MaxInFlightBytes,
-		MaxFrameSize:     options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
-		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
-		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
-		EnableMgrService: options.EnableMgrService,
-	}, auth, options.MaxInFlight)
-	if err != nil {
-		return nil, err
-	}
-	c.core.FSID = options.ExpectedFSID
-	if err = c.core.Start(ctx); err != nil {
-		return nil, err
-	}
-	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < 19 {
-		_ = c.Close()
-		if options.OSDProfile.RequestV9() {
-			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
-		}
-		return nil, fmt.Errorf("%w: CephFS CHARMAP requires Squid or later", ceph.ErrRelease)
-	}
-	return c, nil
+	return auth, nil
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails

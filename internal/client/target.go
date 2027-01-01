@@ -274,3 +274,16 @@ func (c *Core) ConnectTarget(ctx context.Context, state TargetState, role uint32
 		return err
 	}
 }
+
+// TargetError adds the handle shutdown cause to a canceled operation
+// without losing the uncertainty of a request whose write started.
+func TargetError(owner context.Context, err error) error {
+	if owner.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
+		return err
+	}
+	var unknown *messenger.OutcomeUnknownError
+	if errors.As(err, &unknown) {
+		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
+	}
+	return errors.Join(err, messenger.ErrClosed)
+}

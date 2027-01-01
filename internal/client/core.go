@@ -93,14 +93,15 @@ type Core struct {
 	authRefreshed map[string]uint32
 	// Sessions are the attached sessions; Close fails them all.
 	Sessions map[*messenger.Session]struct{}
-	// MgrGate serializes MGR command and service connection setup; see
-	// BeginManagerSetup. Not guarded by Mu.
+	// MgrGate serializes MGR command and service setup outside Mu.
 	MgrGate chan struct{}
 	// Wake asks the supervisor to recover or renew now. Not guarded by Mu.
 	Wake chan struct{}
 	// Calls bounds concurrent commands and private MON operations
 	// (MaxInFlight). Not guarded by Mu.
-	Calls chan struct{}
+	Calls     chan struct{}
+	batchOnce sync.Once
+	batchGate chan struct{}
 	// WG counts every worker and setup Close must join.
 	WG sync.WaitGroup
 	// Instance is the client's address identity: the one address, and the
@@ -129,16 +130,27 @@ func New(config Config, auth *cephx.Client, maxInFlight int) (*Core, error) {
 
 // Start establishes and authenticates the first MON session under ctx and
 // then starts the supervisor that recovers MON sessions and renews tickets
-// until Close. ctx also carries the optional AuthTraceHooks. On error Start
-// closes the core.
+// until Close. ctx also carries the optional AuthTraceHooks. The caller
+// owns Close even if bootstrap fails.
 func (c *Core) Start(ctx context.Context) error {
 	c.AuthTrace = authTraceFromContext(ctx)
 	if err := bootstrap(ctx, c.Config.ConnectTimeout, c.ConnectMonitor); err != nil {
-		c.Close()
 		return err
 	}
 	c.WG.Add(1)
 	go c.supervise()
+	return nil
+}
+
+// BeginSetup makes Close wait for an operation before it has a session
+// to attach. On success the caller must call WG.Done after all cleanup.
+func (c *Core) BeginSetup() error {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	if c.Closed {
+		return messenger.ErrClosed
+	}
+	c.WG.Add(1)
 	return nil
 }
 

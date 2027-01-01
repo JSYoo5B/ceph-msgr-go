@@ -15,16 +15,15 @@ import (
 // TargetTell binds one command to an authenticated target. Validate checks
 // any role-specific JSON fields and Submitted records the call identity.
 type TargetTell struct {
-	Core           *Core
-	Context        context.Context
-	Session        *messenger.Session
-	Closed         *bool
-	Identity       uint64
-	IdentityError  error
-	Limit          uint32
-	OperationError func(error) error
-	Validate       func(map[string]json.RawMessage) error
-	Submitted      func(uint64)
+	Core          *Core
+	Context       context.Context
+	Session       *messenger.Session
+	Closed        *bool
+	Identity      uint64
+	IdentityError error
+	Limit         uint32
+	Validate      func(map[string]json.RawMessage) error
+	Submitted     func(uint64)
 }
 
 // Call retains raw output on malformed replies and fails the session without replay.
@@ -53,7 +52,7 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	stop := context.AfterFunc(t.Context, cancel)
 	defer func() { stop(); cancel() }()
 	if err := operation.Err(); err != nil {
-		return result, t.OperationError(err)
+		return result, TargetError(t.Context, err)
 	}
 	s := t.Session
 	if err := s.Err(); err != nil {
@@ -69,7 +68,7 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 		}
 	}
 	if _, err := c.Monitor(operation); err != nil {
-		return result, t.OperationError(err)
+		return result, TargetError(t.Context, err)
 	}
 	c.Mu.Lock()
 	closed, globalID, fsid := c.Closed || *t.Closed, c.Auth.GlobalID, c.FSID
@@ -87,7 +86,7 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	reply, err := s.Call(lease.Context(operation), request)
 	t.Submitted(reply.Transaction)
 	if err != nil {
-		return result, t.OperationError(err)
+		return result, TargetError(t.Context, err)
 	}
 	result, err = command.TargetReply(reply, t.Limit)
 	if err != nil {

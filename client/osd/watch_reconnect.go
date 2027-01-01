@@ -185,29 +185,17 @@ func (o *Connection) ReconnectWatch(ctx context.Context, previous *Watch, reques
 		c.core.Mu.Unlock()
 		return nil, Reply{}, ErrWatchReconnect
 	}
-	if err := o.session.Err(); err != nil {
+	options.RegistrationGeneration = r.generation + 1
+	next := &WatchStream{connection: o, cookie: old.cookie, request: request, options: options, registration: r}
+	if err := o.reserveWatchLocked(next); err != nil {
 		c.core.Mu.Unlock()
 		return nil, Reply{}, err
 	}
-	if o.watchState == nil {
-		o.watchState = &osdWatchState{streams: make(map[uint64]*WatchStream)}
-	}
-	if len(o.watchState.streams) >= 64 {
-		c.core.Mu.Unlock()
-		return nil, Reply{}, ErrWatchLimit
-	}
-	if o.watchState.streams[old.cookie] != nil {
-		c.core.Mu.Unlock()
-		return nil, Reply{}, ErrWatchReconnect
-	}
-	r.generation++
-	options.RegistrationGeneration = r.generation
-	next := &WatchStream{connection: o, cookie: old.cookie, request: request, options: options, changed: make(chan struct{}), registration: r}
+	r.generation = options.RegistrationGeneration
 	// Each cookie/session pair is used once. Merely incrementing the WATCH
 	// generation cannot fence late events: MWatchNotify carries no such field.
 	old.finishLocked(ErrWatchSuperseded)
 	r.owner, r.lastSessionGeneration = next, o.generation
-	o.watchState.streams[next.cookie] = next
 	c.core.Mu.Unlock()
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: next.cookie, Action: cephosd.WatchReconnect, Generation: r.generation}}
 	reply, err := next.performRequest(ctx, request.MapEpoch, op)

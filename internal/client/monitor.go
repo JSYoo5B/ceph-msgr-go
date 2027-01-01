@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 
@@ -37,77 +36,80 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		preference.Admitted = &admitted
 	}
 	targets, failures := connect.MonTargets(seeds, learned, preference)
-	barrierRetried := make(map[connect.MonTarget]bool)
-	for i := 0; i < len(targets); i++ {
-		candidateTarget := targets[i]
-		linked, release := c.LinkedContext(ctx)
-		c.Mu.Lock()
-		attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.Auth), authEpoch: c.MonMap.AuthEpoch, knownEpoch: c.MonMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.Endpoint], barrierRetried: barrierRetried[candidateTarget]}
-		c.Mu.Unlock()
-		transport, err := c.Open(linked, candidateTarget.Endpoint, policy.DialOptions{Target: candidateTarget.Address, Role: uint8(ceph.EntityTypeMon), Profile: c.Config.MonProfile, Auth: policy.MonAuth{Client: attempt.auth}})
-		if err != nil {
-			release()
-			failures = append(failures, err)
-			if ctx.Err() != nil || c.Ctx.Err() != nil {
-				return errors.Join(failures...)
-			}
-			continue
-		}
-		admission := newMonAdmission(c)
-		var s *messenger.Session
-		config := c.SessionConfig()
-		config.OnMessage = admission.handle
-		config.OnClose = func(err error) { c.monitorSessionClosed(s, err) }
-		s = messenger.New(transport, config)
-		admission.session = s // before attach starts the reader
-		if old != nil {
-			// The old session may already be terminal while its custom Conn.Close
-			// still delays onClose. Record its registered watch's cause before
-			// making that callback stale by adopting this candidate.
-			c.sourceFailed(old)
-		}
-		c.Mu.Lock()
-		c.Mon, c.MonReady, c.MonCompression = s, false, transport.Compression
-		// A watch worker may miss a fast candidate failure and observe only
-		// restoration of the same old session. Force every watch to register
-		// again: logs from their cursor, snapshots with a fresh full request.
-		c.resetSourcesLocked()
-		attached := c.Attach(s)
-		c.Signal()
-		c.Mu.Unlock()
-		if !attached {
-			release()
-			s.Fail(messenger.ErrClosed)
-			return messenger.ErrClosed
-		}
-		err = c.Subscribe(c.Ctx, s, mon.ControlItems())
-		if err == nil {
-			err = WaitMonitorAdmission(linked, s, admission.ready)
-		}
-		release()
-		if err == nil {
-			var published monPublication
-			published, err = c.publishMonitorAdmission(s, attempt, admission.result())
-			published.finish(c)
+	for _, target := range targets {
+		err := c.tryMonitor(ctx, target, old, wasReady, false)
+		if err == errAuthRefreshBarrier && ctx.Err() == nil && c.Ctx.Err() == nil {
+			err = c.tryMonitor(ctx, target, old, wasReady, true)
 		}
 		if err == nil {
-			if old != nil && old != s {
-				c.RetireMonitor(old)
-			}
 			return nil
 		}
-		c.restoreMonitor(s, old, wasReady, err)
-		if ctx.Err() != nil || c.Ctx.Err() != nil {
-			return errors.Join(append(failures, err)...)
+		if err == messenger.ErrClosed && c.Ctx.Err() != nil {
+			return err
 		}
-		if err == errAuthRefreshBarrier {
-			barrierRetried[candidateTarget] = true
-			targets = slices.Insert(targets, i+1, candidateTarget)
-		} else {
-			failures = append(failures, err)
+		failures = append(failures, err)
+		if ctx.Err() != nil || c.Ctx.Err() != nil {
+			break
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// tryMonitor owns a single candidate through admission. Only a published
+// session supersedes the previous one.
+func (c *Core) tryMonitor(ctx context.Context, candidateTarget connect.MonTarget, old *messenger.Session, wasReady, retried bool) (err error) {
+	linked, release := c.LinkedContext(ctx)
+	defer release()
+	c.Mu.Lock()
+	attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.Auth), authEpoch: c.MonMap.AuthEpoch, knownEpoch: c.MonMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.Endpoint], barrierRetried: retried}
+	c.Mu.Unlock()
+	transport, err := c.Open(linked, candidateTarget.Endpoint, policy.DialOptions{Target: candidateTarget.Address, Role: uint8(ceph.EntityTypeMon), Profile: c.Config.MonProfile, Auth: policy.MonAuth{Client: attempt.auth}})
+	if err != nil {
+		return err
+	}
+	admission := newMonAdmission(c)
+	var s *messenger.Session
+	config := c.SessionConfig()
+	config.OnMessage = admission.handle
+	config.OnClose = func(err error) { c.monitorSessionClosed(s, err) }
+	s = messenger.New(transport, config)
+	admission.session = s // before attach starts the reader
+	if old != nil {
+		// The old session may already be terminal while its custom Conn.Close
+		// still delays onClose. Record its registered watch's cause before
+		// making that callback stale by adopting this candidate.
+		c.sourceFailed(old)
+	}
+	c.Mu.Lock()
+	c.Mon, c.MonReady, c.MonCompression = s, false, transport.Compression
+	// A watch worker may miss a fast candidate failure and observe only
+	// restoration of the same old session. Force every watch to register
+	// again: logs from their cursor, snapshots with a fresh full request.
+	c.resetSourcesLocked()
+	attached := c.Attach(s)
+	c.Signal()
+	c.Mu.Unlock()
+	defer func() {
+		if err != nil {
+			c.restoreMonitor(s, old, wasReady, err)
+		}
+	}()
+	if !attached {
+		return messenger.ErrClosed
+	}
+	err = c.Subscribe(c.Ctx, s, mon.ControlItems())
+	if err == nil {
+		err = WaitMonitorAdmission(linked, s, admission.ready)
+	}
+	if err == nil {
+		var published monPublication
+		published, err = c.publishMonitorAdmission(s, attempt, admission.result())
+		published.finish(c)
+	}
+	if err == nil && old != nil && old != s {
+		c.RetireMonitor(old)
+	}
+	return err
 }
 
 // monAttempt is the state ConnectMonitor captured before one candidate's

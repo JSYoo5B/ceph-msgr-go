@@ -443,7 +443,7 @@ func TestMonOSDMapWatchOverflowDrainsFIFOAndPreservesSharedCommands(t *testing.T
 		limit    uint32
 		accepted uint32
 		blobSize int
-	}{{"bytes", 1024, 1, 32}, {"batch-count", 1 << 20, 64, 32}, {"oversized-batch", 1024, 0, 2048}} {
+	}{{"bytes", 1024, 1, 32}, {"batch-count", 1 << 20, 64, 32}, {"oversized-batch", 1024, 1, 2048}} {
 		t.Run(profile.name, func(t *testing.T) {
 			c, ctx, peers := monOSDMapsTestFixture(t)
 			p := monOSDMapsTestNextPeer(t, ctx, peers)
@@ -654,7 +654,7 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 		t.Fatal("unregistered source decoded an OSD map", err)
 	}
 	isolated := &clientRef{options: refOf(c).options, core: &client.Core{Mon: source}}
-	isolated.osdMaps().watch = &MapStream{client: isolated, source: source, changed: make(chan struct{}), cancel: func() {}}
+	isolated.osdMaps().watch = &MapStream{client: isolated, source: source, cancel: func() {}}
 	if err := isolated.handleMonOSDMap(source, bad); err != nil {
 		t.Fatal("unadmitted MON decoded an OSD map", err)
 	}
@@ -867,7 +867,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			watchBase, watchCancel := context.WithCancel(base)
 			gate := &clienttest.LoopGate{Context: watchBase, Entered: make(chan struct{}), Release: make(chan struct{})}
 			gate.Armed.Store(true)
-			stream := &MapStream{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
+			stream := &MapStream{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024}
 			var source *messenger.Session
 			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) { c.stopOSDMapForFailedSession(source, err) }})
 			c.core.Mon, c.core.MonReady, c.osdMaps().watch = source, true, stream
@@ -1102,5 +1102,19 @@ func TestRequestedOSDMapDeliveredBeforeCancellation(t *testing.T) {
 	got, err := c.awaitRequestedOSDMap(ctx, s, response)
 	if err != nil || got.NewestMap != 17 {
 		t.Fatal(got, err)
+	}
+}
+
+func TestMapWatchRejectsFailedAuthentication(t *testing.T) {
+	c, ctx, _ := monOSDMapsTestFixture(t)
+	refusal := &ceph.AuthenticationError{Code: -13}
+	client.Of(c).RejectAuthentication(refusal)
+	stream, err := WatchMaps(ctx, c, MapOptions{})
+	if stream != nil {
+		_ = stream.Close()
+		t.Fatal("registered a watch after authentication failure")
+	}
+	if err != refusal {
+		t.Fatal("lost authentication failure", err)
 	}
 }

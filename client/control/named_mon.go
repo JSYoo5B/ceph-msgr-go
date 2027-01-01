@@ -47,20 +47,11 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	jsonCommand := string(request.JSON)
 	input := append([]byte(nil), request.Input...)
 
-	// Own setup before opening a socket, including a DialContext or handshake
-	// still in progress when Close starts. Keep context methods and callbacks
-	// outside c.mu; custom contexts and connections can invoke caller code.
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		return result, messenger.ErrClosed
+	operation, release, err := c.beginMonitorOperation(ctx)
+	if err != nil {
+		return result, err
 	}
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	defer c.core.WG.Done()
-	operation, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(c.core.Ctx, cancel)
-	defer func() { stop(); cancel() }()
+	defer release()
 
 	fsid, addresses, err := c.namedMonitorAddresses(operation, name)
 	if err != nil {
@@ -97,6 +88,17 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		return result, c.core.NamedMonitorError(errors.Join(failures...))
 	}
 	return result, errors.New("ceph: named monitor has no Messenger v2 address")
+}
+
+// Own private MON setup through transport cleanup. Context methods and
+// callbacks run outside the core lock. ConnectTimeout applies per dial.
+func (c *Client) beginMonitorOperation(ctx context.Context) (context.Context, func(), error) {
+	if err := c.core.BeginSetup(); err != nil {
+		return nil, nil, err
+	}
+	operation, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.core.Ctx, cancel)
+	return operation, func() { stop(); cancel(); c.core.WG.Done() }, nil
 }
 
 func (c *Client) namedMonitorAddresses(ctx context.Context, name string) (ceph.FSID, []ceph.Address, error) {

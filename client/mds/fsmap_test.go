@@ -107,7 +107,7 @@ func TestFullMapTerminalDrain(t *testing.T) {
 		count int
 		cause error
 	}{
-		{"bytes", 1024, 0, ErrMapWatchOverflow},
+		{"bytes", 1024, 1, ErrMapWatchOverflow},
 		{"fifo", 1 << 20, 64, ErrMapWatchOverflow},
 		{"epoch", 0, 1, ErrMapEpochExhausted},
 		{"malformed", 0, 1, message.ErrFrame},

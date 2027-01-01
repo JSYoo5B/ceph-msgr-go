@@ -66,7 +66,7 @@ func (o *Connection) PGCommand(ctx context.Context, pg CommandPG, command ceph.C
 
 func (o *Connection) command(ctx context.Context, input ceph.Command, pg *CommandPG) (CommandResult, error) {
 	var result CommandResult
-	t := client.TargetTell{Core: o.client.core, Context: o.ctx, Session: o.session, Closed: &o.closed, Identity: o.globalID, IdentityError: ErrIdentityChanged, Limit: o.client.options.MaxFrameSize, OperationError: o.operationError, Validate: func(object map[string]json.RawMessage) error {
+	t := client.TargetTell{Core: o.client.core, Context: o.ctx, Session: o.session, Closed: &o.closed, Identity: o.globalID, IdentityError: ErrIdentityChanged, Limit: o.client.options.MaxFrameSize, Validate: func(object map[string]json.RawMessage) error {
 		if pg == nil && !command.TargetsPG(object, "") {
 			return fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
 		} else if pg != nil {

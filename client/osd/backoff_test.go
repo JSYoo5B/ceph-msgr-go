@@ -182,7 +182,7 @@ func TestOSDBackoffBoundedActiveSetAndMatchingRangeGate(t *testing.T) {
 	for i := uint64(2); i < 100; i++ {
 		err := b.accept(o, backoffUnitControl(t, i, cephosd.BackoffBlock), 11, 7)
 		if errors.Is(err, ErrBackoffOverflow) {
-			if len(b.queue) > 64 || b.bytes > b.limit || len(b.active) > 64 || b.activeBytes > b.limit {
+			if b.queue.Len() > 64 || b.queue.Bytes() > b.limit || len(b.active) > 64 || b.activeBytes > b.limit {
 				t.Fatal("backoff budget exceeded")
 			}
 			return
@@ -220,7 +220,7 @@ func TestOSDBackoffDecodedControlCannotPublishAfterIdentityChange(t *testing.T) 
 			b := o.backoffState
 			b.mu.Lock()
 			defer b.mu.Unlock()
-			if len(b.active) != 0 || len(b.queue) != 0 {
+			if len(b.active) != 0 || b.queue.Len() != 0 {
 				t.Fatal("stale decoded backoff changed live state")
 			}
 		})
@@ -287,8 +287,8 @@ func TestOSDBackoffReleasedPendingAcksShareActiveBudget(t *testing.T) {
 		block := backoffUnitControl(t, id, cephosd.BackoffBlock)
 		err := b.accept(o, block, 11, 7)
 		if errors.Is(err, ErrBackoffOverflow) {
-			if len(b.active) == 0 || len(b.active) > 64 || b.activeBytes > b.limit || b.bytes != 0 || len(b.queue) != 0 {
-				t.Fatal("pending ACK tombstone budget is not bounded", len(b.active), b.activeBytes, b.bytes)
+			if len(b.active) == 0 || len(b.active) > 64 || b.activeBytes > b.limit || b.queue.Bytes() != 0 || b.queue.Len() != 0 {
+				t.Fatal("pending ACK tombstone budget is not bounded", len(b.active), b.activeBytes, b.queue.Bytes())
 			}
 			for _, entry := range b.active {
 				if !entry.unblocked || entry.acked {
@@ -316,7 +316,7 @@ func TestOSDBackoffReleasedPendingAcksShareActiveBudget(t *testing.T) {
 }
 
 func TestOSDBackoffEntryLimits(t *testing.T) {
-	for _, name := range []string{"queue", "active", "queue bytes"} {
+	for _, name := range []string{"queue", "active", "queue bytes", "first exceeds budget"} {
 		t.Run(name, func(t *testing.T) {
 			o := backoffUnitConnection()
 			b := newOSDBackoffState(1 << 20)
@@ -324,6 +324,11 @@ func TestOSDBackoffEntryLimits(t *testing.T) {
 			count := 64
 			op := uint8(cephosd.BackoffUnblock)
 			if name == "active" {
+				op = cephosd.BackoffBlock
+			}
+			if name == "first exceeds budget" {
+				count = 0
+				b.limit = 1
 				op = cephosd.BackoffBlock
 			}
 			if name == "queue bytes" {
@@ -350,10 +355,10 @@ func TestOSDBackoffEntryLimits(t *testing.T) {
 				}
 			}
 			if name == "active" {
-				if len(b.active) != count || len(b.queue) != 0 {
+				if len(b.active) != count || b.queue.Len() != 0 {
 					t.Fatal("active overflow changed state")
 				}
-			} else if len(b.queue) != count || len(b.active) != 0 {
+			} else if b.queue.Len() != count || len(b.active) != 0 {
 				t.Fatal("queue overflow changed state")
 			}
 		})

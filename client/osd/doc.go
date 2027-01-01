@@ -20,6 +20,9 @@
 // terminal cause, such as an overflow or a source failure, instead of its
 // closed error.
 //
+// Drain unsolicited maps with Connection.NextMap, even if placement comes
+// from elsewhere. Unread maps can fail the connection with ErrMapOverflow.
+//
 // An OSD command or request that fails after its transmission started returns
 // a messenger.OutcomeUnknownError: the OSD may have executed it, and the
 // client never sends it again on its own.

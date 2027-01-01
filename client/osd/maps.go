@@ -40,42 +40,29 @@ type MapBatch struct {
 	RawFront                  []byte
 }
 
-type queuedOSDMap struct {
-	batch MapBatch
-	bytes uint64
-}
-
 // NextMap receives the next queued map publication on this OSD connection.
 // It does not subscribe on MON, request a map, calculate placement, change
 // request epochs, or retry requests. OSDs may send maps when a request uses
 // an older epoch. A caller needing a complete map chain must acquire and
 // apply it in its own map layer; delivery is not a lossless subscription.
 //
+// Drain maps even if you discard them. An empty queue accepts one batch.
+// A further batch that would exceed 64 batches or MaxBufferedOSDMapBytes
+// fails the connection with ErrMapOverflow.
+//
 // Concurrent calls each receive a batch at most once. ctx cancels only this
 // wait, and an already canceled context consumes nothing. Accepted batches
 // drain before the stable terminal cause of a failed or closed connection.
 func (o *Connection) NextMap(ctx context.Context) (MapBatch, error) {
 	return client.NextStreamItem(ctx, o.client.core, o.ctx, func() (MapBatch, bool, <-chan struct{}, error) {
-		if len(o.mapQueue) != 0 {
-			next := o.mapQueue[0]
-			o.mapQueue[0] = queuedOSDMap{}
-			o.mapQueue = o.mapQueue[1:]
-			o.mapBytes -= next.bytes
-			return next.batch, true, nil, nil
-		}
-		return MapBatch{}, false, o.mapChanged, o.mapTerminal
+		return o.mapQueue.Poll(o.mapTerminal)
 	}, o.stopMaps, o.session)
-}
-
-func (o *Connection) signalMapsLocked() {
-	close(o.mapChanged)
-	o.mapChanged = make(chan struct{})
 }
 
 func (o *Connection) stopMapsLocked(err error) {
 	if o.mapTerminal == nil {
 		o.mapTerminal = err
-		o.signalMapsLocked()
+		o.mapQueue.Wake()
 	}
 }
 
@@ -120,12 +107,9 @@ func (o *Connection) handleMap(source *messenger.Session, m message.Message) err
 		// NextMap and onClose observe the winning Session.Err after Fail.
 		return err
 	}
-	if len(o.mapQueue) >= 64 || size > uint64(c.options.MaxBufferedOSDMapBytes)-o.mapBytes {
+	if !o.mapQueue.Offer(batch, size, uint64(c.options.MaxBufferedOSDMapBytes)) {
 		return ErrMapOverflow
 	}
-	o.mapQueue = append(o.mapQueue, queuedOSDMap{batch: batch, bytes: size})
-	o.mapBytes += size
-	o.signalMapsLocked()
 	return nil
 }
 

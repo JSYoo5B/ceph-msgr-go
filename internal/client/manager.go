@@ -43,123 +43,152 @@ func (c *Core) OpenManager(ctx context.Context, h ManagerHooks) error {
 	return err
 }
 func (c *Core) openManager(ctx context.Context, binding *ManagerBinding, h *ManagerHooks) (_ *messenger.Session, err error) {
-	release, err := c.BeginManagerSetup(ctx)
+	select {
+	case c.MgrGate <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-c.Ctx.Done():
+		return nil, messenger.ErrClosed
+	}
+	setupErr := c.BeginSetup()
+	defer func() {
+		<-c.MgrGate
+		if setupErr == nil {
+			c.WG.Done()
+		}
+	}()
+	if setupErr != nil {
+		return nil, setupErr
+	}
+	var refusal serviceRefusal
+	defer func() { err = refusal.ended(ctx, err) }()
+	for {
+		session, err := c.tryManager(ctx, binding, h, &refusal)
+		if session != nil || err != nil {
+			return session, err
+		}
+	}
+}
+
+// tryManager uses one map and ticket snapshot. A nil session without an
+// error asks openManager to select again before sending any command.
+func (c *Core) tryManager(ctx context.Context, binding *ManagerBinding, h *ManagerHooks, refusal *serviceRefusal) (*messenger.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := c.Monitor(ctx); err != nil {
+		return nil, err
+	}
+	c.Mu.Lock()
+	if binding != nil && !binding.Matches(c.MgrMap, c.Auth.GlobalID) {
+		c.Mu.Unlock()
+		return nil, c.Config.ManagerTargetChanged
+	}
+	if h == nil && c.Mgr != nil && c.Mgr.Err() == nil {
+		s := c.Mgr
+		c.Mu.Unlock()
+		return s, nil
+	}
+	mapSnapshot, auth, changed := c.MgrMap, c.Auth, c.Changed
+	c.Mu.Unlock()
+	if !mapSnapshot.Available {
+		return nil, c.waitManagerChange(ctx, changed)
+	}
+	authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
+	if errors.Is(err, cephx.ErrTicket) {
+		// No command or MGR handshake has started. Let the coordinator
+		// obtain a current ticket and keep waiting under this context.
+		c.WakeMonitor()
+		return nil, c.waitManagerChange(ctx, changed)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	var refusal serviceRefusal
-	defer func() { err = refusal.ended(ctx, err) }()
-retryManager:
-	for {
+	selected := BindManager(mapSnapshot, auth.GlobalID)
+	var failures []error
+	for _, address := range mapSnapshot.Addresses {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if _, err := c.Monitor(ctx); err != nil {
-			return nil, err
-		}
-		c.Mu.Lock()
-		if binding != nil && !binding.Matches(c.MgrMap, c.Auth.GlobalID) {
-			c.Mu.Unlock()
-			return nil, c.Config.ManagerTargetChanged
-		}
-		if h == nil && c.Mgr != nil && c.Mgr.Err() == nil {
-			s := c.Mgr
-			c.Mu.Unlock()
-			return s, nil
-		}
-		mapSnapshot, auth, changed := c.MgrMap, c.Auth, c.Changed
-		c.Mu.Unlock()
-		if !mapSnapshot.Available {
-			select {
-			case <-changed:
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-c.Ctx.Done():
-				return nil, messenger.ErrClosed
-			}
-		}
-		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
-		if errors.Is(err, cephx.ErrTicket) {
-			// No command or MGR handshake has started. Let the coordinator
-			// obtain a current ticket and keep waiting under this context.
-			c.WakeMonitor()
-			select {
-			case <-changed:
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-c.Ctx.Done():
-				return nil, messenger.ErrClosed
-			}
-		}
+		transport, err := c.dialManager(ctx, selected, mapSnapshot, address, auth, authorizer)
 		if err != nil {
-			return nil, err
-		}
-		selected := BindManager(mapSnapshot, auth.GlobalID)
-		var failures []error
-		for _, address := range mapSnapshot.Addresses {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			linked, release := c.LinkedContext(ctx)
-			var attemptAuth messenger.Authenticator = policy.ServiceAuth{Authorizer: authorizer}
-			var finishAttempt func(error)
-			if c.AuthTrace != nil && c.AuthTrace.Manager != nil {
-				cycle := 0
-				if c.AuthTrace.Cycle != nil {
-					cycle = int(c.AuthTrace.Cycle.Load())
-				}
-				attemptAuth, finishAttempt = c.AuthTrace.Manager(cycle, auth, mapSnapshot, address, attemptAuth)
-			}
-			transport, err := c.Open(linked, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: selected.peerID(), Auth: attemptAuth})
-			if finishAttempt != nil {
-				finishAttempt(err)
-			}
-			release()
-			if err != nil {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				c.Mu.Lock()
-				stale := c.Closed || c.AuthErr != nil || c.Auth != auth || !selected.Matches(c.MgrMap, c.Auth.GlobalID)
-				c.Mu.Unlock()
-				if stale {
-					// Setup has not submitted an application command. Resolve
-					// the current identity/map before returning an obsolete
-					// endpoint or authorizer failure.
-					continue retryManager
-				}
-				failures = append(failures, err)
-				continue
-			}
-			s, err := c.newManagerSession(transport, selected, h)
-			if err != nil {
-				return nil, err
-			}
 			c.Mu.Lock()
-			if c.Closed || c.AuthErr != nil || !selected.Matches(c.MgrMap, c.Auth.GlobalID) {
-				c.Mu.Unlock()
-				// The unbound session has not started any workers.
-				_ = transport.Conn.Close()
-				continue retryManager
-			}
-			if h == nil {
-				c.Mgr = s
-			} else {
-				h.Bind(s, selected)
-			}
-			c.Attach(s)
+			stale := c.Closed || c.AuthErr != nil || c.Auth != auth || !selected.Matches(c.MgrMap, c.Auth.GlobalID)
 			c.Mu.Unlock()
-			return s, nil
-		}
-		if len(failures) > 0 {
-			if err := c.awaitServiceRefusal(ctx, changed, &refusal, failures); err != nil {
-				return nil, err
+			if stale {
+				// Setup has not submitted an application command. Resolve
+				// the current identity/map before returning an obsolete
+				// endpoint or authorizer failure.
+				return nil, nil
 			}
+			failures = append(failures, err)
+			continue
 		}
+		return c.attachManager(transport, selected, h)
 	}
+	if len(failures) == 0 {
+		return nil, nil
+	}
+	return nil, c.awaitServiceRefusal(ctx, changed, refusal, failures)
+}
+
+func (c *Core) waitManagerChange(ctx context.Context, changed <-chan struct{}) error {
+	select {
+	case <-changed:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.Ctx.Done():
+		return messenger.ErrClosed
+	}
+}
+
+func (c *Core) dialManager(ctx context.Context, selected ManagerBinding, mapSnapshot cephmaps.Mgr, address ceph.Address, auth *cephx.Client, authorizer *cephx.Authorizer) (*messenger.Transport, error) {
+	linked, release := c.LinkedContext(ctx)
+	defer release()
+	var attemptAuth messenger.Authenticator = policy.ServiceAuth{Authorizer: authorizer}
+	var finishAttempt func(error)
+	if c.AuthTrace != nil && c.AuthTrace.Manager != nil {
+		cycle := 0
+		if c.AuthTrace.Cycle != nil {
+			cycle = int(c.AuthTrace.Cycle.Load())
+		}
+		attemptAuth, finishAttempt = c.AuthTrace.Manager(cycle, auth, mapSnapshot, address, attemptAuth)
+	}
+	transport, err := c.Open(linked, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: selected.peerID(), Auth: attemptAuth})
+	if finishAttempt != nil {
+		finishAttempt(err)
+	}
+	return transport, err
+}
+
+func (c *Core) attachManager(transport *messenger.Transport, selected ManagerBinding, h *ManagerHooks) (bound *messenger.Session, err error) {
+	s, err := c.newManagerSession(transport, selected, h)
+	if err != nil {
+		return nil, err
+	}
+	// Until bound, no workers have started and no Close hook may run.
+	// A stale selection releases the socket outside Mu before retrying.
+	defer func() {
+		if bound == nil {
+			_ = transport.Conn.Close()
+		}
+	}()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	if c.Closed || c.AuthErr != nil || !selected.Matches(c.MgrMap, c.Auth.GlobalID) {
+		return nil, nil
+	}
+	if h == nil {
+		c.Mgr = s
+	} else {
+		h.Bind(s, selected)
+	}
+	c.Attach(s)
+	return s, nil
 }
 
 // newManagerSession runs outside Mu. New can close the transport and call
@@ -198,32 +227,6 @@ func (c *Core) newManagerSession(tr *messenger.Transport, selected ManagerBindin
 	return s, nil
 }
 
-// BeginManagerSetup serializes command and service connection setup. An
-// admitted setup belongs to the client before its session is attached, so
-// Close must wait until even a canceled handshake has cleaned up its connection.
-// The caller releases exactly once after all setup cleanup has completed.
-func (c *Core) BeginManagerSetup(ctx context.Context) (func(), error) {
-	select {
-	case c.MgrGate <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-c.Ctx.Done():
-		return nil, messenger.ErrClosed
-	}
-	c.Mu.Lock()
-	if c.Closed {
-		c.Mu.Unlock()
-		<-c.MgrGate
-		return nil, messenger.ErrClosed
-	}
-	c.WG.Add(1)
-	c.Mu.Unlock()
-	return func() {
-		<-c.MgrGate
-		c.WG.Done()
-	}, nil
-}
-
 // ManagerBinding is the active MGR a named tell selected. It is immutable
 // once selected. Epoch-only updates do not change the daemon binding, and
 // ticket renewal with the same client ID is permitted.
@@ -236,7 +239,7 @@ type ManagerBinding struct {
 
 // BindManager binds the active daemon of m for the authenticated clientID.
 func BindManager(m cephmaps.Mgr, clientID uint64) ManagerBinding {
-	return ManagerBinding{m.Name, m.GlobalID, append([]ceph.Address(nil), m.Addresses...), clientID}
+	return ManagerBinding{name: m.Name, gid: m.GlobalID, addresses: append([]ceph.Address(nil), m.Addresses...), clientID: clientID}
 }
 
 // A zero MGR GID supplies no numeric identity to check.

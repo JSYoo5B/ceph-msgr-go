@@ -140,6 +140,8 @@ type Options struct {
 	// Defaults to MaxFrameSize; valid values are 1 KiB through 1 GiB. The
 	// queue also permits at most 64 batches. Overflow fails that OSD session
 	// instead of dropping incremental maps needed by the caller's map layer.
+	// An empty queue accepts one admitted batch even if its estimated
+	// charge exceeds the budget. Drain it before another batch arrives.
 	MaxBufferedOSDMapBytes uint32
 	// Hostname is sent unchanged in every MON subscription and effective-config
 	// request for this client's lifetime. Empty is the default. The client does

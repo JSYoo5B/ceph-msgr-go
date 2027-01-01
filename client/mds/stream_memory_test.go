@@ -50,16 +50,16 @@ func BenchmarkFilesystemStreamRetention(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			source := messenger.New(&messenger.Transport{}, messenger.Config{})
 			c := &clientRef{core: &client.Core{Ctx: b.Context(), Mon: source, MonReady: true, FSID: ceph.FSID{1}}, options: &control.Options{MaxFrameSize: 8 << 20}}
-			s := &monMDSMapWatch{client: c, ctx: b.Context(), topic: tc.topic, source: source, limit: 8 << 20, changed: make(chan struct{})}
+			s := &monMDSMapWatch{client: c, ctx: b.Context(), topic: tc.topic, source: source, limit: 8 << 20}
 			*s.slotLocked() = s
 			for b.Loop() {
 				s.hasEpoch = false
-				if err := c.handleMonMDSMap(source, tc.m); err != nil || s.queueCount != 1 {
+				if err := c.handleMonMDSMap(source, tc.m); err != nil || s.queue.Len() != 1 {
 					b.Fatal("map not queued", err)
 				}
-				b.ReportMetric(float64(s.bufferedBytes), "charged-B")
+				b.ReportMetric(float64(s.queue.Bytes()), "charged-B")
 				q, err := s.next(b.Context())
-				if err != nil || s.queueHead != nil || s.queueTail != nil || s.bufferedBytes != 0 {
+				if err != nil || s.queue != (client.Queue[queuedMONMDSMap]{}) {
 					b.Fatal("queue retained map", err)
 				}
 				front, raw := q.fs.RawFront, q.fs.RawMap

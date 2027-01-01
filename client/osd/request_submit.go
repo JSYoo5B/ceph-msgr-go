@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -117,7 +118,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	stop := context.AfterFunc(o.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	if err := operation.Err(); err != nil {
-		return result, osdproto.Reply{}, o.operationError(err)
+		return result, osdproto.Reply{}, client.TargetError(o.ctx, err)
 	}
 	m, err := call.message()
 	if err != nil {
@@ -127,7 +128,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 		return result, osdproto.Reply{}, err
 	}
 	if _, err := c.core.Monitor(operation); err != nil {
-		return result, osdproto.Reply{}, o.operationError(err)
+		return result, osdproto.Reply{}, client.TargetError(o.ctx, err)
 	}
 	c.core.Mu.Lock()
 	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
@@ -151,7 +152,7 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 	submission.GlobalID = o.globalID
 	result.Submission = submission
 	if err != nil {
-		return result, osdproto.Reply{}, o.operationError(err)
+		return result, osdproto.Reply{}, client.TargetError(o.ctx, err)
 	}
 	decoded, err := o.decodeObjectReply(reply, true)
 	result = rawOSDReply(decoded)

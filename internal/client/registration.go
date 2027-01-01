@@ -143,3 +143,51 @@ func (w Registration[T]) Run(ctx context.Context) {
 		}
 	}
 }
+
+// StartWatch publishes a watch and owns its worker under the same lock
+// as rejection and shutdown. A failed registration has no worker.
+func (c *Core) StartWatch(cancel context.CancelFunc, registerLocked func() error, run func()) error {
+	c.Mu.Lock()
+	var err error
+	switch {
+	case c.Closed || c.Ctx.Err() != nil:
+		err = messenger.ErrClosed
+	case c.AuthErr != nil:
+		err = c.AuthErr
+	default:
+		err = registerLocked()
+	}
+	if err == nil {
+		c.WG.Add(1)
+	}
+	c.Mu.Unlock()
+	if err != nil {
+		cancel()
+		return err
+	}
+	go run()
+	return nil
+}
+
+// StopWatchLocked records the first cause and frees only this watch's slot.
+// Queued items remain available and cancellation runs after unlocking.
+func StopWatchLocked[W, T any](slot **W, watch *W, queue *Queue[T], terminal *error, source, observed **messenger.Session, err error) bool {
+	if *terminal != nil {
+		return false
+	}
+	*terminal, *source, *observed = err, nil, nil
+	if *slot == watch {
+		*slot = nil
+	}
+	queue.Wake()
+	return true
+}
+
+// End preserves a concurrent source failure before local cancellation.
+func (w Registration[T]) End(err error) {
+	w.PreserveFailure()
+	w.Core.Mu.Lock()
+	w.StopLocked(err)
+	w.Core.Mu.Unlock()
+	w.Cancel()
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"time"
@@ -21,7 +22,9 @@ import (
 // messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
 // or end it with Close. Transport loss while awaiting OPEN returns no
 // session and a messenger.OutcomeUnknownError wrapping the cause. This
-// client refuses the unresolved MDS address with ErrSessionActive.
+// client refuses the unresolved MDS address with ErrSessionActive for the
+// lifetime of the control.Client, even after reconnecting to a new address.
+// To open a fresh session at the old address, dial a new control.Client.
 func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -135,7 +138,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		if s.Err() != nil {
 			return nil, err
 		}
-		return nil, m.operationError(err)
+		return nil, client.TargetError(m.ctx, err)
 	}
 	go session.renewLoop()
 	if _, err := session.WaitOpen(ctx); err != nil {

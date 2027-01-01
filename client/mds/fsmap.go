@@ -22,6 +22,8 @@ type FSMapOptions struct {
 	Once bool
 	// MaxBufferedBytes defaults to MaxFrameSize and accepts 1 KiB through 1 GiB.
 	// The queue charges conservative decoded storage and holds at most 64 maps.
+	// An empty queue accepts any admitted map. Exceeding the budget behind
+	// an unread map ends only this watch with ErrMapWatchOverflow.
 	MaxBufferedBytes uint32
 }
 

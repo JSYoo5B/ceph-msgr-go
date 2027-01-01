@@ -297,7 +297,7 @@ func TestOSDWatchRechecksIdentityBeforePublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.Of(c).Mu.Lock()
-	queued := len(w.queue)
+	queued := w.queue.Len()
 	client.Of(c).Mu.Unlock()
 	if queued != 0 {
 		t.Fatal("old authenticated identity published an event")

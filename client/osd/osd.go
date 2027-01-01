@@ -88,10 +88,8 @@ type Connection struct {
 	watchState   *osdWatchState   // guarded by core.Mu
 	backoffState *osdBackoffState // guarded by core.Mu; inactive until writer gate is installed
 	generation   uint64
-	mapQueue     []queuedOSDMap // guarded by core.Mu
-	mapBytes     uint64
+	mapQueue     client.Queue[MapBatch] // guarded by core.Mu
 	mapTerminal  error
-	mapChanged   chan struct{}
 }
 
 // Open authenticates an OSD service connection using this client's MON-issued
@@ -103,6 +101,10 @@ type Connection struct {
 // While the MON admits the client, Open retries a refused service
 // authorizer with backoff. Bound ctx to limit this wait. If ctx ends
 // during retry, the error includes the last refusal.
+// Open returns control.ErrOSDDisabled without EnableOSD, ErrConnectionLimit
+// when no slot is free, and ErrTargetChanged for a conflicting address.
+// Drain unsolicited maps with Connection.NextMap. If unread batches exceed
+// the queue limits, the connection fails with ErrMapOverflow.
 func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
@@ -124,7 +126,7 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 	return client.OpenTarget(ctx, c.core, &c.osdConns().conns, target.ID, client.TargetOptions[Connection]{Address: address, Max: c.options.MaxOSDConnections, Changed: ErrTargetChanged, Limit: ErrConnectionLimit,
 
 		Create: func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
-			return &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
+			return &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), generation: generation}
 		},
 		State: (*Connection).targetState, Setup: func(ctx context.Context, h *Connection) error { return h.open(ctx) }})
 }
