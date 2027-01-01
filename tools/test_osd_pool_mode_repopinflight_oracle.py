@@ -1,10 +1,14 @@
 import unittest
 
 import osd_ops_in_flight_oracle as ops
-from osd_pool_mode_repopinflight_oracle import repops
+from osd_pool_mode_repopinflight_oracle import mode_repopinflight, repops
 
 
 class ReplicaTransactions(unittest.TestCase):
+    def test_receiver_uses_the_same_snapshot_validation(self):
+        with self.assertRaisesRegex(ValueError, "unknown opsinflight fields"):
+            mode_repopinflight(None, None, {"osd": 1, "unexpected": True}, None)
+
     def test_decoded_identity_version_and_events(self):
         event = {'description': "osd_repop(client.42.3:9 2.a e17/15 2:abc:::dst:head v 17'8, pct=17'6)",
                  'flag_point': 'started', 'events': ['initiated', 'started']}

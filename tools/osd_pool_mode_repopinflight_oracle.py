@@ -39,7 +39,7 @@ def repops(parsed, num, inc, release):
 @oracle_mode
 def mode_repopinflight(rados, cluster, request, out):
     """The same placement brackets and byte/schema checks as opsinflight."""
-    from osd_pool_oracle import mode_opsinflight
+    from osd_pool_mode_opsinflight_oracle import mode_opsinflight
     if 'osd' not in request:
         raise ValueError('repopinflight requires an explicit receiver')
     receipt = mode_opsinflight(rados, cluster, request, out)['ops_in_flight']
