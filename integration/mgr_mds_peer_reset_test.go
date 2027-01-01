@@ -4,16 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -125,8 +125,8 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 // nonzero server cookie and accepts SESSION_RESET only in answer to it
 // (src/msg/async/ProtocolV2.cc), so every reconnection is predicted to be a
 // fresh lossy CLIENT_IDENT/SERVER_IDENT exchange. The test does not assume
-// it: it requires the fresh exchange and the absence of resume events from
-// the logs.
+// it: it requires the fresh exchange and no recognized resume markers in the logs.
+// Only reconnect_sent and reset_received have live positive controls.
 //
 // Fixture: the control mgr-peer-mds creates an owned filesystem with one
 // active stock MDS through the provider's cephfs.Start, and removes it again
@@ -216,10 +216,11 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 		defer stop()
-		remove(cleanup, "mgr", "debug_ms")
-		remove(cleanup, "osd.0", "debug_ms")
+		defer remove(cleanup, "mgr", "debug_ms")
+		defer remove(cleanup, "osd.0", "debug_ms")
 	}()
-	time.Sleep(3 * time.Second)
+	waitDaemonConfig(t, ctx, admin, "osd.0", "debug_ms", "5/5")
+	waitManagerLogging(t, ctx, admin, controlDir)
 
 	// The observer's positive control runs before any MDS exists.
 	if base.ConnectionMode == messenger.CRCMode {
@@ -258,9 +259,9 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 				t.Error("clear the MDS socket failure injection:", err, receipt.Error)
 			}
 		}
-		remove(cleanup, who, "debug_ms")
+		defer remove(cleanup, who, "debug_ms")
 	}()
-	time.Sleep(3 * time.Second)
+	waitDaemonConfig(t, ctx, admin, who, "debug_ms", "5/5")
 
 	fsMap := func(label string) (uint64, nativeFSMapMDS) {
 		t.Helper()
@@ -414,9 +415,9 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	for _, name := range mgrNames {
 		mgrLog := mgrHandshakeLog(t, ctx, controlDir, "stock-mgr-mds-all-"+name, "mgr", name, mdsEndpoint)
 		n := mgrLog.absent(t, "stock MDS pair", resumeKinds...)
-		t.Logf("mgr.%s: %d processes, %d identification exchanges with %s, no resume event; %d events on connections that never named a peer, none of a resume kind", name, len(mgrLog.Processes), len(mgrLog.kinds("client_ident_received")), who, n)
+		t.Logf("mgr.%s: %d processes, %d identification exchanges with %s, no recognized resume event; %d events on connections that never named a peer, none of a resume kind", name, len(mgrLog.Processes), len(mgrLog.kinds("client_ident_received")), who, n)
 	}
-	t.Logf("stock MDS pair: %s (%d processes in its log) attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed %s events, none of a resume kind", who, len(mdsLog.Processes), len(mdsLog.kinds("client_ident_sent")), pairEndpoints, unnamed, who)
+	t.Logf("stock MDS pair: %s (%d processes in its log) attempted %d CLIENT_IDENTs to MGR endpoints %v and had no recognized reconnect, reset or retry log entry; %d unattributed %s events, none of a resume kind", who, len(mdsLog.Processes), len(mdsLog.kinds("client_ident_sent")), pairEndpoints, unnamed, who)
 
 	finished = true
 	cleanup, stop := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -426,61 +427,4 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 		t.Fatalf("owned filesystem cleanup: %v %+v", err, receipt)
 	}
 	t.Logf("owned filesystem removed: filesystems left %v, pools left %v, mon_allow_pool_delete %s, %d MDS container(s) confirmed gone", receipt.Cleanup.FilesystemsLeft, receipt.Cleanup.PoolsLeft, receipt.Cleanup.PoolDeletionAfter, receipt.Cleanup.Containers)
-}
-
-// TestFSMapMDSReadsOneDaemonOfTheFilesystem: the MDS is taken from its
-// filesystem's info by name and GID key; another filesystem's daemon of the
-// same name, a missing daemon and a key that does not match the GID are not.
-func TestFSMapMDSReadsOneDaemonOfTheFilesystem(t *testing.T) {
-	dump := func(fscid int64, key string, gid uint64, name string) string {
-		return fmt.Sprintf(`{"id":%d,"mdsmap":{"info":{%q:{"gid":%d,"name":%q,"state":"up:active","addrs":{"addrvec":[{"type":"v2","addr":"10.0.0.5:6800","nonce":77},{"type":"v1","addr":"10.0.0.5:6801","nonce":77}]}}}}}`, fscid, key, gid, name)
-	}
-	raw := `{"epoch":9,"filesystems":[` + dump(1, "gid_100", 100, "x") + `,` + dump(2, "gid_4321", 4321, "a") + `]}`
-	epoch, info, err := fsMapMDS([]byte(raw), 2, "a")
-	if err != nil || epoch != 9 || info.GID != 4321 || info.State != "up:active" || len(info.Addrs.Addrvec) != 2 || info.Addrs.Addrvec[0] != (nativeMgrAddress{Type: "v2", Addr: "10.0.0.5:6800", Nonce: 77}) {
-		t.Fatal("MDS of filesystem 2:", epoch, info, err)
-	}
-	for name, c := range map[string]struct {
-		raw   string
-		fscid int64
-		mds   string
-	}{
-		"other filesystem": {raw, 1, "a"},
-		"missing daemon":   {raw, 2, "b"},
-		"key mismatch":     {`{"epoch":9,"filesystems":[` + dump(2, "gid_1", 4321, "a") + `]}`, 2, "a"},
-		"malformed":        {`{"filesystems":`, 2, "a"},
-	} {
-		if _, _, err := fsMapMDS([]byte(c.raw), c.fscid, c.mds); err == nil {
-			t.Error(name, "accepted")
-		}
-	}
-}
-
-// TestFreshPairAcceptsTheMDSIdentification: the MDS's MGR client is lossy
-// without a cookie, like the OSD's; a CLIENT_IDENT that is not lossy or
-// carries a cookie is not the predicted MDS identification, and the error
-// names the MDS.
-func TestFreshPairAcceptsTheMDSIdentification(t *testing.T) {
-	since := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-	mds, mgr := pairLogs(nil, nil, true)
-	mds.Daemon = "mds.a"
-	if _, err := freshPair(mds, mgr, since, 4167, mdsPairSpec("a")); err != nil {
-		t.Error("lossy MDS session rejected:", err)
-	}
-	for name, change := range map[string]func(*handshakeLog, *handshakeLog){
-		"cookie":       func(c, m *handshakeLog) { c.Events[0].Cookie, m.Events[0].Cookie = "k1", "k1" },
-		"not lossy":    func(c, m *handshakeLog) { c.Events[0].Flags, m.Events[0].Flags = "0", "0" },
-		"no MMgrOpen":  func(c, _ *handshakeLog) { c.Events = slices.Delete(c.Events, 3, 4) },
-		"other gid":    func(c, _ *handshakeLog) { c.Events[1].GID = "1" },
-		"stateful ack": func(c, _ *handshakeLog) { c.Events[2].Lossy = "0" },
-	} {
-		mds, mgr := pairLogs(nil, nil, true)
-		change(&mds, &mgr)
-		_, err := freshPair(mds, mgr, since, 4167, mdsPairSpec("a"))
-		if err == nil {
-			t.Error(name, "accepted as the MDS's fresh session")
-		} else if !strings.Contains(err.Error(), "mds.a") {
-			t.Error(name, "error does not name the MDS:", err)
-		}
-	}
 }

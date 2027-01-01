@@ -82,7 +82,7 @@ func checkMgrOSDTell(t *testing.T, ctx context.Context, run *testManagerRun, bas
 	defer cleanuptest.Close(restricted)
 	denied, err := restricted.Command(ctx, tell)
 	var refusal *ceph.CommandError
-	if !errors.As(err, &refusal) || refusal.Code != -13 || denied.Code != -13 {
+	if !errors.As(err, &refusal) || refusal.Code != -cephEACCES || denied.Code != -cephEACCES {
 		t.Fatal("expected EACCES", denied.Code, err)
 	}
 	t.Log("MGR tell matched osd.0 UUID, rejected wrong target and received EACCES with allow r")
