@@ -197,3 +197,32 @@ func TestMDSFinishBudgetsIncludeReadbackAndRemoval(t *testing.T) {
 		}
 	}
 }
+
+func TestRanksReplayFitsCaseDeadlineWithFallback(t *testing.T) {
+	p := profile{mdsFresh: true, mdsCephFSRanks: true, mdsCephFSRanksReplay: true}
+	now := time.Now()
+	b := jobBudget{deadline: now.Add(40 * time.Minute)}
+	// Spend five minutes on provisioning before asking for the suite.
+	start := now.Add(5 * time.Minute)
+	timeout, err := b.suiteTimeout(p, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duration, err := time.ParseDuration(timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := start.Add(duration)
+	if left := b.deadline.Sub(end); left != teardownReserve(p)+mdsFinishLockBound {
+		t.Fatalf("after suite %v, need one fallback plus lock wait", left)
+	}
+	finish, stop := b.finishContext(t.Context(), p)
+	defer stop()
+	deadline, ok := finish.Deadline()
+	if !ok || deadline.Sub(end) != p.mdsFinishBudget() {
+		t.Fatalf("finish has %v, want %v", deadline.Sub(end), p.mdsFinishBudget())
+	}
+	if left := b.deadline.Sub(deadline); left < diagnosticsReserve+2*removalBudget+time.Minute {
+		t.Fatalf("only %v left for diagnostics and removal", left)
+	}
+}

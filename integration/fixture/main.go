@@ -172,7 +172,7 @@ func run(ctx context.Context, project, out string, p profile, budget jobBudget) 
 	}
 	// The finish steps are reserved by the suites' timeouts and cut at the
 	// start of the teardown reserve.
-	finish, stopFinish := budget.workContext(ctx, p)
+	finish, stopFinish := budget.finishContext(ctx, p)
 	defer stopFinish()
 	if err := c.finishSteps(finish); err != nil {
 		return err
@@ -195,8 +195,7 @@ func (c *fixtureCluster) finishSteps(ctx context.Context) error {
 	return c.finishOSDCachePools(ctx)
 }
 
-// serveFinishTimeout bounds serve's finish steps. The MDS fresh finish alone
-// takes at most 190 s; the Windows wrapper allows 300 s.
+// serveFinishTimeout bounds the finish request inside the Windows wrapper deadline.
 const serveFinishTimeout = 4 * time.Minute
 
 // serveTestEnvironment is the file in which serve publishes, before

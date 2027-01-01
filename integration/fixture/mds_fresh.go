@@ -534,7 +534,8 @@ const (
 	// Filesystem.Remove uses the provider startup timeout for draining
 	// ranks, removing MDS daemons, and deleting both pools and their rules.
 	mdsFilesystemBound = fixtureStartupTimeout
-	mdsFreshFinishBase = mdsFilesystemBound + 2*cephCommandBound + 2*identityRemoveBound + 15*time.Second
+	mdsFinishLockBound = 15 * time.Second
+	mdsFreshFinishBase = mdsFilesystemBound + 2*cephCommandBound + 2*identityRemoveBound + mdsFinishLockBound
 	mdsRestoreBound    = 90 * time.Second
 	mdsCheckBound      = 45 * time.Second
 	mdsIdentityBound   = 4 * identityRemoveBound
@@ -577,8 +578,13 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 	budget := c.profile.mdsFinishBudget()
 	ctx, stop := context.WithTimeout(ctx, budget)
 	defer stop()
-	if err := lockMDSFresh(ctx, &s.mu); err != nil {
-		return err
+	// Before the lock is acquired, teardown can still owe the entire
+	// finish. Bound this wait independently of the resource operations.
+	lock, unlock := context.WithTimeout(ctx, mdsFinishLockBound)
+	lockErr := lockMDSFresh(lock, &s.mu)
+	unlock()
+	if lockErr != nil {
+		return fmt.Errorf("lock fresh cleanup: %w", lockErr)
 	}
 	defer s.mu.Unlock()
 	if s.cleanupAttempted {

@@ -279,6 +279,13 @@ func TestMDSFreshCleanupCachesUnknownAndLocksAreBounded(t *testing.T) {
 			}
 			return unknown
 		}}}
+		c.mdsFresh.mu.Lock()
+		started := time.Now()
+		err := c.finishMDSFresh(t.Context())
+		c.mdsFresh.mu.Unlock()
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != mdsFinishLockBound || c.mdsFresh.cleanupAttempted || calls != 0 {
+			t.Fatal("waiting for the lock consumed fallback cleanup", err, calls)
+		}
 		if err := c.finishMDSFresh(context.Background()); !errors.Is(err, unknown) || calls != 1 || !c.mdsFresh.cleanupAttempted {
 			t.Fatal("first uncertain removal lost its pending identity", err, calls)
 		}
