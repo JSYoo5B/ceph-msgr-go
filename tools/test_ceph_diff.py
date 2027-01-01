@@ -27,6 +27,28 @@ class CephDiffTest(unittest.TestCase):
                         self.assertEqual(result[field]["sha256"], hashlib.sha256(body).hexdigest())
                         self.assertEqual(result[field]["bytes"], len(body))
 
+    def test_wire_versions_keep_choices_and_changed_source(self):
+        base = b"""
+void OSDMap::Incremental::encode() {
+    uint8_t v = 8;
+    if (legacy) v = 3;
+    ENCODE_START(v, 1, bl);
+    uint8_t target_v = 9;
+    ENCODE_START(target_v, 1, bl);
+}
+void OSDMap::encode() {
+    ENCODE_START(2, 1, bl);
+}
+"""
+        head = base.replace(b"v = 8", b"v = 10").replace(b"START(2", b"START(4")
+        with patch.object(ceph_diff.wire, "paths", return_value=[("client", "map.cc")]):
+            rows = ceph_diff.wire_report(base, head, read=lambda rev, _: rev)
+        changes = {row["field"]: row["after"] for row in rows}
+        self.assertEqual(changes["OSDMap::Incremental v"], [3, 10])
+        self.assertEqual(changes["OSDMap::Incremental encode"], ["10/1", "9/1"])
+        self.assertEqual(changes["OSDMap encode"], ["4/1"])
+        self.assertEqual(changes["source"], ceph_diff.describe(head))
+
     def test_missing_on_both_sides_does_not_establish_unchanged(self):
         with patch.object(ceph_diff, "source", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "missing in both"):

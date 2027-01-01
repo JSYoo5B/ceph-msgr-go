@@ -199,8 +199,8 @@ def wire_report(base, head, read=source):
         if before == after:
             return []
         changes = list(wire.differences(path, before, after, known))
-        if not changes:
-            changes = [dict(path=path, field="source", before=describe(before), after=describe(after), issue=None)]
+        # A recognized version change never accounts for every possible field edit.
+        changes.append(dict(path=path, field="source", before=describe(before), after=describe(after), issue=None))
         return [dict(scope=scope, **change) for change in changes]
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         return [change for group in pool.map(inspect, wire.paths()) for change in group]
@@ -214,15 +214,15 @@ def show_wire(base, head, as_json):
     print(f"### {base} → {head}")
     for scope in ("client", "daemon"):
         rows = [r for r in changes if r["scope"] == scope]
-        source_only = [r["path"] for r in rows if r["field"] == "source"]
+        changed_paths = [r["path"] for r in rows if r["field"] == "source"]
         print(f"\n**{scope}**\n")
         for row in rows:
             if row["field"] == "source":
                 continue
             state = "known #" + str(row["issue"]) if row["issue"] else "new"
             print(f"- {state} `{row['path']}` {row['field']} `{row['before']}` → `{row['after']}`")
-        if source_only:
-            print("\nOther edits requiring inspection  " + ", ".join(source_only))
+        if changed_paths:
+            print("\nChanged files to inspect  " + ", ".join(changed_paths))
         if not rows:
             print("No changed files in scope.")
 

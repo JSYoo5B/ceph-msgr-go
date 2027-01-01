@@ -932,6 +932,36 @@
         "2": "osd_versions/tentacle",
         "3": "osd_versions/umbrella"
       }
+    },
+    "SnapRealmInfoNew": {
+      "scope": "client",
+      "versions": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "vectors": {
+        "1": "mds_caps/20.2.4",
+        "2": "mds_caps/umbrella"
+      }
+    },
+    "mon_info_t": {
+      "scope": "client",
+      "versions": [
+        5,
+        5,
+        6,
+        6,
+        6,
+        6
+      ],
+      "vectors": {
+        "5": "control_maps/reef",
+        "6": "control_maps/20.2.4"
+      }
     }
   },
   "profiles": [
@@ -1009,5 +1039,40 @@
       "vector": "mgr_acceptor/20.2.4",
       "fixture": "exchange-aes256k"
     }
-  ]
+  ],
+  "opaque": {
+    "OSDMap": {
+      "scope": "client",
+      "versions": [
+        9,
+        10,
+        10,
+        10,
+        10,
+        10
+      ]
+    },
+    "OSDMap::Incremental": {
+      "scope": "client",
+      "versions": [
+        8,
+        9,
+        9,
+        9,
+        9,
+        9
+      ]
+    },
+    "pg_pool_t": {
+      "scope": "client",
+      "versions": [
+        30,
+        30,
+        30,
+        32,
+        32,
+        33
+      ]
+    }
+  }
 }

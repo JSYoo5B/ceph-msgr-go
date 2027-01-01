@@ -11,6 +11,15 @@ import wire_layouts as wire
 
 
 class NativeVectorsTest(unittest.TestCase):
+    def test_nested_client_layouts(self):
+        rows = json.loads(wire.TABLE.read_text())["structures"]
+        for name, versions in (("SnapRealmInfoNew", [1, 1, 1, 1, 1, 2]), ("mon_info_t", [5, 5, 6, 6, 6, 6])):
+            self.assertEqual(rows[name]["versions"], versions)
+        snap = b"void SnapRealmInfoNew::encode() { ENCODE_START(2, 1, bl); }"
+        mon = b"void mon_info_t::encode() { uint8_t v = 6; if (old) v = 2; ENCODE_START(v, min_v, bl); }"
+        self.assertEqual(wire.structure("SnapRealmInfoNew", lambda _: snap), 2)
+        self.assertEqual(wire.structure("mon_info_t", lambda _: mon), 6)
+
     def test_inventory(self):
         suites = vectors.inventory()
         for wrapper in vectors.TOOLS.glob("*_native_encoder.cc"):

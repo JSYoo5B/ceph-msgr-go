@@ -60,11 +60,23 @@ def facts(body):
     for name, number in re.findall(r"^\s*#define\s+(CEPHFS_FEATURE_\w+)\s+(\d+)\b", text, re.M):
         result["feature " + name] = number
     owner = "inline"
+    versions = {}
     for line in text.splitlines():
-        if match := re.search(r"(\w+)::encode\w*\s*\(", line):
-            owner = match[1]
+        if match := re.match(r"^\s*(?:\w+\s+)*([\w:]+)::encode\w*\s*\(", line):
+            if match[1] != "ceph":
+                owner = match[1]
+                versions = {}
+        for var, value in re.findall(r"\b(v|target_v)\s*=\s*(\d+)\s*;", line):
+            versions.setdefault(var, set()).add(int(value))
         if match := re.search(r"\bENCODE_START\(\s*(\w+)\s*,\s*(\w+)\s*,", line):
-            result.setdefault(owner + " encode", []).append(match[1] + "/" + match[2])
+            # Keep feature-selected alternatives as well as the highest version.
+            pair = []
+            for token in match.groups():
+                if token in versions:
+                    result[owner + " " + token] = sorted(versions[token])
+                    token = str(max(versions[token]))
+                pair.append(token)
+            result.setdefault(owner + " encode", []).append("/".join(pair))
     return result
 
 
@@ -110,7 +122,7 @@ def check_layouts(read):
                     raise ValueError(f"{family} {name} changed to {actual}")
     if seen != set(inputs):
         raise ValueError(f"unmapped headers {seen ^ set(inputs)}")
-    for name, row in table["structures"].items():
+    for name, row in (table["structures"] | table["opaque"]).items():
         families = table["families"][row["scope"]]
         actual = [structure(name, lambda path: read(family, "src/" + path)) for family in families]
         if actual != row["versions"]:
@@ -123,6 +135,8 @@ def structure(name, read):
     if name in ("MonMap", "MgrMap"):
         body = read("mon/" + name + ".cc") or read("mon/" + name + ".h")
         return max(map(int, re.findall(rb"ENCODE_START\(\s*(\d+),\s*6,", body)))
+    if name == "mon_info_t":
+        return max(facts(read("mon/MonMap.cc"))["mon_info_t v"])
     if name == "FSMap":
         return int(facts(read("mds/FSMap.h"))["STRUCT_VERSION"][0])
     if name == "MDSMap extension":
@@ -130,7 +144,12 @@ def structure(name, read):
     if name == "InodeStat":
         body = read("mds/CInode.cc").split(b"CInode::encode_inodestat(", 1)[1]
         return int(re.search(rb"ENCODE_START\(\s*(\d+),", body)[1])
-    if name.startswith("EC"):
+    if name == "SnapRealmInfoNew":
+        body = read("common/snap_types.cc")
+    elif name in ("OSDMap", "OSDMap::Incremental", "pg_pool_t"):
+        path = "osd/osd_types.cc" if name == "pg_pool_t" else "osd/OSDMap.cc"
+        return max(facts(read(path))[name + " v"])
+    elif name.startswith("EC"):
         body = read("osd/ECMsgTypes.cc")
         if name == "ECSubReadReply":
             method = body.split(b"ECSubReadReply::encode(", 1)[1]

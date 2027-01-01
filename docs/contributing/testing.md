@@ -166,14 +166,19 @@ Before adopting a patch or family, compare it with the previous pin. For example
     python3 tools/ceph_diff.py --check-layouts
 
 The first command reports changed versions and feature bits separately for
-client and daemon-only files. Inspect other source edits too. Record a known
-change with its exact path, field, before and after values and issue number in
+client and daemon-only files. Inspect every listed file, even if the report
+also recognizes a version change there. For versions selected via a local
+`v` or `target_v`, the report includes the numeric choices and their maximum.
+Record a known change with its exact path, field, before and after values and issue number in
 `tools/wire_changes.json`. The second reads the pinned sources and checks
 [the layout table](../../tools/wire_layouts.json). To reuse extracted trees,
 add `--source-root DIR` with `DIR/<producer>/ceph-<commit>/src` for each pin.
 `default` is the head/compat pair unless a family overrides it. `alternates`
 names the suite/producer for a different pair. Structure versions follow the
-scope's family order. Profiles also account for negotiated features. Add a
+scope's family order. The `opaque` rows track the source versions of the
+OSDMap client sections and pool records carried inside raw map blobs. The
+client preserves those blobs without decoding their contents, so these rows
+have no structure vectors. Profiles also account for negotiated features. Add a
 representative vector for each new layout and rerun the checks.
 
 
