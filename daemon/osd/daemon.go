@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
 	"slices"
 	"strconv"
@@ -369,8 +370,8 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 	var err error
 	switch m.Type {
 	case ceph.OSDMapMessage:
-		if m.Version != 4 || m.CompatVersion != 3 {
-			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", message.ErrFrame, m.Version, m.CompatVersion)
+		if m.Version < 4 {
+			return out, fmt.Errorf("%w: %w: MOSDMap %d/%d, need 4/3 or a compatible extension", message.ErrFrame, wire.ErrVersion, m.Version, m.CompatVersion)
 		}
 		out.OSDMap, err = decodeOSDMapBatch(m, limit)
 	case ceph.MgrMapMessage:

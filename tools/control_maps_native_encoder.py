@@ -1,8 +1,7 @@
-"""Run inside the pinned image with tools writable at /tools.
+"""Replay the committed control_maps vectors on Linux amd64 with Docker.
 
-Set CEPH_MSGR_NATIVE_CEPH to reef or tentacle and invoke
-python3 /tools/control_maps_native_encoder.py --work /native-cache/work
-with a separate cache for each commit. The last line is the receipt.
+    python3 tools/native_vectors.py compare control_maps 20.2.4
+    python3 tools/native_vectors.py compare control_maps reef
 """
 import argparse
 import json

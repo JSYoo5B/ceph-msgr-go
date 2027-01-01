@@ -13,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The producer and SDK hashes are checked by tools/test_native_builder.py.
+// The producer and SDK hashes are checked by tools/native_vectors.py check.
 // Bind every supplied segment to its receipt before comparing wire values.
 func TestReleaseNativeSegments(t *testing.T) {
 	for _, suite := range []struct {

@@ -20,5 +20,15 @@
    }
   }
  },
- "source": "internal/proto/mgr/testdata/mgr-report-native-provenance.json"
+ "source": "internal/proto/mgr/testdata/mgr-report-native-provenance.json",
+ "suite": "mgr_report_digests",
+ "producer": "20.2.4",
+ "ceph_release": "tentacle",
+ "kind": "projection",
+ "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+ "segments_sha256": {
+  "digest-a.bytes": "5002189e583d7ff92acd77ad5fcb546d79c47c6f3447e3681583adbb3a47b776",
+  "digest-b.bytes": "98bb9bc1bed0ec5a0f9f1e9eb57098ce69210ce1c7af1de3242ea06486e6d057"
+ },
+  "receipt_sha256": "79af5eca9d183faddd6d6fd424a2619eeddb5ff67c3408db4ee059a301635009"
 }

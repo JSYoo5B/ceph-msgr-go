@@ -38,10 +38,10 @@ func DecodeStatfsReply(m message.Message, limit uint32) (decoded cephmon.StatfsR
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if m.Type != ceph.StatfsReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return r, message.ErrFrame
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.StatfsReplyMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return r, err
 	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	copy(r.FSID[:], d.Raw(16))
 	r.Version = d.U64()
 	r.KB, r.KBUsed, r.KBAvail, r.Objects = d.U64(), d.U64(), d.U64(), d.U64()

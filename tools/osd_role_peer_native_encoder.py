@@ -5,27 +5,18 @@ Use the shared builder for the pinned Ceph CMake configuration,
 then compile a separate wrapper (osd_role_peer_native_encoder.cc) against
 that matching native library. The wrapper produces the messages of an
 OSD's public sessions (client operation traffic at an accepting OSD) with
-native encoders and checks each with a fresh native decoder. Run it in an
-owned disposable container of the pinned image, with a writable tools
-mount (the bootstrap touches its wrapper):
+native encoders and checks each with a fresh native decoder. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/osd_role_peer_native_encoder.py --work /work \\
-        --wrapper /tools/osd_role_peer_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/osd/testdata keeps it as
-osd-role-peer-native-provenance.json.
+    python3 tools/native_vectors.py compare osd_role_peer 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
-
-from native_builder import COMMIT, build_role, digest
 from native_features import receipt_mask
+from native_builder import COMMIT, HEADER, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
+
 # name: (type, version, compat, header tid)
 SHAPES = {"op-v9": (42, 9, 3, 0x1122), "op-v8": (42, 8, 3, 0x1122), "op-v7": (42, 7, 3, 0x1122),
           "op-v6": (42, 6, 3, 0x1122), "op-v9-shard": (42, 9, 3, 0x2233),

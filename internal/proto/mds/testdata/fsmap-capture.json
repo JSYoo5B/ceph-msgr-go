@@ -1,0 +1,18 @@
+{
+  "kind": "capture",
+  "suite": "fsmap",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
+  "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+  "fixtures": {},
+  "files": [
+    "fsmap-after.front.hex",
+    "fsmap-before.front.hex"
+  ],
+  "segments_sha256": {
+    "fsmap-after.front.hex": "9ca28d440b581848824a7bf86193952f2d33cdb2581dfe631e1d8160c19fa228",
+    "fsmap-before.front.hex": "bf50394d3ad32deaeeaf93636b8dfdf9aa1195c58f6dcdaf572e0cc1165f2102"
+  },
+  "receipt_sha256": "a42a3b6e184321330d3f469438d8aea24b812ebb5673fb4ca0e7c54e72a4c458"
+}

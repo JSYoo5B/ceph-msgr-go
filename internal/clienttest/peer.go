@@ -325,7 +325,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			if err := send(message.Message{Type: ceph.MonMapMessage, Front: monMap}); err != nil {
 				return err
 			}
-			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: mapProfile(cfg.Release).Manager(1, 99, 6800)}); err != nil {
 				return err
 			}
 		}
@@ -369,7 +369,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			}
 			e.U64(42)
 			e.U64(3)
-			if err := send(message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, CompatVersion: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
@@ -407,7 +407,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			e.U64(300)
 			e.U64(700)
 			e.U64(12)
-			response := message.Message{Type: ceph.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}
+			response := message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data}
 			if cfg.Reply != nil {
 				cfg.Reply(&response)
 			}
@@ -443,7 +443,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			return nil
 		}
 		if action == Switch {
-			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(2, 100, 6801)}); err != nil {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: mapProfile(cfg.Release).Manager(2, 100, 6801)}); err != nil {
 				return err
 			}
 		}
@@ -471,7 +471,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		if len(data) == 0 {
 			data = []byte(`{"ok":true}`)
 		}
-		response := message.Message{Type: typ, Transaction: m.Transaction, Front: e.Data, Data: data}
+		response := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: data}
 		if cfg.Reply != nil {
 			cfg.Reply(&response)
 		}
@@ -484,6 +484,11 @@ func Daemon(conn net.Conn, cfg Peer) error {
 // Dialer connects the MON seed to a synthetic MON and the MGR endpoints of
 // MgrMap (ports 6800 and 6801) to synthetic MGRs 99 and 100.
 func Dialer(t testing.TB, release byte, fsid [16]byte) func(context.Context, string, string) (net.Conn, error) {
+	return DialerWithCredential(t, release, fsid, nil)
+}
+
+// DialerWithCredential binds the same credential to MON and MGR.
+func DialerWithCredential(t testing.TB, release byte, fsid [16]byte, credential []byte) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -496,7 +501,7 @@ func Dialer(t testing.TB, release byte, fsid [16]byte) func(context.Context, str
 		if strings.HasSuffix(endpoint, ":6801") {
 			role, id = 16, 100
 		}
-		cfg := Peer{Role: role, ID: id, Action: ControlScript}
+		cfg := Peer{Role: role, ID: id, Action: ControlScript, Credential: credential, ServerFeatures: mapProfile(release).Supported}
 		if role == 1 {
 			cfg.FSID, cfg.Release = fsid, release
 		}
@@ -547,7 +552,7 @@ func PoolOpReply(fsid [16]byte, request message.Message) message.Message {
 	} else {
 		e.U8(0)
 	}
-	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
+	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data}
 }
 
 // DaemonUntilDisconnect serves a test that observes the client side only.
@@ -688,7 +693,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		parse := peertest.Proof{Key: key, GlobalID: cfg.ClientID, Service: service}.ReadProof
 		nonce, challenged, _, err := parse(authPayload)
 		if err != nil || challenged {
-			return cephx.Key{}, nil, errors.New("mgr initial proof")
+			return cephx.Key{}, nil, errors.New("service initial proof")
 		}
 		challenge := wire.Encoder{}
 		challenge.U8(1)
@@ -709,7 +714,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		moreReply := wire.NewDecoder(p)
 		actual, challenged, challengePlusOne, err := parse(moreReply.Bytes())
 		if err != nil || moreReply.Done() != nil || actual != nonce || !challenged || challengePlusOne != 58 {
-			return cephx.Key{}, nil, errors.New("mgr challenge proof")
+			return cephx.Key{}, nil, errors.New("service challenge proof")
 		}
 		reply := wire.Encoder{}
 		reply.U8(2)

@@ -267,13 +267,8 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	return FlagWrite, size, nil
 }
 
-func copyFromLocatorBytes(loc cephosd.Locator) uint64 {
-	// struct header 6 + pool 8 + preferred 4 + key/namespace prefixes 8 + hash 8.
-	return 6 + 8 + 4 + 4 + uint64(len(loc.Key)) + 4 + uint64(len(loc.Namespace)) + 8
-}
-
 func copyFromDataBytes(op Operation) uint64 {
-	n := 4 + uint64(len(op.CopyFrom.Object)) + copyFromLocatorBytes(op.CopyFrom.Locator)
+	n := 4 + uint64(len(op.CopyFrom.Object)) + locatorWireSize(op.CopyFrom.Locator)
 	if copyFromTruncates(op.CopyFrom) {
 		n += 12
 	}

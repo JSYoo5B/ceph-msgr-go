@@ -4,11 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,6 +16,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type featureAdmissionProfile struct {
@@ -82,7 +84,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 	var auth messenger.Authenticator = fixture
 	switch profile.role {
 	case 1:
-		auth = replicatedPGV8MONHandshakeAuth{fixture: fixture}
+		auth = monHandshakeAuth{fixture: fixture}
 	case 4:
 		auth = replicatedPGV8HandshakeAuth{fixture: fixture}
 	}
@@ -162,6 +164,19 @@ func TestEveryLocalRequiredFeatureIsCheckedBeforeTransportPublication(t *testing
 					checkFeatureAdmission(t, profile, mode, ^(uint64(1) << bit), messenger.RequiredFeatures, false)
 				})
 			}
+		}
+	}
+}
+
+func TestClientAdmissionByRelease(t *testing.T) {
+	for _, p := range featureAdmissionProfiles() {
+		for major := byte(17); major <= 21; major++ {
+			t.Run(fmt.Sprintf("%s/release%d", p.name, major), func(t *testing.T) {
+				// The v9 request contract needs SERVER_SQUID. All other client
+				// profiles can negotiate with Quincy and Reef.
+				accept := !p.selection.Request || major >= 19
+				checkFeatureAdmission(t, p, messenger.SecureMode, peertest.Profile(major).Supported, messenger.RequiredFeatures, accept)
+			})
 		}
 	}
 }

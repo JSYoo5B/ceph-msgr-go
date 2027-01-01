@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate daemon MON session vectors in the pinned disposable Ceph image.
+"""Generate daemon log vectors in the pinned disposable Ceph image.
 
 Mount tools at /tools and an empty writable directory at /work. Run
 python3 /tools/daemon_log_native_encoder.py --work /work --wrapper
@@ -8,12 +8,8 @@ python3 /tools/daemon_log_native_encoder.py --work /work --wrapper
 import argparse
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
-
-
-HEADER = struct.Struct("<QQHHHIHQBHH")
 
 ROLES = ("osd", "mds", "mgr")
 SHAPES = {kind + "-" + role: (typ, 1, 1) for role in ROLES
@@ -45,7 +41,7 @@ def collect(output):
 
 
 def build(root, wrapper):
-    result, output = build_role(root, wrapper, __file__, "daemon_log_native_encoder", "encoded-mon-session")
+    result, output = build_role(root, wrapper, __file__, "daemon_log_native_encoder", "encoded-daemon-log")
     checkout = root / ("ceph-" + COMMIT)
     sources = ["src/messages/" + name + ".h" for name in ("MLog", "MLogAck", "MConfig", "PaxosServiceMessage")]
     sources += ["src/common/LogEntry.h", "src/common/LogEntry.cc", "src/msg/Message.cc", "src/msg/async/frames_v2.h"]

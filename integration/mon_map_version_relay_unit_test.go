@@ -32,7 +32,7 @@ func versionRelayReply(tid, handle uint64) message.Message {
 	e.U64(handle)
 	e.U64(71)
 	e.U64(65)
-	return message.Message{Type: ceph.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
+	return message.Message{Type: ceph.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, CompatVersion: 2, Front: e.Data}
 }
 
 func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
@@ -250,7 +250,7 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 				}
 			}
 			for _, tid := range answered {
-				reply := message.Message{Type: ceph.TellCommandReplyMessage, Transaction: tid, Sequence: tid, Version: 1, Front: make([]byte, 8)}
+				reply := message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: tid, Sequence: tid, Front: make([]byte, 8)}
 				if err := transport.NewWriter(peer, mapVersionRelayLimit).Write(transport.MessageFrame(reply)); err != nil {
 					server <- err
 					return

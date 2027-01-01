@@ -143,7 +143,7 @@ func TestQuincySessionEndsAfterFlags(t *testing.T) {
 			t.Error("accepted", name)
 		}
 	}
-	for _, version := range []uint16{2, 3, 4, 6, 8} {
+	for _, version := range []uint16{2, 3, 4, 6} {
 		if _, err := DecodeClientSession(open(version, full[:end]), 0); !errors.Is(err, wire.ErrVersion) {
 			t.Error("version", version, err)
 		}
@@ -177,7 +177,7 @@ func TestDecodeClientSessionRefusesUnpinnedShapes(t *testing.T) {
 		want error
 	}{
 		"version 2":     {message.Message{Type: 22, Version: 2, CompatVersion: 1, Front: head}, wire.ErrVersion},
-		"version 8":     {message.Message{Type: 22, Version: 8, CompatVersion: 1, Front: open}, wire.ErrVersion},
+		"incompatible":  {message.Message{Type: 22, Version: 8, CompatVersion: 8, Front: open}, wire.ErrVersion},
 		"compat 0":      {message.Message{Type: 22, Version: 1, CompatVersion: 0, Front: head}, wire.ErrVersion},
 		"wrong type":    {message.Message{Type: 21, Version: 1, CompatVersion: 1, Front: head}, message.ErrFrame},
 		"data segment":  {message.Message{Type: 22, Version: 1, CompatVersion: 1, Front: head, Data: []byte{1}}, message.ErrFrame},

@@ -404,7 +404,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 	switch {
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSMapMessage:
 		var decoded mdsproto.MDSMapMessage
-		if decoded, err = mdsproto.DecodeMDSMapMessage(m, limit); err == nil {
+		if decoded, err = mdsproto.DecodePeerMDSMapMessage(m, limit); err == nil {
 			update := mdsConversions.MapUpdate(decoded, -1, generation)
 			role := &RoleMap{Update: update, NullEpoch: decoded.Epoch == math.MaxUint32}
 			for i := range update.Map.Daemons {

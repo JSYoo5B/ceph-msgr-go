@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -31,7 +32,7 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	input := osdValidationRequest()
 	input.ClientIncarnation = 31
 	input.Operations = []Operation{{Code: Append, Length: 2, Data: []byte{1, 2}}}
@@ -92,7 +93,7 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	good := osdValidationRequest()
 	good.ClientIncarnation = 5
 	good.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{1}}}
@@ -127,13 +128,9 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 		r := good
 		edit(&r)
 		before := refOf(c).osdConns().next.Load()
-		if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
+		if reply, err := o.Request(ctx, r); !errors.Is(err, cephosd.ErrRequest) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid resubmission accepted", name, err)
 		}
 	}
-	select {
-	case m := <-peer.requests:
-		t.Fatal("invalid resubmission was sent", m.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }

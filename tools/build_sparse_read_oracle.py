@@ -13,8 +13,8 @@ from pathlib import Path
 import re
 import subprocess
 
-from native_env import COMMIT, IMAGE
-COMPILER = "/opt/rh/gcc-toolset-14/root/usr/bin/g++"
+from native_builder import COMMIT, IMAGE, RELEASE
+COMPILER = "/usr/bin/g++" if RELEASE["family"] == "umbrella" else "/opt/rh/gcc-toolset-14/root/usr/bin/g++"
 
 
 def sha256(path):

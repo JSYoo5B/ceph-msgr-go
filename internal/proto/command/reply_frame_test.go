@@ -76,7 +76,7 @@ func TestCommandReplyUsesConfiguredFrameLimit(t *testing.T) {
 
 func TestCommandReplyRejectsTruncatedEchoedCommand(t *testing.T) {
 	front := commandReplyPayload(true, 0, "ok", "echo")
-	m := message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Front: front[:len(front)-1]}
+	m := message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Front: front[:len(front)-1]}
 	if _, err := command.CommandReply(m, 32<<20); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal("truncated command was accepted", err)
 	}

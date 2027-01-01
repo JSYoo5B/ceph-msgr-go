@@ -1,0 +1,20 @@
+{
+  "kind": "capture",
+  "suite": "maps",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
+  "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+  "fixtures": {},
+  "files": [
+    "mgrmap-ipv6-v20.2.4.bin",
+    "monmap-3-ipv6-v20.2.4.bin",
+    "monmap-v20.2.4.bin"
+  ],
+  "segments_sha256": {
+    "mgrmap-ipv6-v20.2.4.bin": "aabc11827f6ff039104b47cf0305961a4aba916922f92fbc2f09eb0c741a5b2b",
+    "monmap-3-ipv6-v20.2.4.bin": "febf0460156f42d875335c1349f270d684d33d162b29c3a1b8074cb323eb34d2",
+    "monmap-v20.2.4.bin": "76ba70850239a649e2938dc18aa0a3984b55ea4dac97bb621aea4a4b20e61b79"
+  },
+  "receipt_sha256": "1af8d9c99098d4a030c218f1c09bc624007972dd9c3f15cca6f8ebc240e2b061"
+}

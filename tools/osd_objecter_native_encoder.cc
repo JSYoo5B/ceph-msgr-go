@@ -7,6 +7,7 @@
 // are object_copy_data_t outputs and MOSDMap envelopes.
 //
 // OSD objecter and cluster masks from the role's negotiated policy.
+#include "native_bytes.h"
 #include "messages/MOSDMap.h"
 #include "native_features.h"
 #include "include/ceph_features.h"
@@ -32,12 +33,7 @@ constexpr uint32_t hash = 0x1234abcd;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-void write(const std::filesystem::path& path, const ceph::buffer::list& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  const std::string bytes = value.to_str();
-  out.write(bytes.data(), bytes.size());
-}
+
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
   result.append(bytes);
@@ -89,10 +85,10 @@ void emit(const std::filesystem::path& root, const std::string& name, ceph::ref_
   auto frame = ceph::msgr::v2::MessageFrame::Encode(h2, req->get_payload(), req->get_middle(), req->get_data());
   ceph::buffer::list header;
   header.append(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header()));
-  write(root / (name + ".header.bin"), header);
-  write(root / (name + ".front.bin"), req->get_payload());
-  write(root / (name + ".middle.bin"), req->get_middle());
-  write(root / (name + ".data.bin"), req->get_data());
+  native_vector::write_segment(root / (name + ".header.bin"), header);
+  native_vector::write_segment(root / (name + ".front.bin"), req->get_payload());
+  native_vector::write_segment(root / (name + ".middle.bin"), req->get_middle());
+  native_vector::write_segment(root / (name + ".data.bin"), req->get_data());
 
   // The OSD side: a fresh object whose source is the OSD peer's name.
   auto decoded = ceph::make_message<MOSDOp>();
@@ -178,7 +174,7 @@ int main(int argc, char** argv) {
       }
       ceph::buffer::list bytes;
       chunk.encode(bytes, objecter_mask);
-      write(root / (name + ".bin"), bytes);
+      native_vector::write_segment(root / (name + ".bin"), bytes);
     }
 
     constexpr uint64_t cluster = 0x2a04440011a1ea37ULL;
@@ -201,7 +197,7 @@ int main(int argc, char** argv) {
       map->newest_map = 12;
       map->encode(cluster, MSG_CRC_ALL, true);
       require(map->get_header().version == 4 && map->get_header().compat_version == 3, "map envelope");
-      write(root / (recode ? "reencoded.bin" : "opaque.bin"), map->get_payload());
+      native_vector::write_segment(root / (recode ? "reencoded.bin" : "opaque.bin"), map->get_payload());
     }
     return 0;
   } catch (const std::exception& e) {

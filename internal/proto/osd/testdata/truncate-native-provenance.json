@@ -471,5 +471,29 @@
   },
   "source_license": "MOSDOp/MOSDOpReply/Objecter/osd_types/PrimaryLogPG/OSD/librados and encoding: LGPL-2.1 notices; rados.h permits LGPL-2.1 or LGPL-3.0. This independent test wrapper invokes unchanged native code and copies no Ceph implementation.",
   "status": "six freshly constructed native READ, WRITE and TRUNCATE messages carrying truncate_size/truncate_seq directly encoded and separately decoded; decoded objects never re-encoded",
-  "wrapper_sha256": "c041ce331fc5bf34a136a3aeb933604855acf265cb6220b7ac31deefd3a669c5"
+  "wrapper_sha256": "c041ce331fc5bf34a136a3aeb933604855acf265cb6220b7ac31deefd3a669c5",
+  "suite": "osd_truncate",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "truncate-native-reply-v6-read-clipped.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "truncate-native-reply-v6-read-clipped.front": "87d0f5256804555dae7ed6e8c755bf692a49d8641bc057b339d962c33538ad99",
+    "truncate-native-reply-v6-read-clipped.data": "e9c0f8b575cbfcb42ab3b78ecc87efa3b011d9a5d10b09fa4e96f240bf6a82f5",
+    "truncate-native-reply-v6-trunc-noop.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "truncate-native-reply-v6-trunc-noop.front": "1751be8cc65ed36b1a9df85cc70d110eb92a7f77e3be43668be4f97cbb19a00d",
+    "truncate-native-reply-v6-trunc-noop.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "truncate-native-reply-v6-write-trimmed.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "truncate-native-reply-v6-write-trimmed.front": "fb0eb364ef20521dcf106fe708c9b0bd730fbcc82ff15ca8600e275dc40d6df1",
+    "truncate-native-reply-v6-write-trimmed.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "truncate-native-request-v6-read.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "truncate-native-request-v6-read.front": "6464979811710780e84535db6afd219d0850701e29f0bcf04792f2a8fc4d6a62",
+    "truncate-native-request-v6-read.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "truncate-native-request-v6-trunc.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "truncate-native-request-v6-trunc.front": "957ca66605b10df3609633c2f6732f1b4ad5ef88b5486940cfcdb14e542889aa",
+    "truncate-native-request-v6-trunc.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "truncate-native-request-v6-write.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "truncate-native-request-v6-write.front": "eeb1ec08da05ca259dfce9bb69ed00467aa6f5df13657eb90277c4975f3fb205",
+    "truncate-native-request-v6-write.data": "5a3a4ee420c254b5be6a68c23e2721af6a7256b85c10684083e9e55a0260d23b"
+  },
+  "receipt_sha256": "1abffe4ef6f571da4d062627d5b7afbc298dd53f10a45b71ecf106d585f97e80"
 }

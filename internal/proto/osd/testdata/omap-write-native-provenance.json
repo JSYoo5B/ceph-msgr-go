@@ -407,5 +407,26 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_omap_write",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "omap-write-native-reply-v6-all-success.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-write-native-reply-v6-all-success.front": "a06e23930732d23de9dc2d73f50cbf2ab8a5ee97fdcc31cc7dbc88d4b9bf9d5a",
+    "omap-write-native-reply-v6-all-success.data": "1387e2e0697cfbd79cb3941836f3a997d8d68173951172323dd4d2ddc84eab8f",
+    "omap-write-native-reply-v6-failok-clear.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-write-native-reply-v6-failok-clear.front": "9e5ca2046a3f235b1ac5e12f6c0a71213d6bc0c5f4a3d20c01affa90f64f4c36",
+    "omap-write-native-reply-v6-failok-clear.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-write-native-reply-v6-header-empty.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-write-native-reply-v6-header-empty.front": "1d345a65e1bc301222bdc52332362117315ad2110847188f1bf1f87961edaa01",
+    "omap-write-native-reply-v6-header-empty.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-write-native-reply-v6-rmkeys-enoent.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-write-native-reply-v6-rmkeys-enoent.front": "a2665ee43a26db43da620bc1007303bc13cd0578ffd0ec579a287db0ae50c142",
+    "omap-write-native-reply-v6-rmkeys-enoent.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-write-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "omap-write-native-request-v6-all.front": "7db01e543770cbd51d90709984904e9eb8598cc4da05a289fd39e4f87d06202f",
+    "omap-write-native-request-v6-all.data": "3c66b5fedcbdf8e484379ba40d1e280ca41524aca4858f2d671d3d300b526a07"
+  },
+  "receipt_sha256": "caef2c6c1f7b35a616e0f663d190903f0ee8edfd55c5b77d3d5e46b896acae40"
 }

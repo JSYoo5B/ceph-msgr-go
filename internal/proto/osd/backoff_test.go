@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"io"
 	"math"
 	"reflect"
 	"testing"
@@ -136,25 +138,45 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 }
 
 func TestBackoffMalformedControls(t *testing.T) {
-	good, _ := EncodeBackoff(backoffRange(), 1024)
-	mutations := []func(*message.Message){
-		func(m *message.Message) { m.Type = 43 }, func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 0 },
-		func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} },
-		func(m *message.Message) { m.Front = append(m.Front, 0) },
-		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 0 },
-		func(m *message.Message) { m.Front[6] = 0 },  // pg_t version
-		func(m *message.Message) { m.Front[19] = 0 }, // preferred OSD must be -1
-		func(m *message.Message) { m.Front[28] = 0 }, func(m *message.Message) { m.Front[28] = 4 },
-		func(m *message.Message) { m.Front[37] = 5 }, func(m *message.Message) { m.Front[38] = 4 },
-		func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[39:43], math.MaxUint32) },
+	good, err := EncodeBackoff(backoffRange(), 1024)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i, change := range mutations {
-		bad := good
-		bad.Front = bytes.Clone(good.Front)
-		change(&bad)
-		if _, err := DecodeBackoff(bad, 1024); err == nil {
-			t.Fatalf("accepted malformed control %d", i)
-		}
+	const (
+		pgVersion = 6 // spg_t structure header
+		preferred = pgVersion + 1 + 8 + 4
+		opcode    = preferred + 4 + 1 + 4 // preferred, shard and epoch
+		begin     = opcode + 1 + 8
+	)
+	for _, tc := range []struct {
+		name   string
+		want   error
+		change func(*message.Message)
+	}{
+		{"type", message.ErrFrame, func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage }},
+		{"version", wire.ErrVersion, func(m *message.Message) { m.Version = 0 }},
+		{"compat", wire.ErrVersion, func(m *message.Message) { m.CompatVersion = 0 }},
+		{"middle", message.ErrFrame, func(m *message.Message) { m.Middle = []byte{0} }},
+		{"data", message.ErrFrame, func(m *message.Message) { m.Data = []byte{0} }},
+		{"tail", message.ErrFrame, func(m *message.Message) { m.Front = append(m.Front, 0) }},
+		{"spg version", wire.ErrVersion, func(m *message.Message) { m.Front[0] = 2 }},
+		{"spg compat", wire.ErrVersion, func(m *message.Message) { m.Front[1] = 0 }},
+		{"pg version", wire.ErrVersion, func(m *message.Message) { m.Front[pgVersion] = 0 }},
+		{"preferred", message.ErrFrame, func(m *message.Message) { m.Front[preferred] = 0 }},
+		{"low opcode", cephosd.ErrOperation, func(m *message.Message) { m.Front[opcode] = 0 }},
+		{"high opcode", cephosd.ErrOperation, func(m *message.Message) { m.Front[opcode] = 4 }},
+		{"cursor version", wire.ErrVersion, func(m *message.Message) { m.Front[begin] = 5 }},
+		{"cursor compat", wire.ErrVersion, func(m *message.Message) { m.Front[begin+1] = 4 }},
+		{"cursor size", wire.ErrLimit, func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[begin+2:], math.MaxUint32) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := good
+			bad.Front = bytes.Clone(good.Front)
+			tc.change(&bad)
+			if got, err := DecodeBackoff(bad, 1024); !errors.Is(err, tc.want) || !reflect.DeepEqual(got, Backoff{}) {
+				t.Fatalf("got %#v, %v, want zero and %v", got, err, tc.want)
+			}
+		})
 	}
 	for cut := 0; cut < len(good.Front); cut++ {
 		bad := good
@@ -248,5 +270,33 @@ func TestBackoffMatchesFreshNativeEncoder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBackoffRawAndTypedBoundsAgree(t *testing.T) {
+	c := backoffRange().Begin
+	raw, err := backoffCursorBytes(c, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Raw = raw
+	if _, err := backoffCursorBytes(c, uint32(len(raw))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backoffCursorBytes(c, uint32(len(raw)-1)); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+	mismatch := c
+	mismatch.Hash++
+	if _, err := backoffCursorBytes(mismatch, 1024); !errors.Is(err, ErrRequest) {
+		t.Fatal("changed cursor", err)
+	}
+	c.Raw[0]++
+	if _, err := backoffCursorBytes(c, 1024); !errors.Is(err, wire.ErrVersion) {
+		t.Fatal("future cursor", err)
+	}
+	c.Raw = c.Raw[:len(raw)-1]
+	if _, err := backoffCursorBytes(c, 1024); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal("short cursor", err)
 	}
 }

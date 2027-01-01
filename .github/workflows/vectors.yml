@@ -1,0 +1,43 @@
+name: Native vectors
+
+on:
+  schedule:
+    - cron: '17 4 * * 3'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Encoder suite from native_vectors.py list
+        required: true
+        type: string
+      producer:
+        description: Producer from the same row
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vectors-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.producer }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Rebuild and compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    cache-mode: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: stable
+      - if: github.event_name == 'schedule'
+        run: python3 tools/native_vectors.py rotate
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          SUITE: ${{ inputs.suite }}
+          PRODUCER: ${{ inputs.producer }}
+        run: python3 tools/native_vectors.py compare "$SUITE" "$PRODUCER"

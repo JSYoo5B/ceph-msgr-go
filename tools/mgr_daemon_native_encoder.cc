@@ -11,6 +11,7 @@
 // encrypted RotatingSecrets for an aes256k and an aes principal, and a
 // refused MAuthReply. Two hand-cut beacon fronts record native refusal.
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_bytes.h"
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
 #include "auth/cephx/CephxProtocol.h"
@@ -40,17 +41,8 @@ const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -124,11 +116,11 @@ std::string emit(const std::filesystem::path& root, const std::string& name,
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << "\n";
   return message->get_payload().to_str();
@@ -146,7 +138,7 @@ boost::intrusive_ptr<T> redecode(const Message& source, const std::string& front
 }
 
 void decoded(const std::filesystem::path& root, const std::string& name, const std::string& fields) {
-  write(root / (name + ".decoded.json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".decoded.json"), "{" + fields + "}\n");
 }
 
 std::string beacon_json(MMgrBeacon& d) {
@@ -228,7 +220,7 @@ void beacons(const std::filesystem::path& root) {
       refused = true;
     }
     require(refused, "native beacon decoder accepted a malformed front");
-    write(root / (label + ".front.bin"), bytes);
+    native_vector::write_segment(root / (label + ".front.bin"), bytes);
     decoded(root, label, "\"native_refused\":true");
   }
 }

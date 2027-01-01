@@ -47,7 +47,7 @@ func logLiteral(t *testing.T, text string) []byte {
 
 func TestDecodeLogIndependentVectorPreservesMetadata(t *testing.T) {
 	front := logLiteral(t, logVector)
-	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, 4096)
+	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestDecodeLogBoundsAndMalformedInput(t *testing.T) {
 		{"outer trailing bytes", func(m *message.Message) { m.Front = append(m.Front, 0) }, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			m := message.Message{Type: ceph.LogMessage, Version: 1, Front: logLiteral(t, logVector)}
+			m := message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: logLiteral(t, logVector)}
 			test.modify(&m)
 			batch, err := DecodeLog(m, 4096)
 			if !errors.Is(err, message.ErrFrame) || (test.cause != nil && !errors.Is(err, test.cause)) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
@@ -111,11 +111,11 @@ func TestDecodeLogBoundsAndMalformedInput(t *testing.T) {
 		})
 	}
 	front := logLiteral(t, logVector)
-	if _, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, uint32(len(front)-1)); !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrLimit) {
-		t.Fatal("configured front limit was ignored", err)
+	if _, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+40)); !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("configured frame limit was ignored", err)
 	}
-	if _, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, uint32(len(front))); err != nil {
-		t.Fatal("equality with configured front limit should succeed", err)
+	if _, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+41)); err != nil {
+		t.Fatal("equality with configured frame limit should succeed", err)
 	}
 }
 
@@ -123,7 +123,7 @@ func TestDecodeLogMalformedSecondEntryPublishesNothing(t *testing.T) {
 	front := logLiteral(t, logVector)
 	front = append(front, front[38:len(front)-1]...)
 	binary.LittleEndian.PutUint32(front[34:], 2)
-	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, 4096)
+	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, 4096)
 	if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
 		t.Fatal("valid first entry escaped a malformed atomic batch", batch, err)
 	}
@@ -135,7 +135,7 @@ func TestDecodeLogCompatibleExtensionsAndRawTimestamp(t *testing.T) {
 	binary.LittleEndian.PutUint32(front[40:], 146)
 	front = append(front, 0xaa, 0xbb)
 	binary.LittleEndian.PutUint32(front[153:], ^uint32(0))
-	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 2, CompatVersion: 1, Front: front}, 4096)
+	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, 4096)
 	if err != nil || len(batch.Entries) != 1 || batch.Entries[0].Message != "\xff\x00hello\n" || batch.Entries[0].Stamp.Nanoseconds != ^uint32(0) {
 		t.Fatal("compatible envelope extension or raw timestamp was normalized/rejected", batch, err)
 	}
@@ -143,7 +143,7 @@ func TestDecodeLogCompatibleExtensionsAndRawTimestamp(t *testing.T) {
 
 func TestDecodeLogEmptyAndDefaultSourceEntries(t *testing.T) {
 	front := logLiteral(t, `0100000000000000 ffff 0000000000000000 000102030405060708090a0b0c0d0e0f 00000000`)
-	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, 4096)
+	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, 4096)
 	if err != nil || batch.Version != 1 || len(batch.Entries) != 0 {
 		t.Fatal("empty MLog was rejected", batch, err)
 	}
@@ -156,7 +156,7 @@ func TestDecodeLogEmptyAndDefaultSourceEntries(t *testing.T) {
 `)
 	front = append(front, entry...)
 	binary.LittleEndian.PutUint32(front[34:], 1)
-	batch, err = DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, 4096)
+	batch, err = DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: front}, 4096)
 	if err != nil || len(batch.Entries) != 1 || batch.Entries[0].NameID != "" || len(batch.Entries[0].Addresses) != 0 || batch.Entries[0].Priority != 3 || batch.Entries[0].Channel != "" {
 		t.Fatal("default source metadata lost the MON trim warning", batch, err)
 	}
@@ -165,7 +165,7 @@ func TestDecodeLogEmptyAndDefaultSourceEntries(t *testing.T) {
 	large := append([]byte(nil), front[:38]...)
 	binary.LittleEndian.PutUint32(large[34:], 65537)
 	large = append(large, []byte(strings.Repeat(string(entry), 65537))...)
-	if batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: large}, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
+	if batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, CompatVersion: 1, Front: large}, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
 		t.Fatal("oversized entry collection bypassed its independent count bound", err)
 	}
 }
@@ -199,12 +199,12 @@ func FuzzDecodeLog(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Add(front, uint8(1), uint8(0), uint16(4096))
-	f.Add([]byte{}, uint8(1), uint8(0), uint16(4096))
+	f.Add(front, uint8(1), uint8(1), uint16(4096))
+	f.Add([]byte{}, uint8(1), uint8(1), uint16(4096))
 	f.Add(front[:38], uint8(2), uint8(2), uint16(64))
 	countOverflow := append([]byte(nil), front...)
 	binary.LittleEndian.PutUint32(countOverflow[34:], ^uint32(0))
-	f.Add(countOverflow, uint8(1), uint8(0), uint16(4096))
+	f.Add(countOverflow, uint8(1), uint8(1), uint16(4096))
 	f.Fuzz(func(t *testing.T, p []byte, version, compat uint8, limit uint16) {
 		batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: uint16(version), CompatVersion: uint16(compat), Front: p}, uint32(limit))
 		if err != nil && (!errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, cephmon.LogBatch{})) {

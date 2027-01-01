@@ -75,7 +75,7 @@ func (p *hostnameTestPeer) serve(t testing.TB) {
 		front.U32(0)
 		front.String("log-side status")
 		front.U32(0)
-		if p.send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
+		if p.send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
 			return
 		}
 	}

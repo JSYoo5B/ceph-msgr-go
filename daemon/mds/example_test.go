@@ -6,7 +6,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 )
 
-// A queued message can drain after the peer has established a new session.
+// This illustration assumes Peer.Next returned a queued message from
+// generation 3 and Peer.Identity now reports generation 4 after reconnect.
 // On the same peer handle, compare generations before attributing an
 // ordinary migration message to the current session. The consumer must
 // separately check the source against its current rank map.

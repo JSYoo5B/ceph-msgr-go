@@ -3,13 +3,14 @@ package mds
 import (
 	"context"
 	"errors"
+	"net"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -85,7 +86,7 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 			t.Fatal("admission cleanup overwrote the first session-loss outcome", cause)
 		}
 	case <-time.After(time.Second):
-		// Bound the pre-fix failure and release the blocked second receive so
+		// Release the blocked second receive so
 		// the regression leaves no goroutine behind. A correct implementation
 		// reaches the result case without this cleanup-only token.
 		c.core.Calls <- struct{}{}

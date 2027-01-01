@@ -10,6 +10,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// An EC operation binds shard offsets to the data segment. Only the
+// listed layouts define that split and how to carry the opaque remainder.
+
 // The legacy and optimized EC backends share these sub-operations.
 // The nested ECSubWrite, ECSubWriteReply, ECSubRead and ECSubReadReply
 // layouts are determined from
@@ -46,10 +49,10 @@ import (
 // deliver the shard as written.
 
 var (
-	ecWriteHeader      = osdPeerHeader{typ: ceph.OSDECSubOpWriteMessage, version: 2, compat: 1, data: true}
-	ecWriteReplyHeader = osdPeerHeader{typ: ceph.OSDECSubOpWriteReplyMessage, version: 2, compat: 1}
-	ecReadHeader       = osdPeerHeader{typ: ceph.OSDECSubOpReadMessage, version: 4, compat: 1}
-	ecReadReplyHeader  = osdPeerHeader{typ: ceph.OSDECSubOpReadReplyMessage, version: 2, compat: 1, data: true}
+	ecWriteHeader      = codec.Header{Type: ceph.OSDECSubOpWriteMessage, Version: 2, Compat: 1, Data: true}
+	ecWriteReplyHeader = codec.Header{Type: ceph.OSDECSubOpWriteReplyMessage, Version: 2, Compat: 1}
+	ecReadHeader       = codec.Header{Type: ceph.OSDECSubOpReadMessage, Version: 4, Compat: 1}
+	ecReadReplyHeader  = codec.Header{Type: ceph.OSDECSubOpReadReplyMessage, Version: 2, Compat: 1, Data: true}
 )
 
 // ecCompat is the compat each pinned nested version is written with.
@@ -117,7 +120,7 @@ func EncodeOSDECSubOpWrite(w cephosd.OSDECSubOpWrite, limit uint32) (message.Mes
 // DecodeOSDECSubOpWrite reads MOSDECSubOpWrite 2/1. Data aliases the
 // message's data segment.
 func DecodeOSDECSubOpWrite(m message.Message, limit uint32) (w cephosd.OSDECSubOpWrite, err error) {
-	defer codec.WrapDecode("EC sub-write", &err)
+	defer codec.AbortDecode("MOSDECSubOpWrite", &w, &err)
 	d, err := osdPeerDecoder(m, ecWriteHeader, limit)
 	if err != nil {
 		return w, err
@@ -156,7 +159,7 @@ func EncodeOSDECSubOpWriteReply(r cephosd.OSDECSubOpWriteReply, limit uint32) (m
 
 // DecodeOSDECSubOpWriteReply reads MOSDECSubOpWriteReply 2/1.
 func DecodeOSDECSubOpWriteReply(m message.Message, limit uint32) (r cephosd.OSDECSubOpWriteReply, err error) {
-	defer codec.WrapDecode("EC sub-write reply", &err)
+	defer codec.AbortDecode("MOSDECSubOpWriteReply", &r, &err)
 	d, err := osdPeerDecoder(m, ecWriteReplyHeader, limit)
 	if err != nil {
 		return r, err
@@ -200,7 +203,7 @@ func EncodeOSDECSubOpRead(r cephosd.OSDECSubOpRead, limit uint32) (message.Messa
 // DecodeOSDECSubOpRead reads MOSDECSubOpRead 4/1 and refuses versions 1 to
 // 3, and a nested ECSubRead other than 3/2 and 4/2 (above).
 func DecodeOSDECSubOpRead(m message.Message, limit uint32) (r cephosd.OSDECSubOpRead, err error) {
-	defer codec.WrapDecode("EC sub-read", &err)
+	defer codec.AbortDecode("MOSDECSubOpRead", &r, &err)
 	d, err := osdPeerDecoder(m, ecReadHeader, limit)
 	if err != nil {
 		return r, err
@@ -245,7 +248,7 @@ func EncodeOSDECSubOpReadReply(r cephosd.OSDECSubOpReadReply, limit uint32) (mes
 // DecodeOSDECSubOpReadReply reads MOSDECSubOpReadReply 2/1. Data aliases the
 // message's data segment.
 func DecodeOSDECSubOpReadReply(m message.Message, limit uint32) (r cephosd.OSDECSubOpReadReply, err error) {
-	defer codec.WrapDecode("EC sub-read reply", &err)
+	defer codec.AbortDecode("MOSDECSubOpReadReply", &r, &err)
 	d, err := osdPeerDecoder(m, ecReadReplyHeader, limit)
 	if err != nil {
 		return r, err

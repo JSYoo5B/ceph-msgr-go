@@ -350,5 +350,26 @@
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
   },
-  "launcher_sha256": "f22215a53b5e7d93b8ec20a5eff5faecd4d793a747ee6056e683e3505b5d4554"
+  "launcher_sha256": "f22215a53b5e7d93b8ec20a5eff5faecd4d793a747ee6056e683e3505b5d4554",
+  "suite": "osd_writesame",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "writesame-native-reply-v6-failok.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "writesame-native-reply-v6-failok.front": "ddfab2bb1773db6676b27c9f5268a2f2a994740f1a1f99fa5837a438bfb374e9",
+    "writesame-native-reply-v6-failok.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "writesame-native-reply-v6-refused.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "writesame-native-reply-v6-refused.front": "325d5b2984f38d91d0a72e4c9c3f8a7035fed15f30ff2b26351d59249da014ea",
+    "writesame-native-reply-v6-refused.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "writesame-native-reply-v6-success.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "writesame-native-reply-v6-success.front": "d5eff155ade291f90b9d96b32341080a9bc087d4f10d11ceaa7e3e79c464f94c",
+    "writesame-native-reply-v6-success.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "writesame-native-reply-v6-zero.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "writesame-native-reply-v6-zero.front": "0406c3075b809157dbcbbebffcd77a436ae76183a13ff18b9501cfaa46c1ac3a",
+    "writesame-native-reply-v6-zero.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "writesame-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "writesame-native-request-v6-all.front": "5ce5cfd10238556d6b76639dfcf43f8e62496131a3c70d9f4713ce9ba32b2a3b",
+    "writesame-native-request-v6-all.data": "951084cef21fcdfc82802f5a79b82619ed7853595aab1705123c0023a42a4af7"
+  },
+  "receipt_sha256": "10091c24c6fc6e1742188491412e1b5606420e79fa9f11fe89c9d5a2347eb430"
 }

@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"testing"
-	"time"
 )
 
 func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
@@ -67,7 +68,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}
 					var auth messenger.Authenticator
 					if role == 1 {
-						auth = replicatedPGV8MONHandshakeAuth{fixture: fixture}
+						auth = monHandshakeAuth{fixture: fixture}
 					} else {
 						auth = replicatedPGV8HandshakeAuth{fixture: fixture}
 					}

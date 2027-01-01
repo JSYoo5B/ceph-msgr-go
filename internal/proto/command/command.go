@@ -95,8 +95,10 @@ func TellCommand(fsid ceph.FSID, commands []string, input []byte) message.Messag
 func CommandReply(m message.Message, limit uint32) (result ceph.Result, err error) {
 	defer codec.WrapDecode("command reply", &err)
 	result.Data = slices.Clone(m.Data)
-	limit = codec.Limit(limit)
-	d := wire.NewDecoderLimit(m.Front, limit)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: m.Type, Version: 1, Compat: 1, Data: true}, limit)
+	if err != nil {
+		return result, err
+	}
 	if m.Type == ceph.MonCommandReplyMessage {
 		d.U64()
 		d.U16()
@@ -104,9 +106,7 @@ func CommandReply(m message.Message, limit uint32) (result ceph.Result, err erro
 	} else if m.Type != ceph.MgrCommandReplyMessage && m.Type != ceph.TellCommandReplyMessage {
 		return result, message.ErrFrame
 	}
-	if m.CompatVersion > 1 {
-		return result, wire.ErrVersion
-	}
+
 	code, text := int32(d.U32()), d.String()
 	if m.Type == ceph.MonCommandReplyMessage {
 		n := d.Count(4, 1024)

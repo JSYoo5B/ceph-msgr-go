@@ -159,7 +159,7 @@ func TestDecodeCreateExtraRejectsMalformedInput(t *testing.T) {
 		"empty blob":                   {nil, nil},
 		"seven bytes":                  {make([]byte, 7), nil},
 		"nine bytes":                   {make([]byte, 9), nil},
-		"struct version 2":             {opencExtra(2, 1, 1, 0), wire.ErrVersion},
+		"struct compat 2":              {opencExtra(2, 2, 1, 0), wire.ErrVersion},
 		"compat 2":                     {opencExtra(2, 2, 1, 0), wire.ErrVersion},
 		"count without pairs":          {opencExtra(1, 1, 1, 1), wire.ErrLimit},
 		"truncated pair":               {opencExtra(1, 1, 1, 1, 5), wire.ErrLimit},

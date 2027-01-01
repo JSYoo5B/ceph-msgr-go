@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.6 headers
-// and ceph-common, commit 93037348b1a1afd7601232d52dd4748e7f9c75f5.
+// Development-only wrapper for the retained Tentacle v20.2.4 vectors
+// and the v20.2.6 reference SDK. See native_builder.py for source pins.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs.
 //
@@ -26,6 +26,7 @@
 //   (WaitFrame::Encode()); the Go acceptor never sends WAIT, the client
 //   session refuses it.
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_bytes.h"
 #include "native_features.h"
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
@@ -54,17 +55,8 @@ using namespace ceph::msgr::v2;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 CryptoKey key(int type, unsigned char fill, unsigned length, utime_t created = {}) {
   std::string secret(length, char(fill));
   ceph::buffer::ptr p(secret.data(), secret.size());
@@ -116,7 +108,11 @@ std::string json_string(const std::string& name, const std::string& value) {
 void exchange(const std::filesystem::path& root, const std::string& name, int type, unsigned length) {
   OneServiceKey keys;
   keys.service = key(type, 0x31, length);
+#ifdef MSGR_RETAINED_TENTACLE
+  CryptoKey session = key(type, 0x52, length);
+#else
   CryptoKey session = key(type, 0x52, length, utime_t(1700000000, 5));
+#endif
   std::string error;
   ceph::buffer::list blob;
   encode_encrypt_enc_bl(context, ticket_info(session, false, "allow profile osd"), keys.service,
@@ -204,7 +200,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     comma = true;
   }
   fields += "}";
-  write(root / (name + ".json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".json"), "{" + fields + "}\n");
   std::cout << name << " exchange verified\n";
 }
 
@@ -252,7 +248,7 @@ void plaintexts(const std::filesystem::path& root) {
     add(name + "_plain", plain);
   }
   require(error.empty(), "native plaintext sealing failed");
-  write(root / "plaintexts.json", "{" + fields + "}\n");
+  native_vector::write_segment(root / "plaintexts.json", "{" + fields + "}\n");
 }
 
 void frames(const std::filesystem::path& root) {
@@ -280,7 +276,7 @@ void frames(const std::filesystem::path& root) {
   add("session_reset", ResetFrame::Encode(true).get_buffer(assembler));
   add("compression_done", CompressionDoneFrame::Encode(false, Compressor::COMP_ALG_NONE).get_buffer(assembler));
   add("wait", WaitFrame::Encode().get_buffer(assembler));
-  write(root / "frames.json", "{" + fields + "}\n");
+  native_vector::write_segment(root / "frames.json", "{" + fields + "}\n");
 }
 }  // namespace
 

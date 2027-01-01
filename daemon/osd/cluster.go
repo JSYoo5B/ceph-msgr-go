@@ -192,7 +192,8 @@ type ClusterState struct {
 // error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
-// message.ErrFrame. Next delivers decoded MOSDMap 4/3 batches in the same FIFO.
+// message.ErrFrame. Next delivers MOSDMap 4/3 batches and compatible
+// extensions in the same FIFO.
 // Older map envelopes and unknown messages remain raw.
 //
 // The library applies no stock dispatch guard (epoch, PG reset, caps,

@@ -339,5 +339,25 @@
   },
   "source_license": "Ceph v21.2.2, LGPL-2.1 notices and COPYING (LGPL-2.1 or LGPL-3). The independent test wrapper calls the native implementation.",
   "status": "five freshly constructed native SETALLOCHINT messages directly encoded and separately decoded; decoded objects never re-encoded",
-  "wrapper_sha256": "bf30125b7e28f747d37dc43b6b0bffec11e3b3df1b5f1e85b5519dc2be377dbc"
+  "wrapper_sha256": "bf30125b7e28f747d37dc43b6b0bffec11e3b3df1b5f1e85b5519dc2be377dbc",
+  "suite": "osd_alloc_hint",
+  "producer": "umbrella",
+  "segments_sha256": {
+    "alloc-hint-native-reply-v6-enospc.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "alloc-hint-native-reply-v6-enospc.front": "ff859a138d99920c096278fdb5813f164e85f7d698d27b9249e574df1f266f13",
+    "alloc-hint-native-reply-v6-enospc.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "alloc-hint-native-reply-v6-failok-refused.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "alloc-hint-native-reply-v6-failok-refused.front": "208041a76da7332d786bda35b470557ac1f780a7dc074bbdd61ad5f28187dda4",
+    "alloc-hint-native-reply-v6-failok-refused.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "alloc-hint-native-reply-v6-max.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "alloc-hint-native-reply-v6-max.front": "c353f8462ee4c853bb2341cf1fbc42f247f6f8226c7ab83f5240481364765ebc",
+    "alloc-hint-native-reply-v6-max.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "alloc-hint-native-reply-v6-success.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "alloc-hint-native-reply-v6-success.front": "05339b8f540cf0d338a00630416e0fa3dc30f203204db6aab1de16e342b3c132",
+    "alloc-hint-native-reply-v6-success.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "alloc-hint-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "alloc-hint-native-request-v6-all.front": "ec7c1d3f975d365ea7e359236cd14b5260c681d3d7f4aca9358798ea57c0267e",
+    "alloc-hint-native-request-v6-all.data": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  },
+  "receipt_sha256": "8d5ada0ac1a82f94d1bcd6ac7fc3fb80cc284678619c452a620a813ae6fdce81"
 }

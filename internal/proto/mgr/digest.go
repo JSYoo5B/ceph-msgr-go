@@ -8,8 +8,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Digest holds the two raw bufferlists in a MON's MMgrDigest. The returned
@@ -30,19 +28,10 @@ func DecodeDigest(m message.Message, limit uint32) (digest Digest, err error) {
 			err = fmt.Errorf("%w: invalid MON digest: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != ceph.MgrDigestMessage {
-		return Digest{}, message.ErrFrame
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.MgrDigestMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return Digest{}, err
 	}
-	if m.Version < 1 || m.CompatVersion > 1 || m.CompatVersion > m.Version {
-		return Digest{}, wire.ErrVersion
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return Digest{}, wire.ErrLimit
-	}
-	if len(m.Middle) != 0 || len(m.Data) != 0 {
-		return Digest{}, message.ErrFrame
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	monStatus, health := d.Bytes(), d.Bytes()
 	if err := d.Done(); err != nil {
 		return Digest{}, err

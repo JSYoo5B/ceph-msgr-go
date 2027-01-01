@@ -123,7 +123,9 @@ func testMDSMap() ([]byte, map[string]int) {
 	mark("feature_bytes")
 	body.U32(16)
 	body.Raw([]byte{2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0})
+	mark("balance_mask")
 	body.String("0-2")
+	mark("max_xattr")
 	body.U64(131072)
 	body.U64(50)
 	body.U32(2)
@@ -257,7 +259,7 @@ func TestQuincyMapEndsAfterRequiredClientFeatures(t *testing.T) {
 			t.Error("accepted", name)
 		}
 	}
-	for _, extension := range []byte{15, 17, 20} {
+	for _, extension := range []byte{0, 15} {
 		if _, err := DecodeMDSMap(shaped(extension, full[:end]), 4096); !errors.Is(err, wire.ErrVersion) {
 			t.Error("extension", extension, err)
 		}
@@ -298,7 +300,7 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 				t.Fatal("truncated message accepted", m.Type, cut)
 			}
 		}
-		for _, change := range []func(*message.Message){func(m *message.Message) { m.Version++ }, func(m *message.Message) { m.CompatVersion++ }, func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) }} {
+		for _, change := range []func(*message.Message){func(m *message.Message) { m.Version = 0 }, func(m *message.Message) { m.CompatVersion = m.Version + 1 }, func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) }} {
 			bad := m
 			bad.Front = bytes.Clone(m.Front)
 			change(&bad)
@@ -308,7 +310,7 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 		}
 	}
 	fs := testFSMap()
-	for _, edit := range []func([]byte){func(b []byte) { b[0] = 0 }, func(b []byte) { b[4] = 2 }, func(b []byte) { b[5] = 0 }} {
+	for _, edit := range []func([]byte){func(b []byte) { b[0] = 0 }, func(b []byte) { b[4] = 0 }, func(b []byte) { b[5] = 0 }} {
 		bad := fs
 		bad.Front = bytes.Clone(fs.Front)
 		edit(bad.Front)

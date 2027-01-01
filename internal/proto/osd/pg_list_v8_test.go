@@ -135,7 +135,7 @@ func TestDecodeFreshNativePGListV8OriginV6Replies(t *testing.T) {
 		n    int
 	}{{"populated", 0, 2}, {"empty-end", 1, 0}, {"einval", -22, 0}, {"eacces", -13, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "pg-list-v8-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "pg-list-v8-native-reply-v6-"+tc.name)
 			reply, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

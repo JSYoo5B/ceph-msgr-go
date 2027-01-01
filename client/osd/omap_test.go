@@ -7,16 +7,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -36,45 +37,48 @@ func osdOmapOp(code Opcode) Operation {
 
 func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	check := func(name string, ops []Operation) {
+	peer := nextOSDPeer(t, peers)
+	budgetCause := func(budget uint32) error {
+		if budget >= refOf(c).options.MaxFrameSize {
+			return wire.ErrLimit
+		}
+		return cephosd.ErrRequest
+	}
+	check := func(want error, name string, ops []Operation) {
 		t.Helper()
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
-		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
+		reply, err := o.Request(osdTestContext(t), input)
+
+		if !errors.Is(err, want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission: %+v %v", name, reply, err)
 		}
-		select {
-		case m := <-peer.requests:
-			t.Fatalf("%s sent object request %d", name, m.Transaction)
-		default:
-		}
+		peer.requireNoRequest(t, o)
 	}
 	for _, code := range []Opcode{GetOmapKeys, GetOmapValues, GetOmapValuesByKeys} {
 		base := osdOmapOp(code)
 		for _, budget := range []uint32{0, 3, refOf(c).options.MaxFrameSize, math.MaxUint32} {
 			op := base
 			op.Omap.MaxOutputBytes = budget
-			check("missing/oversized complete reply budget", []Operation{op})
+			check(budgetCause(budget), "missing/oversized complete reply budget", []Operation{op})
 		}
 		if code != GetOmapValuesByKeys {
 			op := base
 			op.Omap.MaxOutputBytes = 4
-			check("page budget omits required more byte", []Operation{op})
+			check(cephosd.ErrRequest, "page budget omits required more byte", []Operation{op})
 			op = base
 			op.Omap.Keys = []string{}
-			check("even empty explicit keys conflict with page", []Operation{op})
+			check(cephosd.ErrRequest, "even empty explicit keys conflict with page", []Operation{op})
 		}
 		for _, flags := range []OperationFlags{ExclusiveCreate, 1 << 31} {
 			op := base
 			op.Flags = flags
-			check("unsupported OMAP flags", []Operation{op})
+			check(cephosd.ErrOperation, "unsupported OMAP flags", []Operation{op})
 		}
 		for _, field := range []string{"offset", "length", "version", "data", "xattr"} {
 			op := base
@@ -90,12 +94,12 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			case "xattr":
 				op.Xattr.Name = "attr"
 			}
-			check("conflicting "+field+" union", []Operation{op})
+			check(cephosd.ErrRequest, "conflicting "+field+" union", []Operation{op})
 		}
 	}
 	keys := osdOmapOp(GetOmapKeys)
 	keys.Omap.Prefix = "prefix"
-	check("prefix on keys-only page", []Operation{keys})
+	check(cephosd.ErrRequest, "prefix on keys-only page", []Operation{keys})
 	for _, field := range []string{"cursor", "prefix", "count", "duplicates"} {
 		op := osdOmapOp(GetOmapValuesByKeys)
 		switch field {
@@ -108,21 +112,21 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		case "duplicates":
 			op.Omap.Keys = []string{"a", "\x00", "a"}
 		}
-		check("by-key invalid "+field, []Operation{op})
+		check(cephosd.ErrRequest, "by-key invalid "+field, []Operation{op})
 	}
 	large := strings.Repeat("x", int(refOf(c).options.MaxFrameSize))
 	keys = osdOmapOp(GetOmapKeys)
 	keys.Omap.StartAfter = large
-	check("large cursor", []Operation{keys})
+	check(wire.ErrLimit, "large cursor", []Operation{keys})
 	values := osdOmapOp(GetOmapValues)
 	values.Omap.Prefix = large
-	check("large prefix", []Operation{values})
+	check(wire.ErrLimit, "large prefix", []Operation{values})
 	bykeys := osdOmapOp(GetOmapValuesByKeys)
 	bykeys.Omap.Keys = []string{large}
-	check("large explicit key", []Operation{bykeys})
+	check(wire.ErrLimit, "large explicit key", []Operation{bykeys})
 	values = osdOmapOp(GetOmapValues)
 	values.Omap.MaxOutputBytes = refOf(c).options.MaxFrameSize / 2
-	check("aggregate vector output budget", []Operation{values, values})
+	check(wire.ErrLimit, "aggregate vector output budget", []Operation{values, values})
 	for _, code := range []Opcode{Read, Stat, GetXattrs, GetOmapHeader, CompareOmap, SetOmapValues, SetOmapHeader, ClearOmap, RemoveOmapKeyRange, 0x220f} {
 		op := Operation{Code: code, Omap: cephosd.OmapInput{Keys: []string{}}}
 		if code == Read {
@@ -134,7 +138,11 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		if code == GetXattrs {
 			op.Xattr.MaxOutputBytes = 4
 		}
-		check(fmt.Sprintf("wrong union or unsupported watch %x", code), []Operation{op})
+		want := error(cephosd.ErrRequest)
+		if code == 0x220f {
+			want = cephosd.ErrOperation
+		}
+		check(want, fmt.Sprintf("wrong union or unsupported watch %x", code), []Operation{op})
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
 		t.Fatal("local OMAP rejection failed/reconnected session", o.session.Err(), dials.Load())
@@ -195,7 +203,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation, input.Operations = 59, []Operation{tc.op}
 			callerKeys := append([]string{}, tc.op.Omap.Keys...)
@@ -330,7 +338,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object: Object{Pool: 7, Name: "omap-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			type response struct {

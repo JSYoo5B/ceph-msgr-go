@@ -13,7 +13,7 @@ import (
 
 // DecodeLog decodes a bounded Tentacle MLog front. Our negotiated
 // SERVER_NAUTILUS feature selects LogEntry v5; older entry layouts are not
-// implemented. Newer compatible envelopes may append fields. A batch contains
+// implemented. Only nested LogEntry envelopes may append fields. A batch contains
 // at most 65536 entries; malformed input returns no partially decoded entries.
 func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err error) {
 	limit = codec.Limit(limit)
@@ -23,13 +23,10 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 			err = fmt.Errorf("%w: invalid MON log: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != ceph.LogMessage {
-		return batch, message.ErrFrame
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.LogMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return batch, err
 	}
-	if m.CompatVersion > 1 {
-		return batch, wire.ErrVersion
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	batch.Version = d.U64()
 	d.U16() // Deprecated session monitor.
 	d.U64() // Deprecated session monitor transaction.

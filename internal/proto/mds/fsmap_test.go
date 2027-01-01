@@ -15,6 +15,10 @@ func testFullMap() message.Message { return testFullMapVersion(8, 6) }
 
 // testFullMapVersion ends the structure where the given version ends it.
 func testFullMapVersion(version, compat uint8) message.Message {
+	return fullMapWithMirror(version, compat, make([]byte, 5))
+}
+
+func fullMapWithMirror(version, compat uint8, mirror []byte) message.Message {
 	var body, entry, front wire.Encoder
 	body.U32(37)
 	body.U64(2)
@@ -25,7 +29,7 @@ func testFullMapVersion(version, compat uint8) message.Message {
 	entry.U32(1)
 	blob, _ := testMDSMap()
 	entry.Bytes(blob)
-	entry.Struct(1, 1, make([]byte, 5))
+	entry.Struct(1, 1, mirror)
 	body.Struct(2, 1, entry.Data)
 	body.U32(1)
 	body.U64(50)
@@ -48,6 +52,7 @@ func TestFullMapEnvelopeAndBounds(t *testing.T) {
 		t.Fatal(err, got)
 	}
 	m.Front[4] = 9
+	m.Front[5] = 9
 	if got.RawFront[4] != 8 || got.RawMap[0] != 8 {
 		t.Fatal("input still aliases decoded map")
 	}
@@ -83,7 +88,7 @@ func TestFullMapStructVersions(t *testing.T) {
 	for _, tc := range []struct {
 		version, compat uint8
 		ok              bool
-	}{{6, 6, false}, {7, 6, true}, {8, 6, true}, {9, 6, false}, {7, 5, false}, {7, 7, false}, {8, 7, false}} {
+	}{{6, 6, false}, {7, 6, true}, {8, 6, true}, {9, 6, true}, {9, 9, false}, {7, 5, false}, {7, 7, false}, {8, 7, false}} {
 		got, err := DecodeFSMap(testFullMapVersion(tc.version, tc.compat), 0)
 		if tc.ok && (err != nil || got.Epoch != 37 || len(got.Filesystems) != 1 || got.RawMap[0] != tc.version) || !tc.ok && !errors.Is(err, wire.ErrVersion) {
 			t.Fatal(tc.version, tc.compat, err)
@@ -106,6 +111,28 @@ func TestFullMapStructVersions(t *testing.T) {
 		short.Front = m.Front[:i]
 		if _, err := DecodeFSMap(short, 0); err == nil {
 			t.Fatal("accepted version 7 prefix", i)
+		}
+	}
+}
+
+func TestFullMapMirrorPeer(t *testing.T) {
+	var mirror, peer, remote wire.Encoder
+	mirror.U8(1)
+	mirror.U32(1)
+	peer.Bytes([]byte("peer-id"))
+	for _, field := range []string{"client.mirror", "remote", "remote-fs"} {
+		remote.Bytes([]byte(field))
+	}
+	peer.Struct(1, 1, remote.Data)
+	mirror.Struct(1, 1, peer.Data)
+	for _, version := range []uint8{7, 8} {
+		m := fullMapWithMirror(version, 6, mirror.Data)
+		got, err := DecodeFSMap(m, 0)
+		if err != nil || len(got.Filesystems) != 1 || !bytes.Contains(got.RawMap, mirror.Data) {
+			t.Fatalf("FSMap %d lost mirror peer: %v", version, err)
+		}
+		if _, err := DecodeFSMap(fullMapWithMirror(version, 6, mirror.Data[:len(mirror.Data)-1]), 0); err == nil {
+			t.Fatalf("FSMap %d accepted truncated mirror", version)
 		}
 	}
 }

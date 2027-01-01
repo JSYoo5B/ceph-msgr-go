@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 //spec:unit OSD daemon peering and replication messages
@@ -54,5 +55,23 @@ func TestOSDClusterSharesMaps(t *testing.T) {
 	}
 	if _, err := server.Next(ctx); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal(err)
+	}
+}
+
+func TestOSDClusterMapCompatibility(t *testing.T) {
+	out := ClusterOutbound{MapShare: &MapShare{FSID: ceph.FSID{1}, OldestMap: 1, NewestMap: 2, FullMaps: []cephmaps.OSDBlob{{Epoch: 2, Data: []byte("full")}}}}
+	m, err := out.encode(policy.OSDClusterFeatures, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Version++
+	m.Front = append(m.Front, 1)
+	decode := decodeOSDCluster(4096)
+	if got, err := decode(nil, messenger.LinkIdentity{}, m); err != nil || got == nil {
+		t.Fatal("compatible cluster map", got, err)
+	}
+	m.CompatVersion = m.Version
+	if _, err := decode(nil, messenger.LinkIdentity{}, m); !errors.Is(err, wire.ErrVersion) {
+		t.Fatal("incompatible cluster map", err)
 	}
 }

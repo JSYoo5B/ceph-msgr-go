@@ -2,6 +2,11 @@
 // server replies, peering, replication, EC sub-operations, heartbeat,
 // daemon control and MON service messages. It does not discover or route objects.
 //
+// The client profiles cover Quincy through Umbrella as listed in SPEC.md.
+// Daemon layouts are selected per message. Client replies retain their raw
+// front, including a core hint after 6/2 or an extension after the v8 fields.
+// The v8 header itself requires the known front to end exactly.
+//
 // The codecs are implemented independently in Go.
 // Wire format and semantics were determined from Ceph v20.2.4
 // commit 7f793731f1b39eb4f465e960113d2363c311b964

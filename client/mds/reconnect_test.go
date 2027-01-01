@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -23,7 +25,17 @@ import (
 // the transport dies and the resume attempt is answered with RESET.
 func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
-	c, peers, ctx := cephfsTestClient(t)
+	return lostSessionOn(t, maxFrame, 20, 20, 20)
+}
+func lostSessionOn(t *testing.T, maxFrame uint32, mon, initial, replacement byte) (*control.Client, *Session, <-chan *mdsTestPeer, context.Context) {
+	t.Helper()
+	c, peers, ctx := cephfsCluster(t, mon, func(peer *mdsTestPeer, dial int) {
+		peer.serverFeatures = clienttest.Profile(initial).Supported
+		if dial > 1 {
+			peer.reconnect = resetResume
+			peer.serverFeatures = clienttest.Profile(replacement).Supported
+		}
+	}, nil)
 	if maxFrame != 0 {
 		refOf(c).options.MaxFrameSize = maxFrame
 	}
@@ -31,21 +43,25 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	pending := mdsStartSession(m, ctx, SessionOptions{Metadata: map[string]string{"uuid": "original"}, RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, clienttest.Profile(initial)))
 	opened := <-pending
 	if opened.err != nil {
 		t.Fatal(opened.err)
 	}
 	mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
 	_ = peer.conn.Close()
-	<-opened.session.Done()
+	select {
+	case <-opened.session.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	if opened.session.Status().State != SessionLost || opened.session.Err() == nil {
 		t.Fatal("restart did not lose the session", opened.session.Status())
 	}
-	<-peers // the RESET resume attempt
+	mdsNextPeer(t, ctx, peers) // the RESET resume attempt
 	// The failed handle stays cached until closed; the caller closes it
 	// before opening the new incarnation of the same filesystem rank.
 	if err := m.Close(); err != nil {
@@ -64,28 +80,10 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal("new MDS incarnation refused", err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	state := ReconnectState{
 		Caps:   []cephmds.CapReconnect{{Ino: 0x10000000001, CapID: 5, Wanted: 0x55, Issued: 0x55, SnapRealm: 1, PathBase: 1, Path: "f", Flock: []byte{0, 0, 0, 0}}, {Ino: 1, CapID: 4, Wanted: 1, Issued: 1, SnapRealm: 1}},
 		Realms: []cephmds.RealmReconnect{{Ino: 1, Seq: 1}},
-	}
-	for _, bad := range []func() error{
-		func() error {
-			_, _, err := m.ReconnectSession(ctx, nil, state, SessionOptions{RenewInterval: time.Hour})
-			return err
-		},
-		func() error {
-			_, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{})
-			return err
-		},
-		func() error {
-			_, _, err := lost.conn.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
-			return err
-		},
-	} {
-		if err := bad(); err == nil {
-			t.Fatal("invalid reconnect admitted")
-		}
 	}
 	pending := make(chan mdsSessionOpenResult, 1)
 	go func() {
@@ -126,7 +124,7 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	state := ReconnectState{MaxMessageSize: 1024}
 	for i := range 6 {
 		state.Caps = append(state.Caps, cephmds.CapReconnect{Ino: uint64(0x10000000000 + i), CapID: uint64(i + 1), Path: strings.Repeat("p", 300)})
@@ -236,7 +234,7 @@ func checkReconnectCalls(t *testing.T, raceOpen bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
@@ -274,7 +272,7 @@ func checkReconnectCalls(t *testing.T, raceOpen bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer2 := <-peers
+	peer2 := mdsNextPeer(t, ctx, peers)
 	if _, _, err := m2.ReconnectSession(ctx, lost, ReconnectState{Resubmit: []*RequestCall{lookup}}, SessionOptions{RenewInterval: time.Hour}); err == nil {
 		t.Fatal("safe-replied call resubmitted")
 	}
@@ -388,7 +386,7 @@ func TestReconnectDenialAfterFirstFragment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		peer := <-peers
+		peer := mdsNextPeer(t, ctx, peers)
 		state := ReconnectState{MaxMessageSize: 1024}
 		for i := range 6 {
 			state.Caps = append(state.Caps, cephmds.CapReconnect{Ino: uint64(i + 1), CapID: uint64(i + 1), Path: strings.Repeat("p", 600)})

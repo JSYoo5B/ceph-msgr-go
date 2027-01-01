@@ -267,6 +267,28 @@ No `mds` test needs it. The other full patches and the later ones
 published so far have both. The images of 18.2.0 to 18.2.4 and 19.2.0 lack
 `ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
 
+## Native vector comparisons
+
+When a pull request changes an encoder, run **Native vectors** on its
+branch with the suite and producer from a `compare` row of
+`python3 tools/native_vectors.py list`. The same
+[command](testing.md#native-vectors) works locally. On Wednesdays the
+workflow rotates through the declared pairs, one per week. A missing pair
+fails before compilation. A byte mismatch names the first differing segment,
+offset, lengths and bytes.
+
+Cold Linux amd64 Docker builds took 7 min 47 s for allocation hints (20.2.4),
+7 min 50 s for v8 requests (17.2.8), 9 min 24 s for the OSD role (20.2.4)
+and 12 min 9 s for IgnoreCache (20.2.6). A cold MON role run (20.2.4) on
+12 cores took 20 min 19 s just to reach the verifier. The compilation step
+includes the Boost download and has a 30-minute timeout. The 35-minute job
+limit also covers package installation, configuration and the comparison.
+
+Weekly also runs `python3 tools/ceph_diff.py --weekly` and writes the
+comparison of the newest supported stable tag with Ceph main and the
+latest patches of earlier supported lines to its job summary. It reads source
+files without building Ceph. Neither workflow gates pull requests.
+
 ## Periodic runs
 
 Three times a day Periodic plans up to six sequential jobs on one

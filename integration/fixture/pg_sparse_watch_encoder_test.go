@@ -29,7 +29,7 @@ func newOSDEncoderReceipt(t *testing.T, spec nativeEncoderSpec, prefix, buildDri
 		sources["launcher_sha256"] = spec.driver
 	}
 	for field, file := range sources {
-		if proof[field] != currentToolDigest(t, file) {
+		if proof[field] != retainedToolDigest(t, file) {
 			t.Fatalf("%s %s provenance differs from %s", prefix, field, file)
 		}
 	}

@@ -168,16 +168,7 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 					t.Fatal("native compound request inventory/identity differs")
 				}
 				r := checksumCompoundNativeRequest(shape)
-				var got message.Message
-				var err error
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				}
+				got, err := encodeCompoundRequest(version, r, features)
 				if err != nil {
 					t.Fatal(err)
 				}

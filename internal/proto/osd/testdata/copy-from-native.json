@@ -305,5 +305,26 @@
     "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480"
   },
   "status": "five fresh native COPY_FROM/COPY_FROM2 requests",
-  "wrapper_sha256": "fbc2ddd7ffaa1a292ada2ea75e5f2af28dd1a8e49d29b9ebc2c065e61a5d808f"
+  "wrapper_sha256": "fbc2ddd7ffaa1a292ada2ea75e5f2af28dd1a8e49d29b9ebc2c065e61a5d808f",
+  "suite": "osd_copy_from",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "copy-from-native-request-v6-copy-head.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "copy-from-native-request-v6-copy-head.front": "f8d06dc26d8703387f04517da156190a42ad69683855c63950927b60d541077e",
+    "copy-from-native-request-v6-copy-head.data": "6e3409fecf2442e9d64f7cacedc4ea42abd52340d7c3e009e542db29f7af4fdf",
+    "copy-from-native-request-v6-copy-snapshot.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "copy-from-native-request-v6-copy-snapshot.front": "534db89522b6a3ac514c78580807aafce9e38027652a77daff421e7546d1a444",
+    "copy-from-native-request-v6-copy-snapshot.data": "6e3409fecf2442e9d64f7cacedc4ea42abd52340d7c3e009e542db29f7af4fdf",
+    "copy-from-native-request-v6-copy2-head.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "copy-from-native-request-v6-copy2-head.front": "209067c2c67651ef6c4104650f90718c3f7e6f836a2aabb7d49cd0e8f42f336e",
+    "copy-from-native-request-v6-copy2-head.data": "3cfa03d2fab1927833d53d1d5677adbda2758f0cfede3c1e86f44a60dd0c715e",
+    "copy-from-native-request-v6-copy2-snapshot.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "copy-from-native-request-v6-copy2-snapshot.front": "989a6b5995b6a8028cd3c9a8a32495b4c6dfa1291258aa292c501bf0a55dca42",
+    "copy-from-native-request-v6-copy2-snapshot.data": "3cfa03d2fab1927833d53d1d5677adbda2758f0cfede3c1e86f44a60dd0c715e",
+    "copy-from-native-request-v6-copy2-truncate.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "copy-from-native-request-v6-copy2-truncate.front": "e926669b57e32db0b2ebaa9fee9e0c60cad7a29bcbf9be45f486631e684f5e76",
+    "copy-from-native-request-v6-copy2-truncate.data": "0a78ef23b0c518d0cd6d480bd2c9f4c529532c7c1eff2e8017d9128335010306"
+  },
+  "receipt_sha256": "25c57321303c9a43dd3264c4962fa951921704896eddeb2fc564e704bf5b8dad"
 }

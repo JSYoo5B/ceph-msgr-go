@@ -5,12 +5,43 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestNativeEncoderSharedHeaders(t *testing.T) {
+	digest := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("../../tools", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	inputs := make(map[string]any)
+	for _, name := range encoderInputs {
+		inputs[name] = digest(name)
+	}
+	proof := map[string]any{
+		"bootstrap_sources_sha256": inputs,
+		"vector_header_sha256":     digest("native_vector.h"),
+		"bytes_header_sha256":      digest("native_bytes.h"),
+	}
+	wrapper := []byte("#include \"native_vector.h\"")
+	if err := verifyEncoderInputs("../../tools", wrapper, proof); err != nil {
+		t.Fatal(err)
+	}
+	delete(proof, "bytes_header_sha256")
+	if err := verifyEncoderInputs("../../tools", wrapper, proof); err == nil {
+		t.Fatal("missing transitive header accepted")
+	}
+	proof["bytes_header_sha256"] = "stale"
+	if err := verifyEncoderInputs("../../tools", wrapper, proof); err == nil {
+		t.Fatal("stale transitive header accepted")
+	}
+}
 
 func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	data, err := os.ReadFile("../../internal/proto/osd/testdata/mutation-native-provenance.json")
@@ -25,7 +56,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := receipt["bootstrap_sources_sha256"].(map[string]any)
-	if err := verifyEncoderInputs("../../tools", receipt); err == nil || !strings.Contains(err.Error(), "native_builder.py") {
+	if err := verifyEncoderInputs("../../tools", nil, receipt); err == nil || !strings.Contains(err.Error(), "native_builder.py") {
 		t.Fatalf("live verification did not reject the retained builder: %v", err)
 	}
 	const header = "native_features.h"
@@ -49,7 +80,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapperHash := currentToolDigest(t, "osd_mutation_native_encoder.cc")
+	wrapperHash := retainedToolDigest(t, "osd_mutation_native_encoder.cc")
 	for _, tc := range []struct {
 		name   string
 		change func(map[string]any)
@@ -161,65 +192,89 @@ func decodeEncoderReceipt(data []byte, proof *map[string]any) error {
 // Check the original producer before testing the live verifier against the
 // pinned checkout. Keep the receipt intact even when tests re-encode it.
 func verifyRetainedInputs(inputs map[string]any) error {
-	return verifyProducerGeneration(inputs, false)
+	return verifyArchivedInputs(inputs, "original")
 }
 
-func verifyProducerGeneration(inputs map[string]any, previous bool) error {
-	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+func verifyArchivedInputs(inputs map[string]any, generation string) error {
+	raw, err := os.ReadFile("../../tools/retained_inputs.json")
 	if err != nil {
 		return err
 	}
-	var pins map[string]struct{ Original, Current, Previous string }
+	var pins map[string]map[string]string
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		return err
 	}
-	current := maps.Clone(inputs)
-	for _, name := range []string{"native_builder.py", "native_env.py", "native_features.py"} {
-		pin := pins[name]
-		if previous {
-			if name == "native_features.py" {
-				continue
+	if len(inputs) != len(encoderInputs) {
+		return fmt.Errorf("unexpected retained input count %d", len(inputs))
+	}
+	for _, name := range encoderInputs {
+		key := "original"
+		switch name {
+		case "native_builder.py":
+			key = generation
+		case "native_env.py":
+			if generation == "multirelease" {
+				key = generation
 			}
-			if name == "native_builder.py" {
-				pin.Original = pin.Previous
+		case "native_features.py":
+			if generation != "original" {
+				key = "retained"
 			}
 		}
-		if pin.Original == "" || pin.Original == pin.Current || inputs[name] != pin.Original {
+		if want := pins[name][key]; want == "" || inputs[name] != want {
 			return fmt.Errorf("unexpected retained digest for %s", name)
 		}
-		current[name] = pin.Current
 	}
-	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
+	return nil
 }
 
-func currentToolDigest(t *testing.T, file string) string {
-	t.Helper()
-	data, err := os.ReadFile("../../tools/" + file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
-
-// retainedToolDigest binds old vectors to their original producer and checks
-// the replacement separately so a source edit cannot rewrite the receipt.
+// retainedToolDigest binds old vectors to their original producer.
 func retainedToolDigest(t *testing.T, file string) string {
 	t.Helper()
-	current := currentToolDigest(t, file)
-	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	raw, err := os.ReadFile("../../tools/retained_inputs.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pins map[string]struct{ Original, Current string }
+	var pins map[string]struct{ Original string }
 	if err = json.Unmarshal(raw, &pins); err != nil {
 		t.Fatal(err)
 	}
 	pin, found := pins[file]
-	if !found {
-		return current
-	}
-	if pin.Current != current || pin.Original == "" || pin.Original == current {
+	if !found || pin.Original == "" {
 		t.Fatal("invalid retained producer", file)
 	}
 	return pin.Original
+}
+
+var nativeMDSReceiptClasses = []string{"decoded_caps", "decoded_cap_release", "decoded_lease", "decoded_snap", "decoded_quota",
+	"decoded_request", "decoded_forward", "decoded_reply", "decoded_session", "decoded_map", "decoded_reconnect"}
+
+func TestDecoderClassExcludesOtherReceipts(t *testing.T) {
+	for _, want := range nativeMDSReceiptClasses {
+		for _, extra := range append(nativeMDSReceiptClasses, "decoded_operations") {
+			f := map[string]any{want: 1, extra: 1}
+			if (checkDecoderClass("test", f, want) == nil) != (want == extra) {
+				t.Fatalf("want %s with %s", want, extra)
+			}
+		}
+	}
+}
+
+func TestEncoderReleaseDeclarations(t *testing.T) {
+	for _, tc := range []struct {
+		spec   nativeEncoderSpec
+		family string
+		ok     bool
+	}{
+		{allocHintEncoderSpec, "umbrella", true},
+		{allocHintEncoderSpec, "quincy", false},
+		{pgListEncoderSpec, "quincy", true},
+		{mdsMapEncoderSpec, "reef", true},
+		{mdsMapEncoderSpec, "umbrella", false},
+	} {
+		err := checkEncoderRelease("../..", tc.spec, tc.family)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s %s: admitted = %v, error = %v", tc.spec.command, tc.family, err == nil, err)
+		}
+	}
 }

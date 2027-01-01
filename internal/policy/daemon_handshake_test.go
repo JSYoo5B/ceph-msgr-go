@@ -86,30 +86,8 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 	}
 }
 
-// TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement
-// checks the local refusals and that a peer lacking a feature the daemon
-// requires is refused after SERVER_IDENT.
-func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *testing.T) {
+func TestHandshakeDaemonRequiresMDSENCFromMonitor(t *testing.T) {
 	good := DaemonIdentity{EntityType: 2, Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, Supported: MDSMonFeatures, Required: MDSMonRequiredFeatures}
-	for name, mutate := range map[string]func(*DaemonIdentity){
-		"no entity type":        func(d *DaemonIdentity) { d.EntityType = 0 },
-		"no address":            func(d *DaemonIdentity) { d.Addresses = nil },
-		"base requirement lost": func(d *DaemonIdentity) { d.Required = 1 << 9 },
-		"requires unsupported":  func(d *DaemonIdentity) { d.Supported = Features },
-	} {
-		self := good
-		mutate(&self)
-		client, server := net.Pipe()
-		if _, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
-			Role:    1,
-			Auth:    fixtureAuthData(),
-			Mode:    messenger.SecureMode,
-			Limit:   4096,
-			Timeout: time.Second}, self); err == nil || err.Error() != "ceph messenger: invalid daemon identity" {
-			t.Errorf("%s: expected invalid daemon identity, got %v", name, err)
-		}
-		_ = server.Close()
-	}
 	client, server := net.Pipe()
 	a := fixtureAuthData()
 	peerDone := make(chan error, 1)

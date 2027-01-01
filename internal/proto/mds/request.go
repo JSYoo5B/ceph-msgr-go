@@ -152,8 +152,12 @@ func DecodeClientRequest(m message.Message, limit uint32) (decoded cephmds.Clien
 }
 
 func decodeFilePath(d *wire.Decoder) cephmds.FilePath {
+	return readFilePath(d, wire.ErrVersion)
+}
+
+func readFilePath(d *wire.Decoder, versionErr error) cephmds.FilePath {
 	if d.U8() != 1 {
-		d.Fail(wire.ErrVersion)
+		d.Fail(versionErr)
 	}
 	return cephmds.FilePath{Ino: d.U64(), Path: d.String()}
 }

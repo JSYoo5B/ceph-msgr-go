@@ -176,22 +176,17 @@ type WatchEvent struct {
 	Missed                                      []cephosd.NotifyIdentity
 }
 
-// DecodeWatchEvent accepts only the current Tentacle v3 event envelope and
-// keeps front notification bytes separate from completion message data.
+// DecodeWatchEvent reads MWatchNotify v3 and compatible extensions. It owns
+// the front and data and keeps notification bytes separate from completion data.
 func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, decodeErr error) {
-	defer codec.WrapDecode("WatchEvent", &decodeErr)
+	defer codec.AbortDecode("MWatchNotify", &decoded, &decodeErr)
 	var event WatchEvent
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.WatchNotifyMessage, Data: true}, limit); err != nil {
 		return event, err
 	}
-	if m.Type != ceph.WatchNotifyMessage || len(m.Middle) != 0 {
-		return event, message.ErrFrame
-	}
-	if m.Version != 3 || m.CompatVersion != 1 {
-		return event, wire.ErrVersion
+	if err := codec.Compatible(m, 3, 3); err != nil {
+		return event, err
 	}
 	event.RawFront, event.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
 	d := wire.NewDecoderLimit(event.RawFront, limit)
@@ -205,7 +200,7 @@ func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, deco
 	event.Payload = d.Bytes()
 	event.ReturnCode = int32(d.U32())
 	event.NotifierGlobalID = d.U64()
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 3); err != nil {
 		return event, err
 	}
 	switch event.Opcode {

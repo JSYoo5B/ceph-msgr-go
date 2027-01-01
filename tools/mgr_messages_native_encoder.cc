@@ -18,6 +18,7 @@
 // an MDS metric configuration with and without SERVER_PACIFIC). Two
 // truncated fronts record native refusals. MPGStats is also dumped by its
 // own native formatter for an independent field comparison.
+#include "native_bytes.h"
 #include "native_features.h"
 #include "common/Formatter.h"
 #include "common/ceph_argparse.h"
@@ -54,17 +55,8 @@ const uint64_t acceptor_features = native_policy::MgrOSDPeerFeatures;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -101,11 +93,11 @@ std::string emit(const std::filesystem::path& root, const std::string& name,
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << " data=" << uint32_t(h.data_len) << "\n";
   return message->get_payload().to_str();
@@ -132,12 +124,12 @@ void refused(const std::filesystem::path& root, const std::string& name, const M
     threw = true;
   }
   require(threw, "native decoder accepted a truncated front");
-  write(root / (name + ".front.bin"), front);
-  write(root / (name + ".decoded.json"), "{\"native_refused\":true}\n");
+  native_vector::write_segment(root / (name + ".front.bin"), front);
+  native_vector::write_segment(root / (name + ".decoded.json"), "{\"native_refused\":true}\n");
 }
 
 void decoded(const std::filesystem::path& root, const std::string& name, const std::string& fields) {
-  write(root / (name + ".decoded.json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".decoded.json"), "{" + fields + "}\n");
 }
 
 void opens(const std::filesystem::path& root) {

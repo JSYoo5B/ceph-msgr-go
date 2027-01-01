@@ -32,6 +32,7 @@
 // The nested structures the Go side carries raw are written beside the
 // vectors as "<name>.structure.bin", encoded natively. All values are
 // synthetic constants; none belongs to a cluster.
+#include "native_bytes.h"
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
 #include "common/common_init.h"
@@ -78,11 +79,7 @@ const pg_t pg_ec(3, 6), pg_rep(0x15, 5);
 void require(bool condition, const std::string& reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+
 ceph::buffer::list bytes(const std::string& s) {
   ceph::buffer::list bl;
   bl.append(s);
@@ -96,7 +93,7 @@ hobject_t object(const std::string& name, const std::string& key, uint32_t hash,
 }
 void structure(const std::filesystem::path& root, const std::string& name, const ceph::buffer::list& bl) {
   require(bl.length() != 0, "empty structure: " + name);
-  write(root / (name + ".structure.bin"), bl.to_str());
+  native_vector::write_segment(root / (name + ".structure.bin"), bl.to_str());
   std::cout << name << " structure=" << bl.length() << "\n";
 }
 
@@ -112,11 +109,11 @@ void write_vector(const std::filesystem::path& root, const std::string& name, co
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   ceph::buffer::list f = front, m = middle, d = data;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(h2, f, m, d);
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), front.to_str());
-  write(root / (name + ".middle.bin"), middle.to_str());
-  write(root / (name + ".data.bin"), data.to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), front.to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), middle.to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), data.to_str());
   std::cout << name << " type=" << h.type << " v=" << h.version << " compat=" << h.compat_version
             << " priority=" << h.priority << " front=" << front.length() << " middle=" << middle.length()
             << " data=" << data.length() << "\n";

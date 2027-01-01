@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -74,6 +75,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 
 type encoderOptions struct {
 	root, cache, output, wrapperHash string
+	wrapper                          []byte
 	pin                              cephRelease
 }
 
@@ -90,11 +92,13 @@ func parseEncoderOptions(args []string, spec nativeEncoderSpec) (encoderOptions,
 		return encoderOptions{}, fmt.Errorf("%s requires -output PATH and no positional arguments", spec.command)
 	}
 	pin, ok := cephReleases.Releases[*family]
-	reviewed := *family == "umbrella" && (spec.kind == encodeMdsCaps || spec.kind == encodeMdsRequests) ||
-		*family == "reef" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsRequests) ||
-		*family == "quincy" && (spec.kind == encodeMdsMaps || spec.kind == encodeMdsSessions || spec.kind == encodeMdsRequests || spec.kind == encodeMdsCaps)
-	if !ok || spec.kind != osdEncoder && *family != cephReleases.Reference && !reviewed {
+	if !ok {
 		return encoderOptions{}, fmt.Errorf("unsupported encoder release %q", *family)
+	}
+	if *family != cephReleases.Reference {
+		if err := checkEncoderRelease(*project, spec, *family); err != nil {
+			return encoderOptions{}, err
+		}
 	}
 	if *cache != "" {
 		*cache = filepath.Join(*cache, pin.Commit)
@@ -110,7 +114,7 @@ func parseEncoderOptions(args []string, spec nativeEncoderSpec) (encoderOptions,
 	}
 	wrapperHash := fmt.Sprintf("%x", sha256.Sum256(input))
 
-	return encoderOptions{root: root, cache: *cache, output: *output, wrapperHash: wrapperHash, pin: pin}, nil
+	return encoderOptions{root: root, cache: *cache, output: *output, wrapperHash: wrapperHash, wrapper: input, pin: pin}, nil
 }
 
 func buildEncoderProof(ctx context.Context, spec nativeEncoderSpec, options encoderOptions, cache string, log *os.File) (id string, proof map[string]any, result error) {
@@ -168,7 +172,7 @@ func buildEncoderProof(ctx context.Context, spec nativeEncoderSpec, options enco
 func stageEncoderSources(build context.Context, target testcontainers.Container, root string, spec nativeEncoderSpec) error {
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json"}, encoderInputs[:]...)
+	files := append([]string{spec.driver, allocHintEncoderSpec.driver, "ceph_releases.json", "native_vector.h", "native_bytes.h"}, encoderInputs[:]...)
 	for _, suite := range nativeEncoders {
 		files = append(files, suite.wrapper)
 	}
@@ -196,7 +200,7 @@ func verifyBuiltEncoder(path string, options encoderOptions, spec nativeEncoderS
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyEncoderInputs(filepath.Join(root, "tools"), proof); err != nil {
+	if err := verifyEncoderInputs(filepath.Join(root, "tools"), options.wrapper, proof); err != nil {
 		return nil, err
 	}
 	if spec.kind != osdEncoder {
@@ -225,9 +229,44 @@ func publishEncoderProof(output string, proof map[string]any) error {
 	return nil
 }
 
+// Non-reference builds follow the same declarations as native_vectors.py.
+// A comparison can share the original files when all segments match.
+func checkEncoderRelease(root string, spec nativeEncoderSpec, family string) error {
+	area := "osd"
+	if spec.kind != osdEncoder {
+		area = "mds"
+	}
+	dir := filepath.Join(root, "internal", "proto", area, "testdata")
+	for _, sub := range []string{family, ""} {
+		paths, err := filepath.Glob(filepath.Join(dir, sub, "*.json"))
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			var receipt struct {
+				Suite       string
+				Producer    string
+				Comparisons map[string]json.RawMessage
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(data, &receipt); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			if receipt.Suite == strings.TrimSuffix(spec.driver, "_native_encoder.py") &&
+				(receipt.Producer == family || receipt.Comparisons[family] != nil) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%s has no declared vectors for %s", spec.command, family)
+}
+
 var encoderInputs = [...]string{"native_builder.py", "native_env.py", "native_features.h", "native_features.py"}
 
-func verifyEncoderInputs(dir string, proof map[string]any) error {
+func verifyEncoderInputs(dir string, wrapper []byte, proof map[string]any) error {
 	inputs, ok := proof["bootstrap_sources_sha256"].(map[string]any)
 	if !ok || len(inputs) != len(encoderInputs) {
 		return errors.New("native SDK input set differs")
@@ -239,6 +278,25 @@ func verifyEncoderInputs(dir string, proof map[string]any) error {
 		}
 		if inputs[name] != fmt.Sprintf("%x", sha256.Sum256(data)) {
 			return fmt.Errorf("native SDK input differs: %s", name)
+		}
+	}
+	vector := strings.Contains(string(wrapper), "#include \"native_vector.h\"")
+	for field, name := range map[string]string{
+		"vector_header_sha256": "native_vector.h",
+		"bytes_header_sha256":  "native_bytes.h",
+	} {
+		if !vector && !strings.Contains(string(wrapper), "#include \""+name+"\"") {
+			if _, ok := proof[field]; ok {
+				return fmt.Errorf("unexpected native header: %s", name)
+			}
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if proof[field] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return fmt.Errorf("native header differs: %s", name)
 		}
 	}
 	return nil

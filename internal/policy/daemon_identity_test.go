@@ -156,10 +156,12 @@ func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 	valid := daemonSelf(3)
 	for name, mutate := range map[string]func(*DaemonIdentity){
-		"no entity type":     func(d *DaemonIdentity) { d.EntityType = 0 },
-		"no address":         func(d *DaemonIdentity) { d.Addresses = nil },
-		"no MSG_ADDR2":       func(d *DaemonIdentity) { d.Required = 1 << 21 },
-		"required beyond us": func(d *DaemonIdentity) { d.Required |= 1 << 40 },
+		"no entity type":           func(d *DaemonIdentity) { d.EntityType = 0 },
+		"no address":               func(d *DaemonIdentity) { d.Addresses = nil },
+		"missing base requirement": func(d *DaemonIdentity) { d.Required = 1 << 9 },
+		"requires unsupported":     func(d *DaemonIdentity) { d.Supported = Features; d.Required = MDSMonRequiredFeatures },
+		"no MSG_ADDR2":             func(d *DaemonIdentity) { d.Required = 1 << 21 },
+		"required beyond us":       func(d *DaemonIdentity) { d.Required |= 1 << 40 },
 	} {
 		self := valid
 		mutate(&self)

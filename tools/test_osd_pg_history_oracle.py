@@ -222,7 +222,7 @@ class ModeTest(unittest.TestCase):
             return dict(PLACEMENT)
 
         with patch.object(oracle.mutation, "collect_placement", side_effect=place):
-            result = oracle.mode_pghistory(rados, None, self.request(), None)["history"]
+            result = oracle.HANDLERS["pghistory"](rados, None, self.request(), None)["history"]
         self.assertEqual(len(calls), 2)
         self.assertEqual(rados.commands, [(0, {"prefix": "pg", "pgid": "3.1", "cmd": "log", "format": "json"}, history.MAX_LOG_BYTES)])
         self.assertTrue(result["complete"])
@@ -232,14 +232,14 @@ class ModeTest(unittest.TestCase):
         rados = FakeHistoryRados(0, captured())
         observations = iter([dict(PLACEMENT), dict(PLACEMENT, epoch=31, primary_id=3, osd_id=3)])
         with patch.object(oracle.mutation, "collect_placement", side_effect=lambda *a, **k: next(observations)):
-            result = oracle.mode_pghistory(rados, None, self.request(), None)["history"]
+            result = oracle.HANDLERS["pghistory"](rados, None, self.request(), None)["history"]
         self.assertFalse(result["complete"])
 
     def test_invalid_requests_are_refused_before_native_contact(self):
         rados = FakeHistoryRados(0, captured())
         for request in (self.request(targets=[]), self.request(extra=1), self.request(targets=[{"type": "client"}])):
             with self.subTest(request=request), self.assertRaises(ValueError):
-                oracle.mode_pghistory(rados, None, request, None)
+                oracle.HANDLERS["pghistory"](rados, None, request, None)
         self.assertEqual(rados.commands, [])
 
 

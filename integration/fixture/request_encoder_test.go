@@ -21,7 +21,7 @@ func decodeRequestReceipt(data []byte, proof *map[string]any) error {
 		return err
 	}
 	inputs, _ := (*proof)["bootstrap_sources_sha256"].(map[string]any)
-	return verifyProducerGeneration(inputs, true)
+	return verifyArchivedInputs(inputs, "previous")
 }
 
 // All success references are freshly generated native MClientRequest,

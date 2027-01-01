@@ -91,7 +91,8 @@ func (r ServerRequest) EffectiveReqID(sourceType uint8, sourceNum, headerTID uin
 
 func decodeReqID(d *wire.Decoder) ReqID {
 	v, body := d.Struct(2)
-	id := ReqID{NameType: body.U8(), NameNum: body.U64(), TID: body.U64(), Inc: int32(body.U32())}
+	r := readReqID(body)
+	id := ReqID{NameType: r.NameType, NameNum: uint64(r.NameNum), TID: r.TID, Inc: r.Inc}
 	if v != 2 {
 		body.Fail(wire.ErrVersion)
 	}
@@ -101,8 +102,8 @@ func decodeReqID(d *wire.Decoder) ReqID {
 
 func decodeSPG(d *wire.Decoder) (PG, int8) {
 	v, body := d.Struct(1)
-	pg := decodePG(body)
-	shard := int8(body.U8())
+	spg := readSPG(body, true)
+	pg, shard := PG(spg.PG), spg.Shard
 	if v != 1 {
 		body.Fail(wire.ErrVersion)
 	}
@@ -138,24 +139,20 @@ func decodeOTEL(d *wire.Decoder, raw []byte) []byte {
 // Tentacle encoder writes 9 to a session with the full SERVER_SQUID mask
 // and 8 to one without it (MOSDOp::encode_payload); every older version
 // is refused with ErrRequestVersion. The data segment must hold exactly the
-// operations' payloads.
+// operations' payloads. A server cannot ignore new execution flags,
+// request identities or tracing fields and safely acknowledge the write.
 func DecodeServerRequest(m message.Message, limit uint32) (decoded ServerRequest, decodeErr error) {
-	defer codec.WrapDecode("ServerRequest", &decodeErr)
+	defer codec.AbortDecode("MOSDOp", &decoded, &decodeErr)
 	var r ServerRequest
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, messageHeaderSize, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.OSDOpMessage, Data: true}, limit); err != nil {
 		return r, err
 	}
-	if m.Type != ceph.OSDOpMessage || len(m.Middle) != 0 {
-		return r, message.ErrFrame
-	}
 	if m.Version != 9 && m.Version != 8 {
-		return r, fmt.Errorf("%w: %d/%d", ErrRequestVersion, m.Version, m.CompatVersion)
+		return r, fmt.Errorf("%w: %w: header %d/%d, admitted 8/3 or 9/3", ErrRequestVersion, wire.ErrVersion, m.Version, m.CompatVersion)
 	}
 	if m.CompatVersion != 3 {
-		return r, wire.ErrVersion
+		return r, fmt.Errorf("%w: header %d/%d, admitted 8/3 or 9/3", wire.ErrVersion, m.Version, m.CompatVersion)
 	}
 	r.Version = m.Version
 	r.RawFront, r.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
@@ -235,8 +232,7 @@ type ServerReply struct {
 }
 
 func encodeVersion(e *wire.Encoder, v Version) {
-	e.U64(v.Version)
-	e.U32(v.Epoch)
+	encodeEVersion(e, ceph.EVersion(v))
 }
 
 // Minimum encoded sizes of the repeated elements a server-side encoder

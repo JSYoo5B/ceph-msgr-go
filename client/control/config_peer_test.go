@@ -160,7 +160,7 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 				e.U32(0)
 				e.String("log-side status")
 				e.U32(0)
-				if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+				if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 					return
 				}
 			default:

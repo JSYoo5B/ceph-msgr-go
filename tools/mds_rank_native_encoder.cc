@@ -1,5 +1,5 @@
 // Development-only oracle invoking the unchanged LGPL-2.1 Ceph encoders
-// pinned in ceph_releases.json for Tentacle v20.2.4 and Umbrella v21.2.2.
+// for the retained Tentacle v20.2.4 and Umbrella v21.2.2 vectors.
 #include "native_features.h"
 #include "include/ceph_fs.h"
 #include "include/filepath.h"

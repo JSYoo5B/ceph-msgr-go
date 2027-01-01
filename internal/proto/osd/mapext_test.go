@@ -135,7 +135,7 @@ func TestMapExtRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "mapext-native-request-v6-map")
+	native := nativeV6Message(t, "mapext-native-request-v6-map")
 	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 		t.Fatal("native MAPEXT request/header differs")
 	}
@@ -153,7 +153,7 @@ func TestDecodeFreshNativeMapExtReplies(t *testing.T) {
 		extents []cephosd.Extent
 	}{{"populated", 0, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}}, {"empty", 0, []cephosd.Extent{}}, {"enoent", -2, nil}, {"eacces", -13, nil}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "mapext-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "mapext-native-reply-v6-"+tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

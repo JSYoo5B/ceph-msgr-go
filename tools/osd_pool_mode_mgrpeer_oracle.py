@@ -37,7 +37,7 @@ import os
 import pathlib
 import time
 
-from osd_pool_oracle import integer, oracle_mode
+from osd_pool_oracle import connect_client, integer, oracle_mode
 
 MAX_OUTPUT = 64 << 10
 
@@ -57,18 +57,7 @@ def string_map(value, label):
 
 
 def connect(rados, options):
-    lib, cluster = rados.lib, C.c_void_p()
-    rados.native.check(lib.rados_create2(C.byref(cluster), b"ceph", b"client.test", 0))
-    try:
-        rados.native.check(lib.rados_conf_read_file(cluster, os.fsencode(rados.root / "ceph.conf")))
-        rados.native.check(lib.rados_conf_set(cluster, b"keyring", os.fsencode(rados.root / "keyring")))
-        for key, value in options.items():
-            rados.native.check(lib.rados_conf_set(cluster, key.encode(), value.encode()))
-        rados.native.check(lib.rados_connect(cluster))
-    except BaseException:
-        lib.rados_shutdown(cluster)
-        raise
-    return cluster
+    return connect_client(rados, options)
 
 
 def timed_shutdown(lib, cluster):

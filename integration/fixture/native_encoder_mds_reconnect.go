@@ -76,10 +76,9 @@ func validateNativeMDSReconnectFixture(name string, fixture map[string]any, segm
 			return fmt.Errorf("native proof has inconsistent %s %s digest", name, segment)
 		}
 	}
-	for _, key := range nativeMDSReceiptClasses {
-		if _, present := fixture[key]; present != (key == "decoded_reconnect") {
-			return fmt.Errorf("native proof has a foreign %s decoder receipt class", name)
-		}
+
+	if err := checkDecoderClass(name, fixture, "decoded_reconnect"); err != nil {
+		return err
 	}
 	receipt, ok := fixture["decoded_reconnect"].(map[string]any)
 	if !ok || !nativeReceiptHasKeys(receipt, nativeReconnectReceiptKeys...) {

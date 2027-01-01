@@ -8,7 +8,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -29,7 +28,7 @@ func WithMetrics(base []byte) []byte {
 // updates into a v1 MClientMetrics. The caller supplies the MDS metric flags.
 func EncodeClientMetrics(batch cephmds.ClientMetrics, flags []byte) (message.Message, error) {
 	if len(batch.Updates) == 0 || len(batch.Updates) > len(clientMetricVersions) {
-		return message.Message{}, messenger.ErrLimitExceeded
+		return message.Message{}, wire.ErrLimit
 	}
 	var e wire.Encoder
 	e.U32(uint32(len(batch.Updates)))

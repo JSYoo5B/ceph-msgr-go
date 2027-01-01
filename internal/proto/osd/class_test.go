@@ -29,7 +29,7 @@ func TestClassCallSourceLiteralEncoding(t *testing.T) {
 	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("read-mode CALL changed request flags")
 	}
-	want := xattrLiteral(t, "0114 00000000 05 09 00 06000000 "+strings.Repeat("00", 21)+" 14000000")
+	want := wireLiteral(t, "0114 00000000 05 09 00 06000000 "+strings.Repeat("00", 21)+" 14000000")
 	if !bytes.Equal(m.Front[113:151], want) || !bytes.Equal(m.Data, []byte("hellosay_helloTester")) {
 		t.Fatalf("CALL union/data differs: %x / %q", m.Front[113:151], m.Data)
 	}

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -16,9 +18,7 @@ import (
 
 // mdsSessionV5 is the OPEN of a Quincy MDS, which ends after the flags.
 func mdsSessionV5() message.Message {
-	m := mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false)
-	m.Version, m.Front = 5, m.Front[:len(m.Front)-4-8]
-	return m
+	return sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, clienttest.Profile(17))
 }
 
 const setattrMode = 1 << 0
@@ -43,20 +43,20 @@ func TestFscryptFieldsNeedReef(t *testing.T) {
 	}{
 		{"Quincy cluster", 17, mdsSessionV5(), true},
 		{"Quincy MDS after the MON upgrade", 18, mdsSessionV5(), true},
-		{"Quincy minimum with a later MDS", 17, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false), true},
-		{"Reef cluster", 18, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false), false},
+		{"Quincy minimum with a later MDS", 17, sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, clienttest.Profile(18)), true},
+		{"Reef cluster", 18, sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, clienttest.Profile(18)), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, peers, ctx := cephfsTestClient(t)
-			core := refOf(c).core
-			core.Mu.Lock()
-			core.MonMap.MinimumRelease = tc.release
-			core.Mu.Unlock()
+			mds := byte(18)
+			if tc.open.Version == 5 {
+				mds = 17
+			}
+			c, peers, ctx := cephfsCluster(t, tc.release, func(p *mdsTestPeer, _ int) { p.serverFeatures = clienttest.Profile(mds).Supported }, nil)
 			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := mdsNextPeer(t, ctx, peers)
 			pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 			peer.next(t)
 			peer.send(t, tc.open)
@@ -167,7 +167,7 @@ func TestFscryptCapsWaitForTheFirstOpen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := mdsNextPeer(t, ctx, peers)
 			short, cancel := context.WithCancel(ctx)
 			pending := mdsStartSession(m, short, SessionOptions{RenewInterval: time.Hour})
 			peer.next(t)
@@ -234,7 +234,7 @@ func TestReconnectRefusesFscryptFlushBeforeSending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := mdsNextPeer(t, ctx, peers)
 	flushes := reconnectTestCapFlushes()
 	flushes[0], flushes[1] = flushes[1], flushes[0]
 	options := SessionOptions{RenewInterval: time.Hour}

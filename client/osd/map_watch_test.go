@@ -188,7 +188,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}
@@ -1097,11 +1097,14 @@ func TestRequestedOSDMapDeliveredBeforeCancellation(t *testing.T) {
 	s := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{})
 	defer s.Fail(messenger.ErrClosed)
 	response := make(chan MapBatch, 1)
-	response <- MapBatch{NewestMap: 17}
 	cancel()
-	got, err := c.awaitRequestedOSDMap(ctx, s, response)
-	if err != nil || got.NewestMap != 17 {
-		t.Fatal(got, err)
+	// Both select arms are ready. Exercise the cancellation fallback too.
+	for range 100 {
+		response <- MapBatch{NewestMap: 17}
+		got, err := c.awaitRequestedOSDMap(ctx, s, response)
+		if err != nil || got.NewestMap != 17 {
+			t.Fatal(got, err)
+		}
 	}
 }
 

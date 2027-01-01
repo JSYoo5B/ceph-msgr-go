@@ -6,20 +6,18 @@ pinned commit; it does not copy the implementation. Generated Ceph configuration
 must come from the official CMake build rather than invented ABI definitions.
 This script performs no socket capture, interception, or product-module edits.
 """
-from native_builder import COMMIT, IMAGE, command, build_sdk
 import argparse
 import hashlib
 import json
 import pathlib
 import re
-import struct
-
-
 from native_features import FEATURES as OSD_MASKS
+from native_builder import COMMIT, HEADER, IMAGE, build_sdk, command
+
+
 FEATURES = OSD_MASKS[9]
 KINDS = ("read", "mutation", "snapshot", "checksum", "pgnls")
 EMPTY_OTEL = bytes.fromhex("01010100000000")
-HEADER = struct.Struct("<QQHHHIHQBHH")
 
 
 def off_sdk_proof(config, cache):

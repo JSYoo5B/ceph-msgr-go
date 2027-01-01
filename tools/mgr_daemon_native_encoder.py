@@ -5,25 +5,17 @@ Use the shared builder for the pinned Ceph CMake configuration,
 then compile a separate wrapper (mgr_daemon_native_encoder.cc) against that
 matching native library. The wrapper produces MMgrBeacon, MMgrMap,
 MMgrDigest, MAuth and MAuthReply vectors with native encoders and checks each
-with a fresh native decoder. Run it in an owned disposable container of the
-pinned image:
+with a fresh native decoder. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <writable-tools-copy>:/tools <image> \
-        python3 /tools/mgr_daemon_native_encoder.py --work /work \
-        --wrapper /tools/mgr_daemon_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/proto/maps/testdata keeps it as
-mgr-daemon-native-provenance.json.
+    python3 tools/native_vectors.py compare mgr_daemon 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat)
 SHAPES = {"beacon-standby": (0x703, 11, 8), "beacon-active": (0x703, 11, 8),
           "mgrmap-populated": (0x704, 1, 1), "mgrmap-empty": (0x704, 1, 1),

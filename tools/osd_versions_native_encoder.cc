@@ -1,6 +1,7 @@
 // Offline nested structures for the Tentacle and Umbrella OSD contracts.
 // Use src/osd/osd_types.cc and src/osd/ECMsgTypes.cc via the corresponding
 // pinned native SDK.
+#include "native_bytes.h"
 #include "osd/ECMsgTypes.h"
 #include "osd/osd_types.h"
 #include "include/ceph_features.h"
@@ -19,12 +20,6 @@ void emit(const std::filesystem::path& file, pg_history_t& source) {
   decoded.decode(p);
   if (!p.end() || decoded.epoch_created != source.epoch_created)
     throw std::runtime_error("native history mismatch");
-  std::ofstream out(file, std::ios::binary);
-  out.exceptions(std::ios::badbit | std::ios::failbit);
-  out << bl.to_str();
-}
-
-void write(const std::filesystem::path& file, const ceph::buffer::list& bl) {
   std::ofstream out(file, std::ios::binary);
   out.exceptions(std::ios::badbit | std::ios::failbit);
   out << bl.to_str();
@@ -61,7 +56,7 @@ void erasure(const std::filesystem::path& root) {
   require(asked.omap_read_from == read.omap_read_from && asked.omap_headers_to_read == read.omap_headers_to_read,
           "native EC read OMAP mismatch");
 #endif
-  write(root / "ec_read", request);
+  native_vector::write_segment(root / "ec_read", request);
 
   ECSubReadReply reply;
   reply.from = pg_shard_t(3, shard_id_t(2));
@@ -91,8 +86,8 @@ void erasure(const std::filesystem::path& root) {
   require(answered.omap_headers_read == reply.omap_headers_read && answered.omap_entries_read == reply.omap_entries_read &&
           answered.omaps_complete == reply.omaps_complete, "native EC reply OMAP mismatch");
 #endif
-  write(root / "ec_read_reply", payload);
-  write(root / "ec_read_reply_data", data);
+  native_vector::write_segment(root / "ec_read_reply", payload);
+  native_vector::write_segment(root / "ec_read_reply_data", data);
 }
 }
 

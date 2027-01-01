@@ -61,13 +61,26 @@ func DecodeReaddir(raw []byte) (cephmds.Readdir, error) {
 	// Each entry has at least a name length, a lease and an inode envelope.
 	n := d.Count(4+6+6, MaxReaddirEntries)
 	r.Flags = d.U16()
-	if n != 0 {
-		r.Entries = make([]cephmds.ReaddirEntry, n)
-	}
-	for i := range r.Entries {
-		r.Entries[i].Name = d.String()
-		r.Entries[i].Lease = decodeLeaseStat(d)
-		r.Entries[i].Inode = decodeInodeStat(d)
+	// A count alone cannot justify allocating all the decoded inodes.
+	for i := 0; i < n && d.Err() == nil; i++ {
+		entry := cephmds.ReaddirEntry{Name: d.String()}
+		if d.Err() != nil {
+			break
+		}
+		entry.Lease = decodeLeaseStat(d)
+		if d.Err() != nil {
+			break
+		}
+		entry.Inode = decodeInodeStat(d)
+		if d.Err() != nil {
+			break
+		}
+		if i == 0 {
+			// A minimal v6 entry occupies over 300 bytes. Use this only as a
+			// capacity hint so the wire layout remains defined by the decoders.
+			r.Entries = make([]cephmds.ReaddirEntry, 0, min(n, len(raw)/300))
+		}
+		r.Entries = append(r.Entries, entry)
 	}
 	if err := d.Done(); err != nil {
 		return cephmds.Readdir{}, err
@@ -77,13 +90,7 @@ func DecodeReaddir(raw []byte) (cephmds.Readdir, error) {
 
 func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	var s cephmds.InodeStat
-	version, compat := d.U8(), d.U8()
-	payload := d.Bytes()
-	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
-	b.Fail(d.Err())
-	if (version < 6 || version > 9) || compat != 1 {
-		b.Fail(wire.ErrVersion)
-	}
+	version, b := clientStruct(d, 6, 9, 1)
 	s.Ino, s.SnapID, s.Rdev, s.Version, s.XattrVersion = b.U64(), b.U64(), b.U32(), b.U64(), b.U64()
 	s.Cap = cephmds.ReplyCap{Caps: b.U32(), Wanted: b.U32(), CapID: b.U64(), Seq: b.U32(), MSeq: b.U32(), Realm: b.U64(), Flags: b.U8()}
 	s.Layout = cephmds.FileLayout{StripeUnit: b.U32(), StripeCount: b.U32(), ObjectSize: b.U32(), CASHash: b.U32(), ObjectStripeUnit: b.U32(), Unused: b.U32(), Pool: int32(b.U32())}
@@ -97,7 +104,7 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	if n != 0 {
 		s.FragTree = make([]cephmds.FragSplit, n)
 	}
-	for i := range s.FragTree {
+	for i := 0; i < len(s.FragTree) && b.Err() == nil; i++ {
 		s.FragTree[i] = cephmds.FragSplit{Frag: b.U32(), Bits: int32(b.U32())}
 	}
 	s.Symlink = b.String()
@@ -106,9 +113,9 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	s.Xattrs = cloneOrNil(b.Bytes())
 	s.InlineVersion = b.U64()
 	s.InlineData = cloneOrNil(b.Bytes())
-	quota := currentStruct(b, 1, 1)
+	quotaVersion, quota := clientStruct(b, 1, 1, 1)
 	s.QuotaMaxBytes, s.QuotaMaxFiles = int64(quota.U64()), int64(quota.U64())
-	b.Fail(quota.Done())
+	codec.End(b, quotaVersion, 1, quota)
 	s.Layout.PoolNamespace = b.String()
 	s.BTime, s.ChangeAttr = decodeTime(b), b.U64()
 	s.DirPin = int32(b.U32())
@@ -129,36 +136,36 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 			b.Fail(wire.ErrVersion)
 		}
 		s.OptionalMetadata = cloneOrNil(b.Bytes())
-		if version == 9 {
+		if version >= 9 {
 			id := b.U64()
 			s.SubvolumeID = &id
 		}
 	}
-	d.Fail(b.Done())
+	codec.End(d, version, 9, b)
 	return s
 }
 
 func decodeDirStat(d *wire.Decoder) cephmds.DirStat {
-	b := currentStruct(d, 1, 1)
+	bVersion, b := clientStruct(d, 1, 1, 1)
 	s := cephmds.DirStat{Frag: b.U32(), Auth: int32(b.U32())}
 	n := b.Count(4, MaxTraceDistribution)
 	if n != 0 {
 		s.Distribution = make([]int32, n)
 	}
-	for i := range s.Distribution {
+	for i := 0; i < len(s.Distribution) && b.Err() == nil; i++ {
 		s.Distribution[i] = int32(b.U32())
 		if i > 0 && s.Distribution[i] <= s.Distribution[i-1] {
 			b.Fail(ErrRequest) // std::set is strictly ordered
 		}
 	}
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 1, b)
 	return s
 }
 
 func decodeLeaseStat(d *wire.Decoder) cephmds.LeaseStat {
-	b := currentStruct(d, 2, 1)
+	bVersion, b := clientStruct(d, 2, 2, 1)
 	s := cephmds.LeaseStat{Mask: b.U16(), DurationMS: b.U32(), Seq: b.U32(), AlternateName: cloneOrNil(b.Bytes())}
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 2, b)
 	return s
 }
 
@@ -173,13 +180,7 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 			break
 		}
 		// src/common/snap_types.cc in v21.2.2 appends a flags word.
-		version, compat := d.U8(), d.U8()
-		payload := d.Bytes()
-		b := wire.NewDecoderLimit(payload, uint32(len(payload)))
-		b.Fail(d.Err())
-		if (version != 1 && version != 2) || compat != 1 {
-			b.Fail(wire.ErrVersion)
-		}
+		version, b := clientStruct(d, 1, 2, 1)
 		r := cephmds.SnapRealm{Ino: b.U64(), Created: b.U64(), Parent: b.U64(), ParentSince: b.U64(), Seq: b.U64()}
 		snaps, prior := b.U32(), b.U32()
 		if snaps > MaxRealmSnaps || prior > MaxRealmSnaps || (uint64(snaps)+uint64(prior))*8 > uint64(b.Remaining()) {
@@ -188,11 +189,11 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 		}
 		r.Snaps, r.PriorParentSnaps = readU64s(b, snaps), readU64s(b, prior)
 		r.LastModified, r.ChangeAttr = decodeTime(b), b.U64()
-		if version == 2 {
+		if version >= 2 {
 			flags := b.U32()
 			r.Flags = &flags
 		}
-		d.Fail(b.Done())
+		codec.End(d, version, 2, b)
 		realms = append(realms, r)
 	}
 	if err := d.Done(); err != nil {
@@ -222,7 +223,7 @@ func DecodeXattrs(raw []byte) (map[string][]byte, error) {
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	n := d.Count(8, 1<<20)
 	out := make(map[string][]byte, n)
-	for range n {
+	for i := 0; i < n && d.Err() == nil; i++ {
 		k, v := d.String(), d.Bytes()
 		if _, exists := out[k]; exists {
 			d.Fail(ErrRequest)

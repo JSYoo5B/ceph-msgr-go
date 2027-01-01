@@ -87,7 +87,7 @@ func validateSetChunkOperation(op Operation, limit uint32) (uint64, uint64, erro
 }
 
 func setChunkDataBytes(in SetChunkInput) uint64 {
-	return 8 + 8 + copyFromLocatorBytes(in.Target) + 4 + uint64(len(in.TargetObject)) + 8
+	return 8 + 8 + locatorWireSize(in.Target) + 4 + uint64(len(in.TargetObject)) + 8
 }
 
 func appendSetChunkData(data []byte, in SetChunkInput) []byte {

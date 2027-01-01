@@ -307,3 +307,42 @@ func checkFrameRead(t *testing.T, r *Reader) {
 		t.Fatal("frame changed on re-encoding", err)
 	}
 }
+
+// TestNativeSecureFrames compares both directions with fresh revision 1
+// FrameAssembler instances using the first transmit nonce of the test secret.
+func TestNativeSecureFrames(t *testing.T) {
+	raw, err := os.ReadFile("testdata/secure-frames-native-provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proof struct{ Fixtures map[string]string }
+	if err = json.Unmarshal(raw, &proof); err != nil || len(proof.Fixtures) != 2 {
+		t.Fatal("native frames", err)
+	}
+	for name, count := range map[string]int{"1": 1, "3": 3} {
+		t.Run(name, func(t *testing.T) {
+			f := Frame{Tag: Message}
+			for i := 0; i < count; i++ {
+				f.Segments = append(f.Segments, bytes.Repeat([]byte{byte('a' + i)}, 41+i))
+			}
+			key, nonce := testKeyNonce()
+			want := decodeHex(t, proof.Fixtures[name])
+			var out bytes.Buffer
+			w := NewWriter(&out, 0)
+			if err := w.EnableSecure(key, nonce); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Write(f); err != nil || !bytes.Equal(out.Bytes(), want) {
+				t.Fatalf("secure frame differs: %v, got %x, want %x", err, out.Bytes(), want)
+			}
+			r := NewReader(bytes.NewReader(want), 0)
+			if err := r.EnableSecure(key, nonce); err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.Read()
+			if err != nil || got.Tag != f.Tag || !reflect.DeepEqual(got.Segments, f.Segments) {
+				t.Fatal("native secure frame", err, got)
+			}
+		})
+	}
+}

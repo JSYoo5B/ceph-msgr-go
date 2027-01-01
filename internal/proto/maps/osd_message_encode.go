@@ -55,5 +55,5 @@ func EncodeOSDMessage(m cephmaps.OSDMessage, limit uint32) (message.Message, err
 	e.U32(m.OldestMap)
 	e.U32(m.NewestMap)
 	e.U32(0)
-	return message.Message{Type: osdMapMessage, Version: 4, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }

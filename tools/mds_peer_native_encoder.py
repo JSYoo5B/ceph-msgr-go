@@ -13,26 +13,17 @@ cap_reconnect_t, client_metadata_t, feature_bitset_t, metric_spec_t,
 inode_backpointer_t, MDSMap) are compiled into libceph-common from
 mds/mdstypes.cc, mds/inode_backtrace.cc and mds/MDSMap.cc, so the wrapper
 links ceph-common alone; MMDSCacheRejoin.h's CInode and CDir includes are
-compiled but none of their out-of-line members is referenced. Run it in an
-owned disposable container of the pinned image, with a writable tools mount
-(the bootstrap touches its wrapper):
+compiled but none of their out-of-line members is referenced. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mds_peer_native_encoder.py --work /work \\
-        --wrapper /tools/mds_peer_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/mds/testdata keeps it as
-mds-peer-native-provenance.json.
+    python3 tools/native_vectors.py compare mds_peer 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat, priority, header tid)
 SHAPES = {"resolve": (0x200, 1, 1, 127, 0), "resolve-ack": (0x201, 1, 1, 127, 0),
           "cache-rejoin-strong": (0x202, 2, 1, 127, 0), "cache-rejoin-ack": (0x202, 2, 1, 127, 0),

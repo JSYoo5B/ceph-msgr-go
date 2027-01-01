@@ -93,7 +93,7 @@ type mdsPeerDecoded struct {
 func decodeMDSPeer(limit uint32) func(*messenger.Link, messenger.LinkIdentity, message.Message) (any, error) {
 	return func(_ *messenger.Link, _ messenger.LinkIdentity, m message.Message) (any, error) {
 		if m.Type == ceph.MDSMapMessage {
-			decoded, err := mdsproto.DecodeMDSMapMessage(m, limit)
+			decoded, err := mdsproto.DecodePeerMDSMapMessage(m, limit)
 			if err != nil {
 				return nil, malformed(err)
 			}

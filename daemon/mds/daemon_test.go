@@ -6,15 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"fmt"
 	"math"
 	"net/netip"
 	"os"
@@ -24,6 +16,16 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -108,7 +110,7 @@ func testMonCommandReply(transaction uint64, result int32, status string, output
 	e.U32(uint32(result))
 	e.String(status)
 	e.U32(0)
-	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
+	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: transaction, Front: e.Data, Data: output}
 }
 
 func nextMDS(t *testing.T, next func(context.Context) (ControlMessage, error)) ControlMessage {
@@ -379,7 +381,7 @@ func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 	d := dialTestMDS(t, f, nil)
 	c := f.Next(t)
 	for _, refused := range []uint64{math.MaxInt32 + 1, 1 << 40} {
-		if err := d.SetMessengerName(refused); err == nil {
+		if err := d.SetMessengerName(refused); err == nil || !strings.Contains(err.Error(), "neither RankNone, a rank nor the daemon") {
 			t.Fatal("messenger name accepted", refused)
 		}
 	}
@@ -521,4 +523,26 @@ func TestMonitorStateDuringReplacement(t *testing.T) {
 		m := d.State().Monitor
 		return m.Generation, m.Features, m.Ready
 	})
+}
+
+func TestDaemonMinimumRelease(t *testing.T) {
+	for _, major := range []byte{19, 20, 21} {
+		t.Run(fmt.Sprint(major), func(t *testing.T) {
+			f := newFakeMDSMon(t)
+			f.SetRelease(major)
+			d, err := Dial(daemontest.Bounded(t), mdsTestOptions(f))
+			if d != nil {
+				defer func() { _ = d.Close() }()
+			}
+			if major < 20 {
+				if !errors.Is(err, ceph.ErrRelease) || d != nil {
+					t.Fatal("unsupported MON minimum", err)
+				}
+				return
+			}
+			if err != nil || d.Identity().GlobalID != f.Gids[0] {
+				t.Fatal("daemon admission", err)
+			}
+		})
+	}
 }
