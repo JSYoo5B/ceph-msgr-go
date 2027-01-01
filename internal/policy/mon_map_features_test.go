@@ -9,10 +9,10 @@ import "testing"
 func TestMONMapFeaturesKeepImplementedCapabilitiesScoped(t *testing.T) {
 	const mapBits = uint64(1<<9 | 1<<11 | 1<<13)
 	const objectLocator = uint64(1 << 8)
-	// MON additions to the default client profile. CRUSH_V2 (36) is the one admission bit
-	// also sent to OSDs, because erasure-code rules make both peers require it.
+	// MON additions to the default client profile. CRUSH_V2 (36) and SERVER_REEF (31) are
+	// also sent to OSDs for EC rules and primary overrides.
 	const admission = uint64(1<<18 | 1<<21 | 1<<25 | 1<<30 | 1<<39 | 1<<41 | 1<<48 | 1<<58)
-	const crushV2 = uint64(1 << 36)
+	const sharedAdmission = uint64(1<<36 | 1<<31)
 	// Unsupported client features and encoder sentinels.
 	const unimplemented = uint64(1<<10 | 1<<12 | 1<<38 | 1<<43 | 1<<56 | 1<<62 | 1<<63)
 	for _, test := range []struct {
@@ -20,9 +20,9 @@ func TestMONMapFeaturesKeepImplementedCapabilitiesScoped(t *testing.T) {
 		role uint8
 		want uint64
 	}{
-		{"MON", 1, Features | admission | crushV2 | mapBits},
+		{"MON", 1, Features | admission | sharedAdmission | mapBits},
 		{"MGR", 16, Features},
-		{"OSD", 4, Features | objectLocator | mapBits | crushV2},
+		{"OSD", 4, Features | objectLocator | mapBits | sharedAdmission},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := featuresForRole(test.role)
@@ -34,10 +34,10 @@ func TestMONMapFeaturesKeepImplementedCapabilitiesScoped(t *testing.T) {
 			}
 		})
 	}
-	if featuresForRole(16)&crushV2 != 0 {
+	if featuresForRole(16)&sharedAdmission != 0 {
 		t.Fatal("CRUSH_V2 admission bit reached the MGR role")
 	}
-	if Features&mapBits != 0 || Features&admission != 0 || Features&crushV2 != 0 {
+	if Features&mapBits != 0 || Features&admission != 0 || Features&sharedAdmission != 0 {
 		t.Fatal("MON-specific additions changed the common feature mask")
 	}
 }

@@ -4,6 +4,7 @@
 A native test names the cluster it needs in its doc comment. One line is one run:
 
   //ceph:cluster key_type=aes osd=1     run this test on such a cluster
+  //mixed:cluster ceph=19.2.8 peers_ceph=17.2.8   run on two pinned releases
   //ceph:suite ip_family=6              run every test that such a cluster can serve
   func TestCephNameIntegration(t *testing.T) {
 
@@ -44,6 +45,7 @@ asks for it and however many others there are.
 A selection is a list of words. Each is one of
 
   smoke           a short test of every area
+  mixed           the automatic mixed clusters with this MON patch
   all             everything that is not manual
   osd, rbd, ...   the tests of this area
   TestCephOSD*    a test name or a pattern of names, manual tests included
@@ -123,12 +125,53 @@ CHANGED_CASES = 25   # of changed test files in one push; a test of the suites n
 
 # --- What exists -----------------------------------------------------------
 
+def mixed_patches(words):
+    """Resolve the two pinned images against the full CI patches, leaving probes alone."""
+    roles = {key: value for key, value in words.items() if key.endswith("_ceph")}
+    if not roles and "ceph" not in words:
+        return {}
+    primary = words.get("ceph")
+    if not roles or primary not in IMAGES:
+        raise ValueError("a mixed cluster needs a pinned ceph= and a peer")
+    for role, patch in roles.items():
+        if patch not in IMAGES or role not in {"peers_ceph", "mgr_ceph", "osd_ceph", "mds_ceph", "oracle_ceph",
+                                               "destination_ceph", "rgw_ceph", "upgrade_ceph"}:
+            raise ValueError("unknown mixed image %s=%s" % (role, patch))
+        gap = number(primary) - number(patch)
+        if abs(gap) > 2 or gap < 0 and role not in {"destination_ceph", "upgrade_ceph", "oracle_ceph"}:
+            raise ValueError("unsupported %s=%s with MON %s" % (role, patch, primary))
+    if "destination_ceph" in roles and (len(roles) != 1 or words.get("capabilities") != "rbd-mirror"
+                                        or min(map(number, (primary, roles["destination_ceph"]))) < 19):
+        raise ValueError("a second site requires the Squid or later RBD mirror checkpoint")
+    if "rgw_ceph" in roles and (len(roles) != 1 or words.get("rgw_native") != "1" or number(roles["rgw_ceph"]) < 19):
+        raise ValueError("a separate gateway requires an RGW checkpoint on Squid or later")
+    if "upgrade_ceph" in roles and (len(roles) != 1 or number(primary) not in (17, 19)
+                                    or number(roles["upgrade_ceph"]) != number(primary) + 2):
+        raise ValueError("unsupported upgrade path")
+    if len({primary, *roles.values()}) != 2:
+        raise ValueError("a mixed case must name two different patches")
+    # Follow the full patch of each family when CI advances independently
+    # of the retained encoder pins. A manual run can still name the old pin.
+    def current(patch):
+        return max((r for r in RELEASES if number(r) == number(patch) and r in IMAGES), key=version, default=patch)
+    resolved = {key: current(value) for key, value in {"ceph": primary, **roles}.items()}
+    if len(set(resolved.values())) != 2:
+        raise ValueError("mixed images resolve to the same patch")
+    return resolved
+
+
 class Case:
     """One test on one cluster, or one suite."""
     def __init__(self, test, path, suite, words, needs=0, since=0):
         self.test, self.path, self.suite = test, path, suite
         self.name = " ".join([test, *(["suite"] if suite else []), *words])
         self.words = dict(word.split("=", 1) for word in words)
+        self.mixed = mixed_patches(self.words)
+        if self.mixed and "manual" in self.words:
+            self.mixed = {key: self.words[key] for key in self.mixed}
+        elif self.mixed:
+            self.words.update(self.mixed)
+            self.name = " ".join([test, *("%s=%s" % item for item in self.words.items())])
         self.area = area_of(path)
         self.kinds = [kind for start, kind in SUITE_KINDS.items() if any(word.startswith(start) for word in words)]
         self.manual = "manual" in self.words
@@ -137,7 +180,8 @@ class Case:
         self.needs = needs                                               # of the test itself, by NeedsCeph
 
     def runs_on(self, release):
-        return self.area in areas_on(release) and self.since <= number(release)
+        return (self.area in areas_on(release) and self.since <= number(release)
+                and self.words.get("ceph", release) == release)
 
 
 # A test without a //ceph: line, which runs in the clusters of others.
@@ -215,6 +259,12 @@ def is_native(name):
     return re.fullmatch(r"Test(Ceph|RGWNative)\w*Integration", name) is not None
 
 
+# Comment workflows parse PR sources with the base branch's planner.
+# Keep mixed pairs out of the grammar of single-release planners.
+DIRECTIVE = re.compile(r"^//(?:ceph|mixed):", re.MULTILINE)
+DECLARATION = re.compile(r"^//(ceph|mixed):(cluster|suite)((?: \w+=\S+)*)$", re.MULTILINE)
+
+
 def find_cases():
     """({name: Case}, {test: Other})"""
     cases, others = {}, {}
@@ -225,22 +275,26 @@ def find_cases():
         if len(limits) != source.count("NeedsCeph(") or not all(map(is_native, limits)):
             raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
         since = DAEMON_ROLES_SINCE if path.startswith("daemon/") or USES_DAEMON_ROLE.search(source) else 0
-        lines = len(re.findall("^//ceph:", source, re.MULTILINE))
+        lines = len(DIRECTIVE.findall(source))
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
             needs = first_release(limits.get(name))
-            found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
-            if len(found) != len(re.findall("^//ceph:", doc, re.MULTILINE)) or found and not is_native(name):
-                raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
+            found = DECLARATION.findall(doc)
+            if len(found) != len(DIRECTIVE.findall(doc)) or found and not is_native(name):
+                raise ValueError("%s: %s has a wrong cluster or suite declaration" % (path, name))
             lines -= len(found)
-            for kind, words in found:
+            for namespace, kind, words in found:
                 case = Case(name, path, kind == "suite", words.split(), needs, since)
+                if bool(case.mixed) != (namespace == "mixed"):
+                    raise ValueError("%s: %s needs //%s:cluster" % (path, name, "mixed" if case.mixed else "ceph"))
+                if case.mixed and (case.suite or not case.runs_on(case.words["ceph"]) or case.needs > number(case.words["ceph"])):
+                    raise ValueError("unsupported mixed cluster " + case.name)
                 if case.name in cases:
                     raise ValueError("%s: %s is declared twice" % (path, case.name))
                 cases[case.name] = case
             if is_native(name) and not found:
                 others[name] = Other(path, needs)
         if lines:
-            raise ValueError(path + ": a //ceph: line belongs to no native test")
+            raise ValueError(path + ": a cluster or suite declaration belongs to no native test")
     return cases, others
 
 
@@ -261,6 +315,8 @@ def select(words, cases, others, release=DEFAULT):
         named, late = [], set()
         if word == "smoke":
             found = [name for name, case in cases.items() if is_smoke(case) and case.area in areas]
+        elif word == "mixed":
+            found = [name for name, case in cases.items() if case.mixed and not case.manual and case.area in areas]
         elif word == "all":
             found = [name for name, case in cases.items() if not case.manual and case.area in areas]
         elif word.startswith("Test"):
@@ -311,7 +367,7 @@ def cases_running(test, path, cases, release=DEFAULT):
     """The cases for a test without a //ceph: line: those whose run= matches it,
     or else the suites of its area. Only those that start by this release count, so
     the suites have the test where every case that names it starts later."""
-    started = [case for case in cases.values() if case.since <= number(release)]
+    started = [case for case in cases.values() if not case.mixed and case.since <= number(release)]
     return [case for case in started if not case.manual and re.search(case.words.get("run", "(?!)"), test)] \
         or [case for case in started if case.suite and case.area == area_of(path)]
 
@@ -324,7 +380,7 @@ def tests_served(case, cases, others, release=DEFAULT):
 
 
 def is_smoke(case):
-    return SMOKE.fullmatch(case.test) is not None and not case.suite
+    return not case.mixed and SMOKE.fullmatch(case.test) is not None and not case.suite
 
 
 def select_changed(paths, cases, others, release=DEFAULT):
@@ -356,6 +412,22 @@ def select_changed(paths, cases, others, release=DEFAULT):
               "Ask for more with /ci require." % (len(own), CHANGED_CASES), file=sys.stderr)
         own = {sample: own[sample]}
     return {**chosen, **own}
+
+
+def changed_plan(paths, cases, others, releases):
+    """Add only matching mixed rows, including those outside the smoke release."""
+    chosen = {release: select_changed(paths, cases, others, release) for release in releases}
+    fixture = next((path for path in paths if not is_document(path) and
+                    (path.startswith(("integration/fixture/", "internal/testcluster/"))
+                     or path in {"integration/cluster.sh", "integration/osd-fixture.sh", "tools/native_env.py"})), None)
+    for name, case in cases.items():
+        if not case.mixed or case.manual:
+            continue
+        shared = next((other.path for test, other in others.items()
+                       if other.path in paths and re.search(case.words.get("run", "(?!)"), test)), None)
+        if fixture or shared or case.path in paths:
+            chosen.setdefault(case.words["ceph"], {})[name] = fixture or shared or case.path
+    return chosen
 
 
 def native_areas(cases, others, release):
@@ -446,7 +518,14 @@ def changed_paths(base):
 
 def job(names, title, release, runner=RUNNER):
     """One job. It prints this, so it holds all that a rerun needs."""
-    return {"name": title, "cases": sorted(names), "release": release, "runner": runner}
+    names = sorted(names)
+    # Periodic jobs can sample several topics. Keep every peer patch
+    # visible even when the job did not come through split().
+    peers = {value for name in names for key, _, value in (word.partition("=") for word in name.split())
+             if key.endswith("_ceph") and value != release and value not in title}
+    if peers:
+        title += " with " + ", ".join(sorted(peers, key=version))
+    return {"name": title, "cases": names, "release": release, "runner": runner}
 
 
 def topics(paths):
@@ -473,6 +552,8 @@ def split(chosen, cases, release, runner=RUNNER):
     for name in chosen:
         case = cases[name]
         topic = " ".join([case.area, "suites", *case.kinds]) if case.suite else named[case.path]
+        if case.mixed:
+            topic += " with " + next(v for v in case.mixed.values() if v != release)
         members["%s (%s)" % (topic, case.words.get("connection_mode", "secure"))].append(name)
     return [job(names, title, release, runner) for title, names in sorted(members.items())]
 
@@ -660,11 +741,24 @@ def fresh_directory(release):
     return Path(directory)
 
 
+def pull_images(entry, cases):
+    release = entry["release"]
+    patches = {release}
+    for name in entry["cases"]:
+        case = cases[name]
+        if case.mixed:
+            if case.words["ceph"] != release:
+                raise ValueError("job for %s contains a mixed case for %s" % (release, case.words["ceph"]))
+            patches.update(case.mixed.values())
+    for patch in sorted(patches):
+        pull(IMAGES.get(patch, "quay.io/ceph/ceph:v" + patch))
+
+
 def run(entry, cases, others, output=None, *, local=False):
     """Run one job. Returns the problems, one line each."""
     release = entry["release"]
     ends = float("inf") if local else time.time() + JOB_MINUTES * 60
-    pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
+    pull_images(entry, cases)
     evidence = Path(output).resolve().parent if output else fresh_directory(release)
     before, records, problems = docker_resources(), {}, []
     directories = evidence_names(entry["cases"], cases)
@@ -729,7 +823,7 @@ def main(argv=None):
     for command, text in (("list", "print the chosen tests"), ("plan", "print the jobs of a CI run"),
                           ("run", "run the chosen tests here")):
         child = commands.add_parser(command, help=text)
-        child.add_argument("words", nargs="*", help="smoke, all, an area, or a test name pattern")
+        child.add_argument("words", nargs="*", help="smoke, mixed, all, an area, or a test name pattern")
         child.add_argument("--release", action="append", help="Ceph release, or all for %s; default %s" % (", ".join(RELEASES), DEFAULT))
         if command != "run":
             child.add_argument("--changed", metavar="BASE", help="what a pull request onto BASE runs")
@@ -774,7 +868,7 @@ def main(argv=None):
     try:
         if args.command != "run" and args.changed:
             paths = changed_paths(args.changed)
-            chosen = {release: select_changed(paths, cases, others, release) for release in releases}
+            chosen = changed_plan(paths, cases, others, releases)
             for release, names in chosen.items():
                 summary = plan_summary(paths, cases, others, names, release)
                 if summary and args.command == "list":

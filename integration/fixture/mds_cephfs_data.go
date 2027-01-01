@@ -722,7 +722,7 @@ func (c *fixtureCluster) mdsCephFSDataJournal() error {
 		native = "client.mds-cephfs-data-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-data-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "mutations": x.mutations,
 		"current_mds": x.current, "owned_session_addresses": x.owned, "restart": x.restart, "runtime": x.runtime, "baseline_config": x.baselineConfig, "flush_journal": x.flushJournal,
 		"osd_drop": x.osdDrop, "osd_drop_history": x.osdDropHistory, "osd_restart": x.osdRestart,
@@ -783,7 +783,7 @@ func (c *fixtureCluster) prepareMDSCephFSData(ctx context.Context, out string) e
 	}
 	goCaps, nativeCaps := mdsCephFSDataGoCaps(s.name), mdsCephFSDataNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-data-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
 		"client_identity": c.profile.mdsCephFSDataIdentity, "native_identity": "client.mds-cephfs-data-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD}, "native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
 		"plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "baseline_config": x.baselineConfig, "data_pool": x.dataPool, "data_pool_name": x.dataPoolName, "dir_layout": x.plan.layout(x.dataPoolName),
@@ -846,7 +846,7 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSDataResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
+	result := mdsCephFSDataResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
 		FSCID: s.oracle.FSCID, FSName: s.name, Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation, Restart: x.restart}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1062,6 +1062,14 @@ type mdsCephFSDataCleanup struct {
 	Errors                []string `json:"errors,omitempty"`
 }
 
+// A stalled MDS must leave time to lift the OSD drop, restart a stopped
+// OSD and collect the reader. Each step still observes the job deadline.
+func (receipt *mdsCephFSDataCleanup) restoreStep(ctx context.Context, bound time.Duration, restore func(context.Context, *mdsCephFSDataCleanup) error) error {
+	call, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	return restore(call, receipt)
+}
+
 // finishMDSCephFSData runs once, inside the cached MDS fresh cleanup and
 // before the owned filesystem is removed. It reports residual owned
 // sessions, reads the namespace back natively (the test removes the
@@ -1079,11 +1087,8 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 	parent := ctx
 	ctx, stop := context.WithTimeout(parent, mdsDataBound)
 	defer stop()
-	receipt := mdsCephFSDataCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
+	receipt := mdsCephFSDataCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
@@ -1091,19 +1096,15 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 		}
 	}
 
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt))
 	if x.baselineReady {
-		restore, cancel := context.WithTimeout(ctx, mdsRestoreBound)
-		fail(c.mdsCephFSDataRestoreRuntime(restore, &receipt))
-		// The OSD override is restored before any native namespace readback.
-		fail(c.mdsCephFSDataRestoreOSDDrop(restore, &receipt))
-		cancel()
+		fail(receipt.restoreStep(ctx, mdsRestoreBound, c.mdsCephFSDataRestoreRuntime))
+		fail(receipt.restoreStep(ctx, mdsRestoreBound, c.mdsCephFSDataRestoreOSDDrop))
 		receipt.OSDDropHistory = x.osdDropHistory
 		// A stopped OSD is started again before any native readback.
-		fail(c.mdsCephFSDataRestoreOSDRestart(ctx, &receipt))
+		fail(receipt.restoreStep(ctx, mdsDataRestartBound, c.mdsCephFSDataRestoreOSDRestart))
 		// A background reader ends before any other native work.
-		reader, stopReader := context.WithTimeout(ctx, mdsReaderBound)
-		fail(x.reader.awaitCleanup(reader, &receipt))
-		stopReader()
+		fail(receipt.restoreStep(ctx, mdsReaderBound, x.reader.awaitCleanup))
 		check, stopCheck := context.WithTimeout(ctx, mdsCheckBound)
 		c.checkDataNamespace(check, &receipt, fail)
 		stopCheck()

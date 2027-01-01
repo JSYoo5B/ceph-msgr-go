@@ -41,7 +41,7 @@ func TestCephTellIntegration(t *testing.T) {
 	for _, role := range []string{"mon", "mgr"} {
 		data, err := os.ReadFile(filepath.Join(controlDir, "tell-oracle-"+role+".json"))
 		var version tellVersion
-		if err != nil || json.Unmarshal(data, &version) != nil || !testcluster.FixtureRelease(t).Names(version.Version, version.Release) || version.ReleaseType == "" {
+		if err != nil || json.Unmarshal(data, &version) != nil || !testcluster.ReleaseOf(t, role).Names(version.Version, version.Release) || version.ReleaseType == "" {
 			t.Fatal("independent native tell version oracle failed", role, err)
 		}
 		oracles[role] = version

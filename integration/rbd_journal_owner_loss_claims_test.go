@@ -112,8 +112,13 @@ func rbdJournalForcedBreakSample() *rbdJournalLostAppendRecord {
 			"force-break": free(clone("observe-recorded", "force-break")), "observe-fenced": free(clone("observe-recorded", "observe-fenced")),
 			"checkpoint": base.Views["checkpoint"]},
 		ExpectedHeadBefore: hash("a"), ExpectedHeadAfter: hash("b"), ExpectedCommitAfter: slices.Clone(base.ExpectedCommitAfter)}
+	// This gate observed the append and the fenced probe without ever
+	// being armed. No reply or transaction was selected for withholding.
 	r.Gate = base.Gate
-	r.Gate.Bound, r.Gate.Connections, r.Gate.LargeWrites = false, 1, 0
+	r.Gate.Bound, r.Gate.BoundConnection, r.Gate.BoundWriteBytes = false, 0, 0
+	r.Gate.Held, r.Gate.Transaction, r.Gate.Sequence = nil, nil, nil
+	r.Gate.MarkedRequests, r.Gate.MarkedConnections = new(int), nil
+	r.Gate.Connections, r.Gate.LargeWrites = 1, 2
 	fenced := func(label string) rbdLockOwnerLossAttempt {
 		return rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", ErrorCode: -108, Error: "ceph: OSD result code -108", Submission: osd.Submission{Transaction: 12}}
 	}
@@ -329,6 +334,7 @@ func TestRBDJournalForcedBreakClaims(t *testing.T) {
 		delete(r.Views, "takeover")
 		r.OwnerLoss.Takeover = nil
 		if stage == "observe-appended" {
+			r.Gate.LargeWrites = 1
 			delete(r.Views, "force-break")
 			delete(r.Views, "observe-fenced")
 			r.OwnerLoss.Break, r.OwnerLoss.PingBefore, r.OwnerLoss.Fenced, r.OwnerLoss.Probe, r.OwnerLoss.FencedEpoch = nil, nil, nil, nil, 0
@@ -463,6 +469,37 @@ func TestRBDJournalForcedBreakClaims(t *testing.T) {
 		mutate(r)
 		if len(rbdJournalLostAppendClaims(r, "takeover")) == 0 {
 			t.Errorf("contradictory forced-break record accepted: %s", name)
+		}
+	}
+}
+
+func TestRBDJournalForcedBreakMissingEvidence(t *testing.T) {
+	type record = rbdJournalLostAppendRecord
+	for _, tc := range []struct {
+		reason string
+		change func(*record)
+	}{
+		{"transmission: gate state missing", func(r *record) { r.Gate = nil }},
+		{"transmission: counted 7 large writes", func(r *record) { r.Gate.LargeWrites = 7 }},
+		{"transmission: invalid gate observation", func(r *record) { r.Gate.Error = "frame" }},
+		{"transmission: the subject's requests did not stay", func(r *record) { r.Gate.Bound = true }},
+		{"observe-appended: journal object 1 changed", func(r *record) { r.Views["observe-appended"].ObjectSizes[1]++ }},
+		{"observe-appended: native observation missing", func(r *record) { delete(r.Views, "observe-appended") }},
+		{"identity: entry or client identity incomplete", func(r *record) { r.WatchCookie = 0 }},
+		{"identity: the subject's lock record address is missing", func(r *record) { r.OwnerLoss.LockerAddress = "" }},
+		{"observe-locked: journal objects changed", func(r *record) { r.Views["observe-locked"].ObjectSizes[0]++ }},
+	} {
+		for i, stage := range rbdJournalForcedBreakStages {
+			r := rbdJournalForcedBreakSample()
+			r.Order = r.Order[:slices.Index(r.Order, stage)+1]
+			if i == 0 {
+				r.Gate.LargeWrites = 1
+			}
+			tc.change(r)
+			problems := rbdJournalLostAppendClaims(r, stage)
+			if !slices.ContainsFunc(problems, func(s string) bool { return strings.HasPrefix(s, tc.reason) }) {
+				t.Errorf("%s: want %s, got %v", stage, tc.reason, problems)
+			}
 		}
 	}
 }

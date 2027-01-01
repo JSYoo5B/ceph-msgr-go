@@ -400,7 +400,7 @@ type nativeMDSCephFSDataObject struct {
 // checks independently compare the OSD sequence with the MDS snap context.
 func matchesNativeSnapSequence(t testing.TB, seq *uint64, want uint64) bool {
 	t.Helper()
-	if testcluster.FixtureRelease(t).Number < 19 {
+	if testcluster.ReleaseOf(t, "oracle").Number < 19 {
 		return seq == nil
 	}
 	return seq != nil && *seq == want
@@ -583,7 +583,7 @@ func (x *mdsCephFSDataControl) request(ctx context.Context, action string, argum
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if !testcluster.FixtureSource(result.Source) || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
+	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
 		result.FSID != f.FSID || result.FSCID != f.FSCID || result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS data receipt scope differs: %s", result.Error)
 	}
@@ -1145,7 +1145,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	sc.plan, sc.fsName = sc.oracle.Plan, fresh.FSName
 	sc.layout = cephfsStriping{sc.plan.StripeUnit, sc.plan.StripeCount, sc.plan.ObjectSize}
 	sc.wantLayout = fmt.Sprintf("stripe_unit=%d stripe_count=%d object_size=%d pool=%s", sc.plan.StripeUnit, sc.plan.StripeCount, sc.plan.ObjectSize, sc.oracle.DataPoolName)
-	if !testcluster.FixtureSource(sc.oracle.Source) || len(sc.oracle.Token) != 32 || sc.oracle.Token != fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != fresh.FSID ||
+	if !fresh.matchesSources(t, sc.oracle.Source) || len(sc.oracle.Token) != 32 || sc.oracle.Token != fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != fresh.FSID ||
 		sc.oracle.FSCID != fresh.FSCID || sc.oracle.FSName != sc.fsName || sc.oracle.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" || fresh.MDS.Nonce == 0 ||
 		sc.identity != "client.mds-cephfs-data-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity || sc.oracle.NativeIdentity != "client.mds-cephfs-data-native-"+sc.oracle.Token ||
 		sc.oracle.ClientCaps["mon"] != "allow r" || sc.oracle.ClientCaps["mds"] != "allow rw fsname="+sc.fsName || sc.oracle.ClientCaps["osd"] != "allow rw tag cephfs data="+sc.fsName ||
@@ -1223,7 +1223,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, sc.oracle, sc.target, sc.gid, sc.client.Snapshot().AddressNonce, sc.requests, sc.files, objects, snapshot, sc.facts, sc.findings, sc.nativeControl.receipts,
+		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.target, sc.gid, sc.client.Snapshot().AddressNonce, sc.requests, sc.files, objects, snapshot, sc.facts, sc.findings, sc.nativeControl.receipts,
 			[2]uint32{sc.dials.MDS.Load(), sc.dials.OSD.Load()}, sc.caseTimes, time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")
@@ -4104,35 +4104,25 @@ func (sc *dataScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 10 {
-		_, n = sc.observe(t)
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t)
+		return session
+	})
 	sc.facts["release"] = map[string]any{"items": items, "barrier": barrier, "num_caps": samples}
-	if n.Caps != 0 {
-		t.Fatal("native num_caps did not reach zero after the release", samples)
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
 	}
+
 	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
 	closeErr := sc.session.Close(closing)
 	stopClose()
 	if closeErr != nil || sc.session.Status().State != mds.SessionClosed {
 		t.Fatal("Close was not confirmed by the MDS", closeErr, sc.session.Err())
 	}
-	select {
-	case <-sc.agent.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("capability agent did not observe the session end")
-	}
+
 	if r, _ := sc.observe(t); r.session(sc.gid) != nil {
 		t.Fatal("closed session remains in the native session map")
 	}
-	s := sc.agent.snapshot()
-	if len(s.Errors) != 0 || s.Pending != 0 {
-		t.Fatal("capability agent ended with errors or unapplied pushes", s.Errors, s.Pending)
-	}
+	sc.agent.checkEnd(t, mds.ErrSessionClosed)
 	sc.facts["dials"] = map[string]any{"mds": sc.dials.MDS.Load(), "osd": sc.dials.OSD.Load(), "mds_dials": sc.dials.attempts()}
 }

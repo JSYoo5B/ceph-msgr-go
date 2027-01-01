@@ -983,7 +983,7 @@ func (c *fixtureCluster) mdsCephFSRanksJournal() error {
 		native = "client.mds-cephfs-ranks-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-ranks-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist,
 		"startup_topology": x.startup, "current_topology": x.current, "pins": x.pins, "pin_baseline": x.pinBaseline, "takeover": x.takeover,
 		"owned_session_addresses": x.owned, "shape": x.shape, "replay_enable": x.replayEnable, "runtime": x.runtime, "lock_probes": x.lockProbes,
@@ -1204,7 +1204,7 @@ func (c *fixtureCluster) publishRanksOracle(views []mdsCephFSRanksView) error {
 	}
 	goCaps, nativeCaps := mdsCephFSRanksGoCaps(s.name), mdsCephFSRanksNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-ranks-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"client_identity": c.profile.mdsCephFSRanksIdentity, "native_identity": "client.mds-cephfs-ranks-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD},
 		"native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
@@ -1248,7 +1248,7 @@ func (c *fixtureCluster) mdsCephFSRanksControl(ctx context.Context, out string, 
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSRanksResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, Value: action.value, GlobalID: action.gid,
+	result := mdsCephFSRanksResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, Value: action.value, GlobalID: action.gid,
 		FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1931,14 +1931,11 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	receipt := mdsCephFSRanksCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
+	receipt := mdsCephFSRanksCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
 		Shape: x.shape, ReplayEnable: x.replayEnable, Runtime: x.runtime, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
 	if receipt.Runtime == nil {
 		receipt.Runtime = []*mdsCephFSRanksRuntime{}
-	}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt); err != nil {
-		return err
 	}
 	var errs []error
 	fail := func(err error) {
@@ -1946,6 +1943,7 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt))
 	if x.baselineReady {
 
 		c.waitRanksTopology(ctx, &receipt, fail)

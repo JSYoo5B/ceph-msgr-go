@@ -185,7 +185,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	shape := nativeMDSCephFSRanksShape{Ranks: 3}
 	_, tokenErr := hex.DecodeString(oracle.Token)
 	fsName := sc.fresh.FSName
-	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(oracle.Token) != 32 || oracle.Token != sc.fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != sc.fresh.FSID ||
+	if !sc.fresh.matchesSources(t, oracle.Source) || tokenErr != nil || len(oracle.Token) != 32 || oracle.Token != sc.fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != sc.fresh.FSID ||
 		oracle.FSCID != sc.fresh.FSCID || oracle.FSName != fsName || sc.identity != "client.mds-cephfs-ranks-"+oracle.Token || oracle.ClientIdentity != sc.identity ||
 		oracle.ClientCaps["mon"] != "allow r" || oracle.ClientCaps["mds"] != "allow rw fsname="+fsName || oracle.ClientCaps["osd"] != "" || oracle.NativeCaps["mds"] != "allow rwp fsname="+fsName ||
 		!oracle.Extension || oracle.Shape != shape || sc.plan.Directory != "ceph-msgr-ranks-"+oracle.Token || sc.plan.Chain != "chain/hop" ||
@@ -229,7 +229,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			OSDDials      uint32                         `json:"osd_dials"`
 			CaseMillis    map[string]int64               `json:"case_ms"`
 			ElapsedMillis int64                          `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, oracle, sc.opens, sc.requests, sc.migrations, sc.chainFacts, sc.inflight, sc.takeover, sc.snapshots(), sc.facts, sc.nativeControl.receipts, sc.dials.attempts(), sc.dials.OSD.Load(), sc.caseTimes,
+		}{testcluster.ReleaseOf(t, "mds").Commit, oracle, sc.opens, sc.requests, sc.migrations, sc.chainFacts, sc.inflight, sc.takeover, sc.snapshots(), sc.facts, sc.nativeControl.receipts, sc.dials.attempts(), sc.dials.OSD.Load(), sc.caseTimes,
 			time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS standby-replay evidence exceeds bound")
@@ -777,6 +777,43 @@ func (sc *replayScenario) forwardChainAcrossRanks(t *testing.T) {
 	sc.chainFacts["requests"] = chained
 }
 
+func (e *replayRequestEvidence) checkFrozen(resolved bool, flush uint64) error {
+	if resolved {
+		return errors.New("request resolved during the FLUSHMSG hold")
+	}
+	if len(e.Hops) == 0 || e.Hops[0].Arrival <= flush {
+		return errors.New("missing forward after the exporter's FLUSHMSG")
+	}
+	if e.FinalRank != 1 {
+		return fmt.Errorf("request finished on rank %d instead of the importer", e.FinalRank)
+	}
+	return nil
+}
+
+func TestCephFSFrozenMutationEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		resolved bool
+		arrival  uint64
+		rank     int32
+		want     string
+	}{
+		{true, 3, 1, "resolved during"},
+		{false, 0, 0, "missing forward"},
+		{false, 2, 1, "missing forward"},
+		{false, 3, 0, "instead of the importer"},
+		{false, 3, 1, ""},
+	} {
+		e := replayRequestEvidence{FinalRank: tc.rank}
+		if tc.arrival != 0 {
+			e.Hops = []ranksHop{{Arrival: tc.arrival}}
+		}
+		err := e.checkFrozen(tc.resolved, 2)
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(tc, err)
+		}
+	}
+}
+
 func (sc *replayScenario) inflightMutationDuringExport(t *testing.T) {
 	sc.inflightIno = sc.mkdir(t, 0, sc.dirIno, "inflight")
 	sc.inflightAnchor = sc.create(t, 0, sc.inflightIno, "anchor")
@@ -824,6 +861,8 @@ func (sc *replayScenario) inflightMutationDuringExport(t *testing.T) {
 		sc.inflight.SubmittedAfterMs = append(sc.inflight.SubmittedAfterMs, time.Since(f.Received).Milliseconds())
 		calls = append(calls, held{call, e, h.name})
 	}
+	// Neither call may resolve for the entire observation interval while
+	// the exporter's FLUSHMSG acknowledgement remains withheld.
 	time.Sleep(500 * time.Millisecond)
 	probe, stop := context.WithCancel(sc.ctx)
 	stop()
@@ -853,15 +892,10 @@ func (sc *replayScenario) inflightMutationDuringExport(t *testing.T) {
 		sc.inos["inflight/"+h.name] = sc.created(t, first, safe, trace, h.e, h.name)
 		outcome := fmt.Sprintf("answered by rank %d after %d forward(s)", h.e.FinalRank, len(h.e.Hops))
 		sc.inflight.Outcomes = append(sc.inflight.Outcomes, outcome)
-		if len(h.e.Hops) > 0 {
-			sc.inflight.ForwardArrivals = append(sc.inflight.ForwardArrivals, h.e.Hops[0].Arrival)
-			if h.e.Hops[0].Arrival <= f.Arrival || h.e.FinalRank != 1 {
-				t.Fatalf("frozen request %s was forwarded before the FLUSHMSG or elsewhere: %+v", h.name, h.e)
-			}
+		if err := h.e.checkFrozen(sc.inflight.ResolvedInHold[i], f.Arrival); err != nil {
+			t.Fatalf("%s: %v: %+v", h.name, err, h.e)
 		}
-		if sc.inflight.ResolvedInHold[i] {
-			t.Logf("frozen request %s resolved while the export waited: %s", h.name, outcome)
-		}
+		sc.inflight.ForwardArrivals = append(sc.inflight.ForwardArrivals, h.e.Hops[0].Arrival)
 	}
 	sc.settle(t, 1, []uint64{sc.inflightAnchor})
 	e.MigrationEvents, e.AgentCapsAfter = sc.migrationSince(marks), sc.agentCaps(sc.inflightAnchor)
@@ -1160,14 +1194,7 @@ func (sc *replayScenario) cleanupRestorePinsUnlinkReleaseClose(t *testing.T) {
 	for _, rank := range sc.ranks {
 		cephfsConsumer{session: sc.sessions[rank], agent: sc.agent(rank)}.release(t, sc.ctx)
 	}
-	samples := [][]int64{before}
-	for range 8 {
-		n := sc.numCaps(sc.observe(t))
-		samples = append(samples, n)
-		if slices.Max(n) == 0 {
-			break
-		}
-	}
+	samples := waitForRankReleases(t, sc.ctx, sc.gid, sc.ranks, before[:], sc.observe)
 	sc.facts["num_caps_before_after_release"] = samples
 	if last := samples[len(samples)-1]; slices.Max(last) != 0 {
 		t.Fatal("native num_caps did not reach zero after the release", samples)

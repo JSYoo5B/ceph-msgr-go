@@ -66,10 +66,10 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	for i := range sc.names {
 		sc.names[i] = fmt.Sprintf("split-%03d-%s", i, strings.Repeat("s", 215))
 	}
-	if !testcluster.FixtureSource(sc.oracle.Source) || sc.oracle.Token != sc.fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != sc.fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
+	if !sc.fresh.matchesSources(t, sc.oracle.Source) || sc.oracle.Token != sc.fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != sc.fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
 		sc.oracle.FSCID != sc.fresh.FSCID || sc.oracle.FSName != sc.fresh.FSName || sc.identity != "client.mds-cephfs-completion-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity ||
 		sc.oracle.ClientCaps["mds"] != "allow rw fsname="+sc.fresh.FSName || sc.oracle.Plan.Directory != "ceph-msgr-completion-"+sc.oracle.Token || !slices.Equal(sc.oracle.Plan.SplitFiles, sc.names) ||
-		!testcluster.FixtureSource(sc.current.Source) || sc.current.Token != sc.oracle.Token || sc.current.Adopted != 0 || sc.current.MDS.GID != sc.fresh.MDS.GID || sc.current.MDS.Nonce != sc.fresh.MDS.Nonce {
+		sc.current.Source != sc.oracle.Source || sc.current.Token != sc.oracle.Token || sc.current.Adopted != 0 || sc.current.MDS.GID != sc.fresh.MDS.GID || sc.current.MDS.Nonce != sc.fresh.MDS.Nonce {
 		t.Fatal("split reconnect oracle or closed file plan differs")
 	}
 	sc.frameLimit, sc.minFragments = uint32(8<<10), 2
@@ -130,7 +130,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if sc.agent != nil {
 			sc.facts["agent"] = sc.agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "facts": sc.facts, "requests": sc.requests, "submitted": sc.submitted, "native": sc.nativeControl.receipts, "native_reconnect_lines": sc.nativeLines, "case_ms": caseTimes})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "facts": sc.facts, "requests": sc.requests, "submitted": sc.submitted, "native": sc.nativeControl.receipts, "native_reconnect_lines": sc.nativeLines, "case_ms": caseTimes})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("split reconnect evidence exceeds bound")
 		}

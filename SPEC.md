@@ -720,9 +720,9 @@ the created inode, which only the trace names then. It has no
 `refuse_client_session`. It also has no counters per client, so the values that
 SendMetrics reports are not verified there.
 
-IPv6 apart from the MDS tests of CI, mixed-version clusters, other patches, Squid
-AES256K live sessions and the cross product of profiles, modes and key types remain unverified
-by these cases. These pins do not broaden Tentacle-only evidence elsewhere.
+The declared IPv6 and AES256K cases cover their selected paths. Other
+patches and the full cross product of releases, profiles, modes and key
+types remain unverified. See [Upgrades](#upgrades) for mixed clusters.
 
 The authenticated MonMap must report `min_mon_release >= 17` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
@@ -744,7 +744,7 @@ Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
 and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
 Sessions retain the capability layout observed in pushes for subsequent
 updates and pending flushes. The reference layout remains 12/1 and 8/1.
-The client does not advertise SERVER_UMBRELLA (52, incarnation 2) or
+Client MDS sessions omit SERVER_UMBRELLA (52, incarnation 2) and
 subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
 forced OSD selection and the scrub operation flag are outside the client
 profiles. They do not enable new operations in this library.
@@ -753,11 +753,31 @@ src/include/ceph_fs.h, dispatched in src/mds/Server.cc). A raw
 client/mds Submit request can carry that opcode. The library provides
 no named constant, payload codec or interoperability evidence for it.
 
+**OSD peers during an upgrade.** The Go OSD role and its cluster peers
+support Tentacle from 20.2.4 and Umbrella from 21.2.2. Before booting a Go
+OSD or opening cluster links, the consumer must check the current
+`ceph osd dump -f json` for `require_osd_release` of `tentacle` or
+`umbrella` and verify each peer's patch with `ceph osd metadata`.
+If the floor or a peer is unknown, wait. A MON upgrade can leave Reef
+OSDs on the way to Tentacle or Squid OSDs on the way to either release.
+Wait for their upgrade and the raised OSD floor. The module delivers raw
+OSDMaps and does not enforce that check. A Tentacle floor alone is no
+evidence for a particular mixed deployment.
+
+A 3/1 MOSDECSubOpRead (Reef or Squid 19.2.8) lacks cost, and a 1/1
+MOSDScrubReserve (Reef) lacks nonce and wait-for-resources. Accepting
+these requests would not make the reverse path interoperable. In
+`src/osd/ECMsgTypes.cc` at v18.2.7 and v19.2.8, ECSubReadReply reads
+version 1 and cannot consume the newer 2/2 or 3/2 payloads that the
+consumer can supply. The role ends the cluster session with
+`ceph/osd.ErrOSDPeerVersion` reporting the received and admitted header
+versions. A newer header alone cannot prove a peer's release.
+
 Umbrella MON peers offer SERVER_UMBRELLA for quorum admission. The MGR
 role also offers it on its MON channel because v21.2.2 src/osd/OSDMap.h
 and src/messages/MOSDMap.h use it when deciding whether to re-encode
-the stored map. The MGR delivers those map bytes unchanged. Other profiles
-omit this bit. For service tickets, use explicit caps text with AllowAll
+the stored map. The MGR and clients with `EnableFullOSDMapEncoding` deliver those map bytes
+unchanged. Other profiles omit this bit. For service tickets, use explicit caps text with AllowAll
 false as required by src/auth/cephx/CephxProtocol.cc. The OSD boot check
 in src/mon/OSDMonitor.cc now requires SERVER_SQUID instead of SERVER_REEF.
 The OSD role carries ECSubRead 3/2 and 4/2 and ECSubReadReply 1/1, 2/2
@@ -813,7 +833,14 @@ so callers cannot rely on it affecting placement or allocation there.
 Never advertise unimplemented features or downgrade security. MON requires a narrow
 set of CRUSH bits, HASHPSPOOL (30) and upmap (21) according to map content,
 even for command-only clients. Client, MDS and OSD MON sessions pair bit 21 with
-OSDMAP_ENC (39) to preserve CRUSH choose arguments in full maps. The MGR
+OSDMAP_ENC (39) to preserve CRUSH choose arguments in full maps.
+They also offer SERVER_REEF (31 with 28 and 57). Reef and later can require
+it for primary overrides. A MON can then send client sections 10 (full)
+and 9 (incremental), including primary changes and removals. Quincy keeps
+9 and 8. Targeted OSD sessions offer the bit for admission. The caller must
+honor the effective primary, including overrides, when choosing a target.
+Cluster peers also offer OSDMAP_ENC for opaque map shares.
+The MGR
 role offers all significant OSDMap bits to receive the stored map encoding.
 These sessions deliver opaque map bytes without computing placement. Client
 OSD sessions negotiate I/O features independently. A cluster with default
@@ -828,6 +855,10 @@ apart, so the caller's statement includes primary affinity. Without the option
 such OSDs refuse the session before any object request. Stock OSDs of v17.2.8, v18.2.7,
 v19.2.8, v20.2.4, v20.2.6 and v21.2.2 identified a client with the option.
 Placement and object I/O on default maps are left to the consumer to verify.
+The MDS and OSD roles each have their own `EnableOSDDefaultCrush` for
+the same consumer commitment. It adds all five bits to daemon objecters
+and both directions of OSD cluster and heartbeat sessions. Object requests
+stay v6 and negotiated bit 58 selects v8 replies. It changes no boot claims.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
 admission-only exception for both roles. Daemon-role sessions follow the stock
 daemon's messenger policy for the same session type. A bit a stock peer requires
@@ -840,6 +871,56 @@ and election features) are supplied by the consumer and never defaulted, as a
 stock daemon claims its own. Reject other unsupported requirements.
 Selected optimized EC profiles may require explicit primary-first shard numbering;
 MSR and unverified EC profiles do not follow from those results.
+
+### Upgrades
+
+`min_mon_release` is the floor for MONs. It can rise before the last older
+OSD, MGR or MDS has restarted. Check the actual peers and
+`require_osd_release` separately. For replicated I/O across the supported
+client releases, select `control.OSDProfileReplicatedPGReplyV8`. Request v9
+requires Squid or later at the MONs and at every target OSD (#1060).
+A new profile needs a new `control.Dial`. The client keeps its chosen profile
+through map updates. A blocklisted client needs a fresh identity and address.
+
+If a connection loss or MGR failover ends a registration, wait for the
+active manager and explicitly reopen the service registration. After MDS failover, open the replacement rank and
+call `ReconnectSession` with the old session and retained state. An older
+rank can still reject features such as fscrypt after the MONs advance.
+Check uncertain writes against independent state before resubmitting.
+
+| MONs | Other daemons | Live client checks |
+| --- | --- | --- |
+| 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
+| 19.2.8 | 17.2.8 | The same paths with AES keys and service tickets |
+
+The manual rolling test retained one client from 17.2.8 to 19.2.8
+and from 19.2.8 to 21.2.2. After each MON, MGR and OSD replacement and
+after reconnecting the sole MDS rank, the client kept its global ID,
+waited for the MonMap, sent a MON tell, received log and config changes,
+reported service status and renewed the rank session. Native reads
+checked every acknowledged object write before and after each transition.
+This used one retained BlueStore OSD. The client still refused fscrypt
+updates to the Quincy rank after the MON minimum rose to 19.
+
+The journal primary change is between OSDs of the same older build. It does
+not verify an on-disk handoff between two different OSD releases.
+
+The Go daemon roles target Tentacle and Umbrella peers. With MONs on
+21.2.2 and the remaining stock daemons on 20.2.6, the Go OSD primary
+completed replicated and EC writes. Separate cases exercised recovery
+and scrub reservation. The Go MGR received stock daemon reports and the
+Go MDS used MON and MGR control sessions and issued object requests.
+The Go MON joined the 21.2.2 MonMap and accepted peers from the 20.2.6
+image. It did not become a durable voter. A replacement Go replica
+rejoined a stock 20.2.6 OSD under 21.2.2 MONs. Squid OSD peers remain outside the
+verified role combinations (#1066). The Go MDS accepts Quincy CephFS
+clients on Tentacle and Umbrella clusters. The live mount test used a
+17.2.8 client and a 20.2.6 cluster.
+
+The mirror checkpoint verified snapshot and journal recovery from
+19.2.8 to 20.2.6 with the mirror daemon at the destination. The reverse
+direction is manual. The RGW checkpoint verified a 19.2.8 gateway on
+20.2.6 OSDs across a gateway restart.
 
 ## Messenger and CephX
 
@@ -892,10 +973,32 @@ accepting MDS's client sessions) resume by cookie as the stock daemon does.
 ## Raw maps and subscriptions
 
 Client sessions to MON and OSD advertise PGPOOL3 and OSDENC with PGID64.
-Stock Tentacle 20.2.4 sends MOSDMap 4/3 with pg_pool_t 14/5 in full maps
-and changed pool records in incrementals. These records retain pool flags
-including HASHPSPOOL. MON maps use OSDMAP_ENC and include pg_upmap.
-OSD maps use classic v6 and omit pg_upmap.
+By default MOSDMap 4/3 full maps and incremental pool updates contain
+pg_pool_t 14/5. These records retain HASHPSPOOL but omit pending and
+target PG counts, resend epochs, application metadata, pool options,
+stretch peering and optimized EC primary data. OSD shares use classic v6
+without upmap. Use MON maps for placement inputs.
+
+`EnableFullOSDMapEncoding` offers all significant OSDMap features on
+client MON sessions. A matching mask preserves stored maps. Check each
+epoch because the map's OSD release floor can still limit the encoding.
+The raw MON command `osd getmap` also returns a stored full map. It has no
+incremental equivalent. The consumer must decode, apply and route.
+
+| Feature | MON delivery and other effects | Client OSD sessions |
+| --- | --- | --- |
+| OSD_POOLRESEND | Allows pool records past 14, including resend epochs | Omitted. No automatic resend |
+| NEW_OSDOP_ENCODING | Allows records past 21. Ordinary Quincy through Squid pools use 29, stretch pools 30 | Only explicit PG profiles select MOSDOp 8 or 9. Replies depend on bit 58 |
+| SERVER_OCTOPUS | Allows osd_xinfo 4. Stops legacy tell forwarding. Use MonTellTo for daemon commands. MRemoveSnaps acknowledgements apply to the MDS role | Omitted. No replication messages |
+| SERVER_REEF | From Reef, client sections 10 and 9 carry primary overrides even without the option | Admission only. The caller chooses the effective primary |
+| SERVER_TENTACLE | From Tentacle, pool 32 carries nonprimary shards | Omitted. Changes stock handling of EC shard numbers |
+| SERVER_UMBRELLA | From Umbrella, pool 33 carries shard mappings and counts | Omitted. No direct EC read profile |
+
+These selectors follow the pinned Quincy through Umbrella sources in
+src/messages/MOSDMap.h, src/osd/OSDMap.cc, src/osd/osd_types.cc,
+src/mon/Monitor.cc, src/mon/OSDMonitor.cc and src/osd/OSD.cc.
+A peer without a selector negotiates the intersection. No option changes
+the OSD request profile after Dial.
 
 OSD-supplied MOSDMap envelopes preserve FSID, trim/latest epochs, ordered full/
 incremental opaque blobs and original front bytes. Consumers apply maps and choose

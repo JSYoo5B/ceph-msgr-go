@@ -340,3 +340,19 @@ func TestMDSFreshFeatures(t *testing.T) {
 		}
 	}
 }
+
+func TestFreshCleanupSurvivesUnwritableReceipt(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "absent")
+	removal := errors.New("uncertain filesystem removal")
+	calls := 0
+	c := &fixtureCluster{
+		mdsFresh:    &mdsFreshScope{out: out, removeFilesystem: func(context.Context) error { calls++; return removal }},
+		mdsSessions: &mdsSessionsScope{out: out, identityCreateIntent: true},
+	}
+	for range 2 {
+		err := c.finishMDSFresh(t.Context())
+		if !errors.Is(err, os.ErrNotExist) || !errors.Is(err, removal) || !strings.Contains(err.Error(), "foreign identity creation outcome is unknown") || calls != 1 {
+			t.Fatal("receipt failure hid cleanup or caused replay", err, calls)
+		}
+	}
+}

@@ -55,6 +55,7 @@ func mdsFreshConnectionMode(profile string) (messenger.ConnectionMode, error) {
 }
 
 type nativeMDSFresh struct {
+	MDSSource      string `json:"mds_source_commit"`
 	Source         string `json:"source_commit"`
 	Token          string `json:"token"`
 	FSID           string `json:"fsid"`
@@ -82,6 +83,44 @@ type nativeMDSFresh struct {
 		Index uint   `json:"index"`
 		Name  string `json:"name"`
 	} `json:"cephfs_features"`
+}
+
+// The start record covers the MON map and a specific rank. Subsequent
+// session, command and CephFS receipts name the rank's build.
+func (f nativeMDSFresh) matchesSources(t testing.TB, receipts ...string) bool {
+	t.Helper()
+	if f.Source != testcluster.ReleaseOf(t, "mon").Commit || f.MDSSource != testcluster.ReleaseOf(t, "mds."+f.MDS.Name).Commit {
+		return false
+	}
+	for _, source := range receipts {
+		if source != f.MDSSource {
+			return false
+		}
+	}
+	return true
+}
+
+func TestMDSFreshReceiptSource(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CEPH_MSGR_CONTROL_DIR", dir)
+	mon := testcluster.CephRelease{Number: 21, Version: "21.2.2", Family: "umbrella", Commit: strings.Repeat("a", 40), Image: "mon"}
+	rank := testcluster.CephRelease{Number: 19, Version: "19.2.9", Family: "squid", Commit: strings.Repeat("b", 40), Image: "rank"}
+	data, err := json.Marshal(testcluster.Releases{Daemons: map[string]testcluster.CephRelease{"mon.a": mon, "mds.a": rank}, Oracle: mon, MinimumMON: 21, RequiredOSD: "squid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testcluster.WritePublicEvidence(filepath.Join(dir, "daemon-releases.json"), data); err != nil {
+		t.Fatal(err)
+	}
+	f := nativeMDSFresh{Source: mon.Commit, MDSSource: rank.Commit}
+	f.MDS.Name = "a"
+	if !f.matchesSources(t, rank.Commit) || f.matchesSources(t, mon.Commit) || f.matchesSources(t, "") {
+		t.Fatal("receipt must name the rank build")
+	}
+	f.MDSSource = mon.Commit
+	if f.matchesSources(t, mon.Commit) {
+		t.Fatal("a matching pair of incorrect MDS commits was accepted")
+	}
 }
 
 // knows reports whether the release of the cluster has a CephFS feature.
@@ -203,7 +242,7 @@ func observeMDSFresh(ctx context.Context, dir string, oracle nativeMDSFresh, glo
 	if err := readMDSFreshJSON(path, &result); err != nil {
 		return result, err
 	}
-	if !testcluster.FixtureSource(result.Source) || result.Token != oracle.Token || result.RequestID <= 0 || result.FSID != oracle.FSID || result.FSCID != oracle.FSCID || result.FSName != oracle.FSName || result.MDSGID != oracle.MDS.GID || result.Rank != oracle.MDS.Rank || result.GlobalID != globalID || result.Present {
+	if result.Source == "" || result.Source != oracle.MDSSource || result.Token != oracle.Token || result.RequestID <= 0 || result.FSID != oracle.FSID || result.FSCID != oracle.FSCID || result.FSName != oracle.FSName || result.MDSGID != oracle.MDS.GID || result.Rank != oracle.MDS.Rank || result.GlobalID != globalID || result.Present {
 		return result, errors.New("native MDS fresh observation scope differs or a CephFS session was opened")
 	}
 	var sessions []struct{ ID uint64 }
@@ -306,6 +345,8 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 // (mds/MDSDaemon.cc). Not established: CephFS OPEN, sessions, metadata I/O,
 // failover and replay.
 //
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1
+//mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 mds_fresh=1
 //ceph:cluster ip_family=6 osd=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1
 //scenario:covers CLIENT to MDS/CephFS
@@ -338,7 +379,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	}
 	identity := os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY")
 	token, tokenErr := hex.DecodeString(oracle.Token)
-	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSCID < 0 || oracle.FSName == "" || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
+	if !oracle.matchesSources(t) || tokenErr != nil || len(token) != 16 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSCID < 0 || oracle.FSName == "" || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
 		t.Fatal("owned active-rank MDS fresh oracle identity or provenance differs")
 	}
 	endpoint, err := netip.ParseAddrPort(oracle.MDS.Endpoint)
@@ -369,7 +410,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence := mdsFreshEvidence{Source: testcluster.FixtureRelease(t).Commit, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
+	evidence := mdsFreshEvidence{Source: oracle.MDSSource, Profile: nativeProfile().OSDProfile, Identity: identity, ClientKeyType: key.Type(), ClientKeyProfile: clientKeyProfile, ServiceCipherProfile: serviceProfile, Target: target, ExpectedPeerRank: oracle.MDS.Rank, NativeDaemonGID: oracle.MDS.GID, RequestedServices: services, NativeStart: oracle,
 		NativeIdentityMeaning: "native owned map identifies the daemon GID; ServerIdent identifies active rank 0; the MDS service key is shared and is not cryptographic proof of an individual daemon GID"}
 	defer func() {
 		data, err := json.Marshal(evidence)

@@ -106,7 +106,7 @@ def native_attempts(pages):
     return latest
 
 
-def unrecorded(directory, run_id, attempts, plan, pages):
+def unrecorded(directory, run_id, attempts, plan, pages, uploads):
     """Require each job's own latest attempt, then count all unpublished results."""
     previous = attempts.get(run_id, 0)
     paths = {}
@@ -115,6 +115,16 @@ def unrecorded(directory, run_id, attempts, plan, pages):
         attempt = int(number)
         if attempt > previous:
             paths[attempt, artifact] = path
+    # Upload runs even when the job stops before writing results.json.
+    # Require the download of those diagnostics but count only reports.
+    for page in uploads:
+        for item in page["artifacts"]:
+            name = item["name"]
+            if name.startswith("attempt-"):
+                number = int(name.split("-", 2)[1])
+                saved = directory / name
+                if number > previous and (not saved.is_dir() or not any(saved.iterdir())):
+                    raise ValueError("missing download for " + name)
     if not paths and not previous:
         raise ValueError("no native results found for Periodic run " + run_id)
 
@@ -186,6 +196,7 @@ def main(argv=None):
     child.add_argument("--artifacts", type=Path)
     child.add_argument("--plan", type=json.loads)
     child.add_argument("--jobs", type=Path, help="pages of Actions jobs across all attempts")
+    child.add_argument("--uploads", type=Path, help="pages of retained artifacts for the run")
     child.add_argument("results", type=Path, nargs="*")
     args = parser.parse_args(argv)
     ledger = json.loads(args.ledger.read_text(encoding="utf-8")) if args.ledger.is_file() else {}
@@ -195,14 +206,15 @@ def main(argv=None):
         tests.write_output("jobs", json.dumps(tests.matrix(
             (release, [{**tests.job(chosen, "rotation", release), "cases": chosen}]) for release, chosen in planned)))
         return 0
-    inputs = (args.run_id, args.artifacts, args.plan, args.jobs)
+    inputs = (args.run_id, args.artifacts, args.plan, args.jobs, args.uploads)
     if any(value is not None for value in inputs):
         if not all(inputs) or args.results:
-            parser.error("use --run-id, --artifacts, --plan and --jobs together instead of result paths")
+            parser.error("use --run-id, --artifacts, --plan, --jobs and --uploads together instead of result paths")
         checkpoint = args.ledger.with_name("attempts.json")
         attempts = json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.is_file() else {}
         pages = json.loads(args.jobs.read_text(encoding="utf-8"))
-        results = unrecorded(args.artifacts, args.run_id, attempts, args.plan, pages)
+        uploads = json.loads(args.uploads.read_text(encoding="utf-8"))
+        results = unrecorded(args.artifacts, args.run_id, attempts, args.plan, pages, uploads)
         if not results:
             return 0
     else:

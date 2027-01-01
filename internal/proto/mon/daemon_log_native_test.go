@@ -43,7 +43,13 @@ func daemonLogVectors(t *testing.T) map[string]sessionMessageVector {
 		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 9 {
 		t.Fatal("pinned native provenance missing")
 	}
-	for role, mask := range map[string]uint64{"osd": policy.OSDMonFeatures, "mds": policy.MDSMonFeatures, "mgr": policy.MgrMonFeatures} {
+	// These retained vectors predate the new MON map offers. The bits
+	// select map fields on the return path and do not affect MLog.
+	for role, mask := range map[string]uint64{
+		"osd": policy.OSDMonFeatures &^ (1 << ceph.FeatureServerReef),
+		"mds": policy.MDSMonFeatures &^ (1<<ceph.FeatureServerReef | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc),
+		"mgr": policy.MgrMonFeatures,
+	} {
 		if proof.Features[role] != fmt.Sprintf("0x%016x", mask) {
 			t.Fatal("wrong mask", role)
 		}

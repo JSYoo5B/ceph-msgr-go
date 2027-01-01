@@ -178,7 +178,7 @@ func TestRBDJournalFencedHoldClaims(t *testing.T) {
 		"erasure answer with error": {true, "observe-fenced", func(r *rbdJournalLostAppendRecord) { code := int32(-5); r.Outcome.OperationCode = &code }},
 		// Transmission and the replay.
 		"second connection":                    {false, "replay", func(r *rbdJournalLostAppendRecord) { n := 2; r.DialsTotal, r.Gate.Connections = &n, 2 }},
-		"second large write":                   {false, "replay", func(r *rbdJournalLostAppendRecord) { r.Gate.LargeWrites = 2 }},
+		"second large write":                   {false, "observe-held", func(r *rbdJournalLostAppendRecord) { r.Gate.LargeWrites = 2 }},
 		"erasure append on another connection": {true, "replay", func(r *rbdJournalLostAppendRecord) { r.Held.AppendConnection = 2 }},
 		"erasure extra connection": {true, "replay", func(r *rbdJournalLostAppendRecord) {
 			n := *r.DialsTotal + 1
@@ -208,8 +208,18 @@ func TestRBDJournalFencedHoldClaims(t *testing.T) {
 			if slices.Equal(full, rbdJournalFencedHoldOrder) || slices.Equal(full, rbdJournalErasureFencedHoldOrder) {
 				full = slices.Clone(r.Order)
 			}
-			if problems := judge(r, full, m.stage); len(problems) == 0 {
-				t.Errorf("contradictory fenced-hold record %+v accepted at %s: %s", s, m.stage, name)
+			at := slices.Index(rbdJournalFencedHoldStages, m.stage)
+			if at < 0 {
+				t.Fatal("unknown stage", m.stage)
+			}
+			for i, stage := range rbdJournalFencedHoldStages {
+				problems := judge(r, full, stage)
+				if i < at && len(problems) != 0 {
+					t.Errorf("%s: refused at %s before %s: %v", name, stage, m.stage, problems)
+				}
+				if i >= at && len(problems) == 0 {
+					t.Errorf("contradictory fenced-hold record %+v accepted at %s: %s", s, stage, name)
+				}
 			}
 		}
 	}

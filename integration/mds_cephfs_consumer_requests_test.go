@@ -251,12 +251,12 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	sc.identity, sc.key = os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_COMPLETION_KEY_FILE")
 	sc.plan = sc.oracle.Plan.Consumer
 	const object = 64 << 10
-	if !testcluster.FixtureSource(sc.oracle.Source) || sc.oracle.Token != fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
+	if !fresh.matchesSources(t, sc.oracle.Source) || sc.oracle.Token != fresh.Token || len(sc.oracle.Token) != 32 || sc.oracle.FSID != fresh.FSID || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") ||
 		sc.oracle.FSCID != fresh.FSCID || sc.oracle.FSName != fresh.FSName || sc.identity != "client.mds-cephfs-completion-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity ||
 		sc.oracle.ClientCaps["mds"] != "allow rw fsname="+fresh.FSName || sc.oracle.NativeCaps["mds"] != "allow rwps fsname="+fresh.FSName || sc.oracle.Plan.Directory != "ceph-msgr-completion-"+sc.oracle.Token ||
 		sc.plan.Dir != "bdiff" || sc.plan.File != "file" || len(sc.plan.Snapshots) != 2 || sc.plan.ObjectSize != object || sc.plan.Objects != 4 || sc.plan.MaxObjects != 2 ||
 		sc.plan.Overwrite.Offset != object+8<<10 || sc.plan.Overwrite.Length != 4<<10 || sc.plan.Append.Offset != 4*object || sc.plan.Append.Length != object || len(sc.plan.Vxattrs) != 9 ||
-		!testcluster.FixtureSource(current.Source) || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
+		current.Source != sc.oracle.Source || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("consumer-request oracle, native caps or closed plan differs")
 	}
 	sc.nativeControl = &mdsCephFSCompletionControl{dir: dir, token: sc.oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
@@ -278,7 +278,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		if sc.agent != nil {
 			sc.facts["agent"] = sc.agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("consumer-request evidence exceeds bound")
 		}
@@ -570,12 +570,7 @@ func (sc *consumerScenario) cleanupRemoveReleaseClose(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	closing, cancel := context.WithTimeout(sc.ctx, 15*time.Second)
-	err = sc.session.Close(closing)
-	cancel()
-	if err != nil || sc.session.Status().State != mds.SessionClosed {
-		t.Fatal("consumer-request close unconfirmed", err)
-	}
+	cephfsConsumer{session: sc.session, agent: sc.agent}.close(t, sc.ctx)
 	if sc.observe(t) != nil {
 		t.Fatal("consumer-request session remains in the native map")
 	}

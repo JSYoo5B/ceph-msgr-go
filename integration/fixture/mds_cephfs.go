@@ -692,7 +692,7 @@ func (c *fixtureCluster) mdsCephFSJournal() error {
 		push = "client.mds-cephfs-push-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "recovery_identity": recovery, "push_native_identity": push, "plan": x.plan, "recovery_plan": x.recovery,
 		"push_plan": x.push, "push_baseline": x.pushBaseline, "baseline_blocklist": x.baselineBlocklist, "mutations": x.mutations, "restart": x.restart, "current_mds": x.current,
 		"owned_session_addresses": x.owned,
@@ -739,7 +739,7 @@ func (c *fixtureCluster) prepareMDSCephFS(ctx context.Context, out string) error
 	}
 	goCaps, nativeCaps, recoveryCaps, pushCaps := mdsCephFSGoCaps(s.name), mdsCephFSNativeCaps(s.name), mdsCephFSRecoveryCaps(s.name), mdsCephFSPushNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds_gid": s.oracle.MDS.GID, "client_identity": c.profile.mdsCephFSIdentity, "native_identity": "client.mds-cephfs-native-" + s.token,
 		"recovery_identity": c.profile.mdsCephFSRecoveryIdentity, "push_native_identity": "client.mds-cephfs-push-native-" + s.token,
 		"client_caps":      map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD},
@@ -802,7 +802,7 @@ func (c *fixtureCluster) mdsCephFSControl(ctx context.Context, out string, field
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
+	result := mdsCephFSResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
 		Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1006,25 +1006,25 @@ func (c *fixtureCluster) finishMDSCephFS(ctx context.Context) error {
 	parent := ctx
 	ctx, stop := context.WithTimeout(parent, mdsMetadataBound)
 	defer stop()
-	receipt := mdsCephFSCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, ResidualSessions: []mdsSessionsNative{},
+	receipt := mdsCephFSCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt))
 	nativeName, pushName := "mds-cephfs-native-"+s.token, "mds-cephfs-push-native-"+s.token
 	// A journal pause left on a still-mapped armed incarnation is lifted
 	// first: until then every journaled operation, including the session
 	// open of a native readback mount, would wait on it.
 	restore, cancel := context.WithTimeout(ctx, mdsRestoreBound)
 	c.finishMDSCephFSJournalPause(restore, &receipt, fail)
+	cancel()
 	// The recall overrides are restored next: they are independent of any
 	// session and must not outlive the acceptance.
+	restore, cancel = context.WithTimeout(ctx, mdsRestoreBound)
 	c.finishMDSCephFSPushConfig(restore, &receipt, fail)
 	cancel()
 	if x.baselineReady {

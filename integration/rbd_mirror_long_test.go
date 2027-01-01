@@ -63,6 +63,10 @@ type rbdMirrorMonSession struct {
 }
 
 type rbdMirrorReceipt struct {
+	OracleVersion    string `json:"oracle_version"`
+	DaemonVersion    string `json:"mirror_version"`
+	DestinationImage string `json:"destination_image"`
+
 	Schema       int    `json:"schema_version"`
 	Selector     string `json:"selector"`
 	Phase        string `json:"phase"`
@@ -72,11 +76,13 @@ type rbdMirrorReceipt struct {
 	NetemImageID string `json:"netem_image_id"`
 	Mode         string `json:"mirror_mode"`
 	Source       struct {
+		Version string `json:"ceph_version"`
 		FSID    string `json:"fsid"`
 		Network string `json:"network"`
 		OSD     int    `json:"osd"`
 	} `json:"source"`
 	Destination struct {
+		Version  string `json:"ceph_version"`
 		FSID     string `json:"fsid"`
 		Network  string `json:"network"`
 		Monitors int    `json:"monitors"`
@@ -294,6 +300,8 @@ func rbdMirrorPeerWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSes
 // fixture finds the mirror daemon's session on the source OSD. v17.2.8 and
 // v18.2.7 do not have the command.
 //
+//mixed:cluster ceph=19.2.8 destination_ceph=20.2.6 osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
+//mixed:cluster ceph=20.2.6 destination_ceph=19.2.8 osd=1 osd_store=bluestore capabilities=rbd-mirror since=19 manual=1
 //ceph:cluster osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
 //scenario:covers Service-induced paths
 func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
@@ -360,6 +368,10 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 
 	started = true
 	step("start", 12*time.Minute)
+	if r.Source.Version != testcluster.ReleaseOf(t, "mon").Version || r.OracleVersion != testcluster.ReleaseOf(t, "oracle").Version ||
+		r.DaemonVersion == "" || r.DaemonVersion != r.Destination.Version || r.DestinationImage == "" {
+		t.Fatalf("mirror release mismatch: source %s destination %s daemon %s oracle %s", r.Source.Version, r.Destination.Version, r.DaemonVersion, r.OracleVersion)
+	}
 	if r.Schema != 1 || r.Selector != rbdMirrorTestSelector || r.Mode != "snapshot" || r.CephImage == "" || r.NetemImage == "" {
 		t.Fatalf("RBD mirror receipt provenance: %+v", r)
 	}

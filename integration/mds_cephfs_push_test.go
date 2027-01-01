@@ -113,7 +113,7 @@ func (x *mdsCephFSPushControl) request(ctx context.Context, action, arg string) 
 	}
 	*x.receipts = append(*x.receipts, result)
 	f := x.fresh
-	if !testcluster.FixtureSource(result.Source) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.MDSGID != f.MDS.GID || result.MDSEndpoint != f.MDS.Endpoint || result.MDSNonce != f.MDS.Nonce || result.MDSIncarnation != x.incarn ||
 		result.Rank != 0 || !result.IdentityChecked || !result.Complete || result.Error != "" || result.Map == nil || result.DaemonEpoch < result.Map.Epoch {
 		return result, fmt.Errorf("native MDS CephFS push receipt scope or unchanged daemon identity differs: %s", result.Error)
@@ -252,7 +252,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	sc.plan = sc.oracle.PushPlan
 	_, tokenErr := hex.DecodeString(sc.oracle.Token)
 	fsName := fresh.FSName
-	if !testcluster.FixtureSource(sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != fresh.FSID ||
+	if !fresh.matchesSources(t, sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != fresh.FSID ||
 		sc.oracle.FSCID != fresh.FSCID || sc.oracle.FSName != fsName || sc.oracle.MDSGID != startupGID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" ||
 		sc.identity != "client.mds-cephfs-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity || sc.oracle.ClientCaps["mds"] != "allow rw fsname="+fsName ||
 		sc.oracle.PushIdentity != "client.mds-cephfs-push-native-"+sc.oracle.Token || sc.oracle.PushCaps["mon"] != "allow r" || sc.oracle.PushCaps["mds"] != "allow rwps fsname="+fsName || sc.oracle.PushCaps["osd"] != "" ||
@@ -299,7 +299,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			Dials        [2][2]uint32              `json:"mds_osd_dials_go_holder"`
 			CaseMillis   map[string]int64          `json:"case_ms"`
 			ElapsedMilli int64                     `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, sc.oracle, sc.target, current, [2]uint64{sc.gidA, sc.gidB}, sc.openA, sc.openB, sc.requests, snapshot(sc.agentA), snapshot(sc.agentB), sc.facts, sc.pushes, sc.receipts,
+		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.target, current, [2]uint64{sc.gidA, sc.gidB}, sc.openA, sc.openB, sc.requests, snapshot(sc.agentA), snapshot(sc.agentB), sc.facts, sc.pushes, sc.receipts,
 			[2][2]uint32{{sc.dialsA.MDS.Load(), sc.dialsA.OSD.Load()}, {sc.dialsB.MDS.Load(), sc.dialsB.OSD.Load()}}, sc.caseTimes, time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS push evidence exceeds bound")
@@ -853,16 +853,12 @@ func (sc *pushScenario) recallStateReleasedToTarget(t *testing.T) {
 		return len(s.Recalls) > len(before.Recalls) && !s.Recalls[len(before.Recalls)].Sent.IsZero()
 	})
 	recall := after.Recalls[len(before.Recalls)]
-	samples := []int64{nativeBefore}
-	for range 15 {
+	samples, recallErr := waitForNativeCaps(sc.ctx, nativeBefore, int64(sc.plan.MaxCaps), func() *nativeMDSSession {
 		_, n = sc.observe(t, sc.gidA)
-		if n == nil {
-			t.Fatal("Go session vanished after the recall")
-		}
-		samples = append(samples, n.Caps)
-		if n.Caps <= int64(sc.plan.MaxCaps) {
-			break
-		}
+		return n
+	})
+	if recallErr != nil {
+		t.Fatal(recallErr)
 	}
 	final := sc.agentA.snapshot()
 	sc.facts["recall_event"], sc.facts["recall_native_num_caps"], sc.facts["recall_agent_live_after"] = recall, samples, sc.agentA.liveCaps()
@@ -1017,19 +1013,16 @@ func (sc *pushScenario) cleanupSnapshotQuotaNamespaceReleaseClose(t *testing.T) 
 		beforeCaps := n.Caps
 		consumer := cephfsConsumer{session: side.session, agent: side.agent}
 		items, barrier := consumer.release(t, sc.ctx)
-		samples := []int64{beforeCaps}
-		for range 8 {
-			if _, n = sc.observe(t, side.gid); n == nil {
-				t.Fatal("session vanished before close", side.role)
-			}
-			samples = append(samples, n.Caps)
-			if n.Caps == 0 {
-				break
-			}
-		}
+		samples, releaseErr := waitForNativeCaps(sc.ctx, beforeCaps, 0, func() *nativeMDSSession {
+			_, session := sc.observe(t, side.gid)
+			return session
+		})
 		sc.facts["release_"+side.role] = map[string]any{"items": len(items), "barrier": barrier, "num_caps": samples}
-		if samples[len(samples)-1] >= beforeCaps && beforeCaps != 0 || len(items) == 0 {
-			t.Fatal("native num_caps did not drop after the release", side.role, samples, len(items))
+		if releaseErr != nil {
+			t.Fatal(side.role, releaseErr)
+		}
+		if len(items) == 0 {
+			t.Fatal("no caps submitted for release")
 		}
 		s := consumer.close(t, sc.ctx)
 		r, err := sc.nativeControl.request(sc.ctx, "observe", strconv.FormatUint(side.gid, 10))

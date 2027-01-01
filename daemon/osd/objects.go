@@ -48,7 +48,7 @@ type ObjectSession struct {
 
 func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role[ControlMessage] {
 	return objectsession.Role[ControlMessage]{Identity: func() policy.DaemonIdentity {
-		return policy.DaemonIdentity{Unbound: true, UnboundLossy: true, EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Instance: instance, Supported: policy.OSDObjecterFeatures, Required: policy.OSDObjecterRequiredFeatures}
+		return policy.DaemonIdentity{Unbound: true, UnboundLossy: true, EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Instance: instance, Supported: policy.OSDObjecterFeatures | r.osdCrush, Required: policy.OSDObjecterRequiredFeatures}
 	}, Expire: osdPeerExpired, Deliver: func(gen uint64, limit uint32) daemoncore.Inbox[ControlMessage] {
 		return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
 			if m.Type == ceph.OSDBackoffMessage {

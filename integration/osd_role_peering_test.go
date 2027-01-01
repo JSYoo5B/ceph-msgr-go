@@ -405,6 +405,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 // sender and applied range, and reports the resulting epoch.
 //
 //spec:live OSD daemon peering and replication messages
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults
 //ceph:cluster osd=1 capabilities=osd-role-peering
 //ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults

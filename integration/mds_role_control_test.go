@@ -289,6 +289,7 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 // ceph/ceph/blob/v20.2.4/src/client/Client.cc (mds_command).
 //
 //spec:live MDS daemon MON/MGR control
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //ceph:cluster ip_family=6 osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
@@ -431,11 +432,11 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	} else {
 		fsidBytes = raw
 	}
-	version := "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)"
+	version := mdsSysInfo(t, "")["ceph_version"]
 	beaconBase := func(n string) cephmds.Beacon {
 		return cephmds.Beacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
 			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
-			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
+			SysInfo: mdsSysInfo(t, addresses[0].Endpoint.String())}
 	}
 
 	mdsPhase(t, "ignore_capless_beacon", func() {
@@ -811,4 +812,12 @@ func hexUUID(s string) ([16]byte, error) {
 		out[i] = byte(v)
 	}
 	return out, nil
+}
+
+// The consumer advertises the version of the stock rank whose feature set
+// it uses. That rank starts after the initial fixture inventory.
+func mdsSysInfo(t testing.TB, address string) map[string]string {
+	t.Helper()
+	r := testcluster.ReleaseOf(t, "mds")
+	return map[string]string{"hostname": "gotest", "ceph_version": "ceph version " + r.Version + " (gotest) " + r.Family + " (stable)", "ceph_version_short": r.Version, "ceph_release": r.Family, "addr": address}
 }

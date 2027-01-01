@@ -860,7 +860,7 @@ func (c *fixtureCluster) mdsCephFSCompletionJournal() error {
 		native = "client.mds-cephfs-completion-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-completion-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "baseline_config": x.baselineConfig,
 		"mutations": x.mutations, "runtime": x.runtime, "central": x.central, "restarts": x.restarts, "current_mds": x.current, "owned_session_addresses": x.owned,
 	})
@@ -875,7 +875,7 @@ func (c *fixtureCluster) mdsCephFSCompletionWriteTarget() error {
 		}
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-completion-target.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds": x.current, "adopted_restarts": adopted,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds": x.current, "adopted_restarts": adopted,
 	})
 }
 
@@ -914,7 +914,7 @@ func (c *fixtureCluster) mdsCephFSCompletionConfig(ctx context.Context) (map[str
 	for _, name := range mdsCephFSCompletionConfigNames {
 		// Quincy and Reef have no async directory operation switch. Multi-reconnect
 		// does not change it, so there is no value to read or restore.
-		if name == "mds_allow_async_dirops" && c.profile.release().Number < 19 {
+		if name == "mds_allow_async_dirops" && c.profile.roleRelease(mdsCeph).Number < 19 {
 			continue
 		}
 		data, err := c.mdsCephFSCompletionAsok(ctx, 15*time.Second, "config", "get", name)
@@ -1049,7 +1049,7 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 	b := x.baselineConfig
 	if b["ms_blackhole_client"] != "false" || b["mds_early_reply"] != "true" || b["mds_log_pause"] != "false" || b["mds_deny_all_reconnect"] != "false" ||
 		b["mds_session_blocklist_on_timeout"] != "true" || b["mds_session_blocklist_on_evict"] != "true" ||
-		(c.profile.release().Number >= 19 && b["mds_allow_async_dirops"] != "true") || b["mds_client_delegate_inos_pct"] != "50" || mdsCephFSCompletionSeconds(b["mds_reconnect_timeout"]) <= mdsCephFSCompletionSeconds(mdsCephFSCompletionWindow) {
+		(c.profile.roleRelease(mdsCeph).Number >= 19 && b["mds_allow_async_dirops"] != "true") || b["mds_client_delegate_inos_pct"] != "50" || mdsCephFSCompletionSeconds(b["mds_reconnect_timeout"]) <= mdsCephFSCompletionSeconds(mdsCephFSCompletionWindow) {
 		return errors.New("MDS CephFS completion acceptance refuses to adopt non-default daemon settings")
 	}
 	entries, err := observe(c.cluster).Configuration(ctx)
@@ -1082,7 +1082,7 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 	}
 	goCaps, nativeCaps := mdsCephFSCompletionGoCapsFor(c.profile, s.name), mdsCephFSCompletionNativeCapsFor(c.profile, s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-completion-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name, "mds_gid": s.oracle.MDS.GID,
 		"client_identity": c.profile.mdsCephFSCompletionIdentity, "native_identity": "client.mds-cephfs-completion-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD}, "native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
 		"plan": x.plan, "baseline_blocklist": x.baselineBlocklist, "baseline_config": x.baselineConfig, "data_pool": s.oracle.DataPools[0], "data_pool_name": s.name + "-data",
@@ -1133,7 +1133,7 @@ func (c *fixtureCluster) mdsCephFSCompletionControl(ctx context.Context, out str
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSCompletionResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
+	result := mdsCephFSCompletionResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
 		FSCID: s.oracle.FSCID, FSName: s.name, Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1869,23 +1869,24 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 	parent := ctx
 	ctx, stop := context.WithTimeout(parent, mdsRankBound)
 	defer stop()
-	receipt := mdsCephFSCompletionCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Runtime: x.runtime, Central: x.central,
+	receipt := mdsCephFSCompletionCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Runtime: x.runtime, Central: x.central,
 		Restarts: x.restarts, ResidualSessions: []mdsSessionsNative{}, mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-completion-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-completion-cleanup.json", receipt))
 	if !x.baselineReady {
 		receipt.ConfigRestored, receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.BlocklistRestored = true, true, true, true
 		receipt.NamespaceNote = "preparation ended before any owned mutation was possible"
 	} else {
-		gid := c.restoreCompletionSettings(ctx, &receipt, fail)
-		sessions, _, err := c.mdsCephFSCompletionSessions(ctx)
+		settings, cancel := context.WithTimeout(ctx, time.Minute+mdsRestoreBound)
+		gid := c.restoreCompletionSettings(settings, &receipt, fail)
+		cancel()
+		checks, stopChecks := context.WithTimeout(ctx, 2*mdsCheckBound)
+		sessions, _, err := c.mdsCephFSCompletionSessions(checks)
 		fail(err)
 		goPresent := false
 		for _, session := range sessions {
@@ -1907,7 +1908,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 			receipt.NamespaceNote = "daemon settings were not restored; native readback skipped"
 		default:
 			path, _ := x.plan.path("dir")
-			_, native, err := c.mdsCephFSCompletionRunNative(ctx, "stat", path)
+			_, native, err := c.mdsCephFSCompletionRunNative(checks, "stat", path)
 			fail(err)
 			if err == nil {
 				receipt.Namespace, receipt.NamespaceChecked, receipt.NamespaceRestored = &native, true, !native.Stat.Exists
@@ -1916,6 +1917,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 				}
 			}
 		}
+		stopChecks()
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		fail(err)
 		if err == nil {

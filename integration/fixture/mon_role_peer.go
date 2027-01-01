@@ -91,7 +91,7 @@ work = tempfile.mkdtemp(prefix='ceph-msgr-monrole-')
 atexit.register(shutil.rmtree, work, True)
 if kind == 'monmap':
     path = os.path.join(work, 'monmap')
-    subprocess.run(['monmaptool', '--create', '--fsid', fsid, '--enable-all-features', '--set-min-mon-release', 'tentacle',
+    subprocess.run(['monmaptool', '--create', '--fsid', fsid, '--enable-all-features', '--set-min-mon-release', json.load(open('/out/daemon-releases.json'))['oracle']['family'],
                     '--addv', ident, '[' + address + ']', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=30, check=True)
     with open(path, 'rb') as f:

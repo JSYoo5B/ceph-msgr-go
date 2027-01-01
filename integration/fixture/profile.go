@@ -204,22 +204,48 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 func admitProfile(p profile, getenv func(string) string) (profile, error) {
 	if p.runtime == "host" || p.rgwNative {
 		for _, variable := range slices.Sorted(maps.Keys(fixtureInputs)) {
+			if p.rgwNative && variable == rgwCeph.variable {
+				continue
+			}
 			if fixtureInputs[variable] != suitePartInput && getenv(variable) != "" {
 				return profile{}, fmt.Errorf("%s requires the container test runtime", variable)
 			}
 		}
+	}
+	if err := p.checkUpgrade(); err != nil {
+		return profile{}, err
+	}
+	oldest, err := p.checkReleases()
+	if err != nil {
+		return profile{}, err
+	}
+	if getenv("CEPH_MSGR_TEST_KEY_TYPE") == "" {
+		p.keyType = oldest.keyTypes()[0]
+	}
+	if getenv("CEPH_MSGR_TEST_SERVICE_CIPHER") == "" {
+		p.serviceCipher = p.keyType
 	}
 	capabilities, err := parseCapabilities(p.capabilities, p.testRun)
 	if err != nil {
 		return profile{}, err
 	}
 	p.capabilities = capabilities
+	for _, in := range []*fixtureInput{rgwCeph, destinationCeph} {
+		if v := p.input(in); v != "" {
+			r, err := cephReleases.selectRelease(v)
+			mon := p.release()
+			if err != nil || mon.Number < 19 || r.Number < 19 || r.Commit == "" || r.Version == mon.Version || p.image != mon.Image ||
+				(in == rgwCeph && (!p.rgwNative || r.Number > mon.Number)) || (in == destinationCeph && !p.admits(capRBDMirror)) {
+				return profile{}, fmt.Errorf("unsupported %s=%s with %s", in.name, v, mon.Version)
+			}
+		}
+	}
 	for _, choice := range []struct {
 		name, value string
 		allowed     []string
 	}{
-		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, p.release().keyTypes()},
-		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, p.release().keyTypes()},
+		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, oldest.keyTypes()},
+		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, oldest.keyTypes()},
 		{"CEPH_MSGR_TEST_RUNTIME", p.runtime, []string{"container", "host"}},
 		{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection, []string{"", "mon", "mgr"}},
 		{"CEPH_MSGR_TEST_CONNECTION_MODE", p.connectionMode, []string{"secure", "crc"}},
@@ -763,6 +789,9 @@ func (p profile) testEnvironment(controlDir, proxy string) map[string]string {
 	if p.rbdBase {
 		result["CEPH_MSGR_RBD_BASE_IDENTITY"] = p.rbdBaseIdentity
 		result["CEPH_MSGR_RBD_BASE_KEY_FILE"] = filepath.Join(controlDir, "rbd-base.key")
+	}
+	if p.rolling() {
+		result["CEPH_MSGR_ROLLING_TO"] = p.input(upgradeCeph)
 	}
 	return result
 }

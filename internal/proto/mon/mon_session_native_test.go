@@ -56,11 +56,12 @@ func sessionMessageVectors(t *testing.T) map[string]sessionMessageVector {
 		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 18 {
 		t.Fatal("pinned native provenance missing")
 	}
-	// The OSD command and version vectors predate OSDMAP_ENC.
+	// The vectors predate primary overrides and MDS pool encoding bits.
+	// OSD command and version vectors also predate OSDMAP_ENC.
 	for role, mask := range map[string]uint64{
 		"mgr":     policy.MonMgrPeerFeatures,
-		"osd":     policy.OSDMonFeatures &^ (1 << ceph.FeatureOSDMapEnc),
-		"mds":     policy.MDSMonFeatures,
+		"osd":     policy.OSDMonFeatures &^ (1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc),
+		"mds":     policy.MDSMonFeatures &^ (1<<ceph.FeatureServerReef | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc),
 		"mgr_mon": policy.MgrMonFeatures,
 	} {
 		if proof.Features[role] != fmt.Sprintf("0x%016x", mask) {

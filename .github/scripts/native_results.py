@@ -1,8 +1,10 @@
 """Check the downloaded results of one native job against its plan."""
 import datetime
+import hashlib
 import json
 from pathlib import Path
 import sys
+import zipfile
 
 
 def unique_fields(pairs):
@@ -10,6 +12,20 @@ def unique_fields(pairs):
     if len(fields) != len(pairs):
         raise ValueError("duplicate field in native results")
     return fields
+
+
+def check_archive(directory, job, digest):
+    """Verify the uploaded bytes and read the report without unpacking diagnostics."""
+    files = list(directory.iterdir())
+    if len(files) != 1 or not files[0].is_file():
+        raise ValueError("expected one native result archive")
+    with files[0].open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError("native result archive differs from upload digest")
+    with zipfile.ZipFile(files[0]) as archive:
+        if archive.namelist().count("results.json") != 1 or archive.testzip() is not None:
+            raise ValueError("invalid native result archive")
+        read(zipfile.Path(archive, "results.json"), job)
 
 
 def read(path, job, *, allow_failures=False):
@@ -37,6 +53,6 @@ def read(path, job, *, allow_failures=False):
 
 if __name__ == "__main__":
     try:
-        read(Path(sys.argv[2]), json.loads(sys.argv[1]))
-    except (OSError, ValueError) as error:
+        check_archive(Path(sys.argv[2]), json.loads(sys.argv[1]), sys.argv[3])
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
         sys.exit(str(error))

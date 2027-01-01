@@ -106,7 +106,7 @@ func (r *presenceRole) objectDelivery(gen uint64, limit uint32) daemoncore.Inbox
 
 func (r *presenceRole) objectRole(instance *messenger.Instance) objectsession.Role[ControlMessage] {
 	return objectsession.Role[ControlMessage]{Identity: func() policy.DaemonIdentity {
-		self := r.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
+		self := r.identity(policy.MDSOSDFeatures|r.osdCrush, policy.MDSOSDRequiredFeatures)
 		self.Instance = instance
 		return self
 	}, Deliver: r.objectDelivery, Expire: mdsPeerExpired}

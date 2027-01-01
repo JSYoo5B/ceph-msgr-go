@@ -466,10 +466,21 @@ func prepareEvidence(ctx context.Context, c *fixtureCluster, out string, p profi
 	if err != nil {
 		return "", err
 	}
+	oracleVersion := version
+	mons, err := c.cluster.Monitors(ctx)
+	if err != nil || len(mons) == 0 {
+		return "", fmt.Errorf("MON inventory: %v", err)
+	}
+	version, err = nativeVersion(ctx, &fixtureCluster{Container: mons[0]})
+	if err != nil {
+		return "", err
+	}
 	if err := os.WriteFile(filepath.Join(out, "daemon-version"), []byte(version+"\n"), 0o600); err != nil {
 		return "", err
 	}
 	manifest := p.evidenceManifest(imageID, architecture, version)
+	manifest["oracle_version"] = oracleVersion
+	manifest["image"] = p.roleRelease(oracleCeph).Image
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return "", err
