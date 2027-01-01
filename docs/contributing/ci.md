@@ -255,7 +255,11 @@ does not block publication. Separate fixture startup errors from product
 failures. A probe cannot establish support or a mixed cluster result.
 
 Some native oracles need Python 3.9 or later or `ceph-dencoder` in the Ceph image.
-The 17.2.6 image has Python 3.6.
+The 17.2.6 and 18.2.2 probes must start with Python 3.6. They expect
+MgrMap versions 11 and 12 respectively. On 17.2.6 the MDS cannot filter
+sessions by auth name. Check the client's GlobalID before OPEN, while
+open and after confirmed CLOSE. This observation does not authorize
+evictions or other session mutations.
 The image of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes
 stored structures or encodes maps with it cannot run there. The tests in `mon`, `mgr`,
 `osd` and `rbd` that need it start with Reef, or leave out that comparison on Quincy.

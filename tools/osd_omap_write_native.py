@@ -750,7 +750,10 @@ def publish_snaps(out, metadata, snaps):
     if snaps:
         publish(out, SNAPS, snap_receipt(metadata, snaps))
     else:
-        (out / (SNAPS + ".json")).unlink(missing_ok=True)
+        try:
+            (out / (SNAPS + ".json")).unlink()
+        except FileNotFoundError:
+            pass
 
 
 def owned_target(out, metadata, request, label):

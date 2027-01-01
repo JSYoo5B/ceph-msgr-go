@@ -510,12 +510,20 @@ func mdsSessionsFindBlock(entries []mdsSessionsBlock, address string) *mdsSessio
 	return nil
 }
 
-func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
+func (c *fixtureCluster) readMDSSessions(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
 	data, err := c.mdsSessionsDaemon(ctx, "session", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}
 	sessions, err := parseMDSSessionsList(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sessions, json.RawMessage(data), nil
+}
+
+func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
+	sessions, data, err := c.readMDSSessions(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -687,6 +695,12 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	if err != nil {
 		return err
 	}
+	// Quincy 17.2.6 has neither auth_name in the listing nor its filter.
+	// A GlobalID can prove presence but never ownership for a mutation.
+	observeOnly := c.profile.release().Version == "17.2.6"
+	if observeOnly && action.name != "observe" {
+		return errors.New("the Quincy upgrade probe only observes MDS sessions")
+	}
 	x.lastRequestID = id
 	started := time.Now()
 	result := mdsSessionsResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, GlobalIDs: action.gids, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
@@ -737,11 +751,15 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	if result.DaemonDeferStale, err = c.mdsSessionsDaemonConfig(ctx, mdsSessionsDeferOption); err != nil {
 		return err
 	}
-	if result.Sessions, result.RawSessions, err = c.mdsSessionsList(ctx); err != nil {
+	list := c.mdsSessionsList
+	if observeOnly {
+		list = c.readMDSSessions
+	}
+	if result.Sessions, result.RawSessions, err = list(ctx); err != nil {
 		return err
 	}
 	for _, session := range result.Sessions {
-		if slices.Contains(action.gids, session.ID) {
+		if !observeOnly && slices.Contains(action.gids, session.ID) {
 			// The test supplied this GlobalID; its address is owned evidence
 			// for cleanup of any blocklist entry it may later receive.
 			x.owned[session.Address] = session.ID

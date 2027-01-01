@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
 func mdsSessionsProfileEnv() map[string]string {
@@ -355,6 +357,21 @@ func TestMDSSessionsControlRejectsBeforeNativeWork(t *testing.T) {
 		entries, _ := os.ReadDir(out)
 		if len(entries) != 0 {
 			t.Fatal("unowned session mutation produced an acknowledgement or receipt", entries)
+		}
+	}
+}
+
+func TestQuincyProbeCannotMutateByGlobalID(t *testing.T) {
+	out, token := t.TempDir(), strings.Repeat("a1", 16)
+	c := &fixtureCluster{
+		profile:     profile{mdsFresh: true, mdsSessions: true, ceph: cephReleases.Probes["quincy"]},
+		mdsFresh:    &mdsFreshScope{out: out, token: token, fs: new(cephfs.Filesystem)},
+		mdsSessions: &mdsSessionsScope{out: out},
+	}
+	for _, action := range [][]string{{"evict", "42"}, {"refuse-on"}, {"stale-on"}, {"require-on"}} {
+		err := c.mdsSessionsControl(context.Background(), out, append([]string{"1", token}, action...))
+		if err == nil || !strings.Contains(err.Error(), "only observes") || c.mdsSessions.lastRequestID != 0 {
+			t.Fatal("probe admitted an action without native ownership evidence", action, err)
 		}
 	}
 }
