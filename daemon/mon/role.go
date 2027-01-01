@@ -719,7 +719,7 @@ func (p *Peer) enqueue(m message.Message) error {
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	in := InboundMessage{
 		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
-		Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+		Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data,
 	}
 	return p.inbound.PushOrError(in, uint64(size), errInboundOverflow)
 }
@@ -1122,7 +1122,7 @@ func (s *MgrSession) enqueue(m message.Message) error {
 		s.routeReply(m)
 		return nil
 	}
-	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	in.Decoded, in.DecodeErr = s.decodeManager(m)
 	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
 		return errInboundOverflow

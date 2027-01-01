@@ -149,7 +149,8 @@ func (r *request) releaseUnstarted() {
 // several small frames that were already queued. Zero keepalive interval
 // and timeout select 15 and 45 seconds respectively.
 type Config struct {
-	// OnMessage receives messages outside Replies. An error ends the session.
+	// OnMessage takes ownership of messages outside Replies, including their
+	// segments. An error ends the session.
 	OnMessage func(message.Message) error
 	// OnClose receives the first failure after the connection closes.
 	OnClose                                           func(error)
@@ -788,9 +789,11 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	defer loops.Done()
 	// Retained messages of the previous transport go first, with their
 	// original sequences, so the peer sees one ordered stream.
+	out := &outbound{session: s, transport: t}
 	for i, m := range resend {
 		resend[i] = retransmission{}
 		m.AckSequence = s.received.Load()
+		out.acknowledged = m.AckSequence
 		err := s.writeFrame(t, transport.MessageFrame(m.Message))
 		m.lease.Release()
 		if err != nil {
@@ -804,7 +807,6 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	// Write is synchronous, so one acknowledgement buffer serves the loop.
 	var ack [8]byte
 	ackFrame := transport.Frame{Tag: transport.Ack, Segments: [][]byte{ack[:]}}
-	out := &outbound{session: s, transport: t}
 	if r := s.deferred; r != nil {
 		s.deferred = nil
 		if err := s.writeRequest(out, r); err != nil {
@@ -828,14 +830,18 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 			case f := <-s.controls:
 				err = out.control(f)
 			case <-s.ack:
-				binary.LittleEndian.PutUint64(ack[:], s.received.Load())
-				err = out.control(ackFrame)
-			case r := <-s.queue:
-				if err = out.makeRoom(r); err != nil {
-					s.deferred = r
-				} else {
-					err = s.writeRequest(out, r)
+				// Prefer a ready message. If it was withdrawn or refused, the
+				// acknowledgement still has to leave before we wait again.
+				if len(s.queue) > 0 {
+					err = out.request(<-s.queue)
 				}
+				if seq := s.received.Load(); err == nil && seq > out.acknowledged {
+					binary.LittleEndian.PutUint64(ack[:], seq)
+					err = out.control(ackFrame)
+					out.acknowledged = seq
+				}
+			case r := <-s.queue:
+				err = out.request(r)
 			}
 			out.taken++
 		}
@@ -929,6 +935,7 @@ func (s *Session) writeRequest(out *outbound, r *request) error {
 	s.mu.Unlock()
 	owed := owedWrite{request: r, lease: lease}
 	lease = nil
+	out.acknowledged = m.AckSequence
 	return out.write(transport.MessageFrame(m), m.FrameSize(), owed)
 }
 

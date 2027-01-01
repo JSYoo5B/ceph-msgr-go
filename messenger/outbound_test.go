@@ -92,11 +92,12 @@ func TestQueuedSmallFramesShareOneWrite(t *testing.T) {
 	if err := s.control(transport.Frame{Tag: transport.KeepaliveAck, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal(err)
 	}
+	s.received.Store(7)
 	s.ack <- struct{}{}
 	s.releaseFirst(t)
 
 	var messages, controls int
-	for messages+controls < len(delivered)+2 {
+	for messages+controls < len(delivered)+1 {
 		for i, r := range delivered {
 			if len(r.delivered) != 0 {
 				t.Fatal("message", i, "was reported written while the write was in progress")
@@ -107,11 +108,14 @@ func TestQueuedSmallFramesShareOneWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 		if f.Tag != transport.Message {
+			if f.Tag != transport.KeepaliveAck {
+				t.Fatal("redundant control", f.Tag)
+			}
 			controls++
 			continue
 		}
 		m, err := transport.DecodeMessage(f)
-		if err != nil || m.Sequence != uint64(messages+2) || !bytes.Equal(m.Front, []byte{byte(messages)}) {
+		if err != nil || m.AckSequence != 7 || m.Sequence != uint64(messages+2) || !bytes.Equal(m.Front, []byte{byte(messages)}) {
 			t.Fatal("message out of order", m, err)
 		}
 		messages++

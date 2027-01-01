@@ -277,6 +277,7 @@ func (l *Link) installLocked(t *Transport) {
 	l.lastReceive = time.Now()
 	l.ackDue = l.inSeq > 0
 	attempt, stop := l.attempt, l.stop
+	t.reader.Buffer()
 	l.reg.wg.Add(2)
 	go l.readLoop(t, attempt)
 	go l.writeLoop(t, attempt, stop)

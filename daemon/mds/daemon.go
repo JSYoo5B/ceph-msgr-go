@@ -399,7 +399,7 @@ type ControlMessage struct {
 // daemon's global ID and limit the session's frame limit.
 func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, limit uint32) (ControlMessage, error) {
 	out := ControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+		Front: m.Front, Middle: m.Middle, Data: m.Data}
 	var err error
 	switch {
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSMapMessage:

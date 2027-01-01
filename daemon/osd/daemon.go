@@ -344,11 +344,10 @@ type ControlMessage struct {
 }
 
 // rawOSDControl is m as delivered without decoding: selected header fields
-// and owned
-// copies of all three segments.
+// and ownership of all three segments.
 func rawOSDControl(m message.Message, peer uint8, generation uint64) ControlMessage {
 	return ControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
+		Front: m.Front, Middle: m.Middle, Data: m.Data}
 }
 
 func decodeOSDMapBatch(m message.Message, limit uint32) (*osdclient.MapBatch, error) {
@@ -363,7 +362,10 @@ func decodeOSDMapBatch(m message.Message, limit uint32) (*osdclient.MapBatch, er
 // decodeOSDControl builds the delivered form of m from peer. limit is the
 // session's frame limit.
 func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit uint32) (ControlMessage, error) {
+	// Control decoders may retain views of the wire bytes. Keep their
+	// storage independent of the raw result.
 	out := rawOSDControl(m, peer, generation)
+	out.Front, out.Middle, out.Data = bytes.Clone(m.Front), bytes.Clone(m.Middle), bytes.Clone(m.Data)
 	var err error
 	switch m.Type {
 	case ceph.OSDMapMessage:

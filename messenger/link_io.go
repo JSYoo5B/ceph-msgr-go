@@ -27,8 +27,77 @@ func (l *Link) nextOutboundLocked() message.Message {
 	o.mu.Unlock()
 	m := o.message
 	m.Sequence, m.AckSequence = o.seq, l.inSeq
+	l.ackDue = false
 	l.sent = append(l.sent, o)
 	return m
+}
+
+// takeFrameLocked gives a queued message first chance to carry an ACK.
+func (l *Link) takeFrameLocked() transport.Frame {
+	switch {
+	case len(l.controls) > 0:
+		f := l.controls[0]
+		l.controls[0] = transport.Frame{}
+		l.controls = l.controls[1:]
+		return f
+	case len(l.queue) > 0:
+		return transport.MessageFrame(l.nextOutboundLocked())
+	default:
+		l.ackDue = false
+		return transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(l.inSeq)}}
+	}
+}
+
+// pendingSizeLocked reports the size of the next frame before starting its
+// send. A large message stays queued if the preceding batch fails.
+func (l *Link) pendingSizeLocked() (uint64, bool) {
+	switch {
+	case len(l.controls) > 0:
+		return uint64(len(l.controls[0].Segments[0])), true
+	case len(l.queue) > 0:
+		return l.queue[0].charge, true
+	default:
+		return 8, l.ackDue
+	}
+}
+
+// writeBatch joins only frames already available. The link retains started
+// messages until ACK and requeues them together on a transport fault.
+func (l *Link) writeBatch(t *Transport, attempt uint64) (bool, error) {
+	w := t.writer
+	for held := 0; ; held++ {
+		l.mu.Lock()
+		if l.attempt != attempt {
+			l.mu.Unlock()
+			w.Abort(errSuperseded)
+			return false, errSuperseded
+		}
+		size, ready := l.pendingSizeLocked()
+		if !ready || held == maxTaken || held > 0 && !w.CanHold(size) {
+			l.mu.Unlock()
+			if held == 0 {
+				return false, nil
+			}
+			if err := t.Conn.SetWriteDeadline(time.Now().Add(l.reg.config.WriteTimeout)); err != nil {
+				w.Abort(err)
+				return true, err
+			}
+			return true, w.Flush()
+		}
+		f := l.takeFrameLocked()
+		_, more := l.pendingSizeLocked()
+		l.mu.Unlock()
+		if held == 0 && (!more || !w.CanHold(size)) {
+			if err := t.Conn.SetWriteDeadline(time.Now().Add(l.reg.config.WriteTimeout)); err != nil {
+				return true, err
+			}
+			return true, w.Write(f)
+		}
+		if err := w.Hold(f); err != nil {
+			w.Abort(err)
+			return true, err
+		}
+	}
 }
 
 func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
@@ -37,27 +106,27 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 	ticker := time.NewTicker(cfg.KeepaliveInterval)
 	defer ticker.Stop()
 	for {
-		var f *transport.Frame
-		l.mu.Lock()
-		if l.attempt != attempt {
-			l.mu.Unlock()
+		wrote, err := l.writeBatch(t, attempt)
+		if errors.Is(err, errSuperseded) {
 			return
 		}
-		switch {
-		case len(l.controls) > 0:
-			c := l.controls[0]
-			f = &c
-			l.controls = l.controls[1:]
-		case l.ackDue:
-			l.ackDue = false
-			f = &transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(l.inSeq)}}
-		case len(l.queue) > 0:
-			m := l.nextOutboundLocked()
-			frame := transport.MessageFrame(m)
-			f = &frame
+		if err != nil {
+			if unwritableFrame(err) {
+				l.mu.Lock()
+				owned := l.attempt == attempt
+				if owned {
+					l.closeLocked(fmt.Errorf("ceph messenger: lossless frame cannot be written: %w", err))
+				}
+				l.mu.Unlock()
+				if owned {
+					l.reg.remove(l)
+				}
+			} else {
+				l.fault(attempt)
+			}
+			return
 		}
-		l.mu.Unlock()
-		if f == nil {
+		if !wrote {
 			select {
 			case <-l.wake:
 			case <-stop:
@@ -75,29 +144,6 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 				l.controlLocked(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{e.Data}})
 				l.mu.Unlock()
 			}
-			continue
-		}
-		if err := t.Conn.SetWriteDeadline(time.Now().Add(cfg.WriteTimeout)); err != nil {
-			l.fault(attempt)
-			return
-		}
-		if err := t.writer.Write(*f); err != nil {
-			if unwritableFrame(err) {
-				// Nothing was written, and a resumed transport would
-				// refuse the same frame again.
-				l.mu.Lock()
-				owned := l.attempt == attempt
-				if owned {
-					l.closeLocked(fmt.Errorf("ceph messenger: lossless frame cannot be written: %w", err))
-				}
-				l.mu.Unlock()
-				if owned {
-					l.reg.remove(l)
-				}
-				return
-			}
-			l.fault(attempt)
-			return
 		}
 	}
 }
@@ -188,7 +234,7 @@ func (l *Link) readLoop(t *Transport, attempt uint64) {
 	}
 }
 
-// received applies one inbound message; false faults the transport.
+// received takes ownership of one inbound message; false faults the transport.
 func (l *Link) received(attempt uint64, m message.Message) bool {
 	cfg := l.reg.config
 	l.mu.Lock()
@@ -211,7 +257,6 @@ func (l *Link) received(attempt uint64, m message.Message) bool {
 		l.closeLocked(fmt.Errorf("%w: %w", ErrLinkOverflow, wire.ErrLimit))
 		return true
 	}
-	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	var decoded any
 	// Keep admission, decoding and publication in one critical section.
 	// A reset or transport replacement must not separate the identity
