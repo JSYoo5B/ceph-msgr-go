@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
@@ -98,7 +99,9 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 	}
 	// Offsets in the standby beacon front: Paxos prefix 18, fsid 16,
 	// global_id 8, state 4, seq 8, name 4+5, then standby_for_rank.
-	rank := 18 + 16 + 8 + 4 + 8 + 9
+	const sessionMon = 8
+	const epochHigh = 4
+	const rank = 18 + 16 + 8 + 4 + 8 + 9
 	mutate := func(f func([]byte)) message.Message {
 		c := m
 		c.Front = bytes.Clone(m.Front)
@@ -106,19 +109,26 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 		return c
 	}
 	for name, bad := range map[string]message.Message{
-		"session mon":      mutate(func(p []byte) { p[8] = 0 }),
+		"session mon":      mutate(func(p []byte) { p[sessionMon] = 0 }),
 		"standby for rank": mutate(func(p []byte) { p[rank] = 0 }),
-		"epoch over u32":   mutate(func(p []byte) { p[4] = 1 }),
-		"trailing byte":    {Type: 100, Version: 8, CompatVersion: 6, Front: append(bytes.Clone(m.Front), 0)},
-		"other header":     {Type: 100, Version: 7, CompatVersion: 6, Front: m.Front},
-		"data segment":     {Type: 100, Version: 8, CompatVersion: 6, Front: m.Front, Data: []byte{1}},
+		"epoch over u32":   mutate(func(p []byte) { p[epochHigh] = 1 }),
+		"trailing byte":    {Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: append(bytes.Clone(m.Front), 0)},
+		"other header":     {Type: ceph.MDSBeaconMessage, Version: 7, CompatVersion: 6, Front: m.Front},
+		"data segment":     {Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: m.Front, Data: []byte{1}},
 	} {
-		if _, err := DecodeBeacon(bad, 0); err == nil {
-			t.Errorf("%s accepted", name)
+		want := ErrMap
+		switch name {
+		case "other header":
+			want = wire.ErrVersion
+		case "data segment", "trailing byte":
+			want = message.ErrFrame
+		}
+		if _, err := DecodeBeacon(bad, 0); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", name, err, want)
 		}
 	}
 	for n := range len(m.Front) {
-		if _, err := DecodeBeacon(message.Message{Type: 100, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); err == nil {
+		if _, err := DecodeBeacon(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); err == nil {
 			t.Fatalf("truncation at %d accepted", n)
 		}
 	}

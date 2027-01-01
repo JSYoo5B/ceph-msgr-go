@@ -1,0 +1,123 @@
+// Package codec checks the complete set of bounded message encoders.
+package codec
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestEncoderLimits uses the successful inputs of the codec tests. An
+// overlay keeps the probes out of production builds and measures the
+// actual frame, including optional segments and the message header.
+func TestEncoderLimits(t *testing.T) {
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(root, "internal/proto/*/*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	replace := map[string]string{}
+	var encoders []string
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := token.NewFileSet()
+		unit, err := parser.ParseFile(fs, file, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := func(p token.Pos) int { return fs.Position(p).Offset }
+		var out bytes.Buffer
+		start := 0
+		for _, decl := range unit.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || !fn.Name.IsExported() || fn.Type.Results == nil || len(fn.Type.Results.List) != 2 {
+				continue
+			}
+			first := fn.Type.Results.List[0].Type
+			if string(src[at(first.Pos()):at(first.End())]) != "message.Message" {
+				continue
+			}
+			var args []string
+			index := -1
+			for _, field := range fn.Type.Params.List {
+				for _, param := range field.Names {
+					if param.Name == "limit" || param.Name == "l" {
+						index = len(args)
+					}
+					args = append(args, param.Name)
+				}
+			}
+			if index < 0 {
+				continue
+			}
+			name := fn.Name.Name
+			id := unit.Name.Name + "." + name
+			// The limit here bounds set deduplication only. daemon/mgr checks the completed frame.
+			if id == "maps.EncodeMgrBeacon" {
+				continue
+			}
+			encoders = append(encoders, id)
+			out.Write(src[start:at(fn.Body.Pos())])
+			fmt.Fprintf(&out, "{ frame, failure := probe%s(%s)\n", name, strings.Join(args, ","))
+			args[index] = "uint32(frame.FrameSize()-1)"
+			fmt.Fprintf(&out, `if failure == nil {
+ if _, short := probe%s(%s); short == nil { panic("%s accepted a short limit") }
+ println("checked %s")
+ }
+ return frame, failure
+ }
+ func probe%s`, name, strings.Join(args, ","), id, id, name)
+			start = at(fn.Name.End())
+		}
+		if start == 0 {
+			continue
+		}
+		out.Write(src[start:])
+		target := filepath.Join(tmp, unit.Name.Name+"_"+filepath.Base(file))
+		if err := os.WriteFile(target, out.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		replace[file] = target
+	}
+	if len(encoders) == 0 {
+		t.Fatal("no bounded encoders")
+	}
+	overlay := filepath.Join(tmp, "overlay.json")
+	raw, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(overlay, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "test", "-overlay", overlay, "-count=1", "-timeout=2m", "-v", "./internal/proto/...")
+	cmd.Dir = root
+	log, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, log)
+	}
+	for _, name := range encoders {
+		if !bytes.Contains(log, []byte("checked "+name+"\n")) {
+			t.Errorf("no successful encoding for %s", name)
+		}
+	}
+	t.Logf("checked %d bounded encoders", len(encoders))
+}

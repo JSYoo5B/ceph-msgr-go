@@ -1,6 +1,9 @@
 package command
 
 import (
+	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+	"io"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -12,19 +15,26 @@ func TestTargetReplyRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, change := range map[string]func(*message.Message){
-		"type":    func(m *message.Message) { m.Type = 0 },
-		"version": func(m *message.Message) { m.Version++ },
-		"compat":  func(m *message.Message) { m.CompatVersion++ },
-		"middle":  func(m *message.Message) { m.Middle = []byte{1} },
-		"limit":   func(m *message.Message) { m.Front = make([]byte, 4096) },
-		"body":    func(m *message.Message) { m.Front = nil },
+	limit := uint32(valid.FrameSize())
+	if got, err := TargetReply(valid, limit); err != nil || string(got.Data) != "raw" {
+		t.Fatal(got, err)
+	}
+	for name, tc := range map[string]struct {
+		change func(*message.Message)
+		want   error
+	}{
+		"type":    {func(m *message.Message) { m.Type = 0 }, wire.ErrVersion},
+		"version": {func(m *message.Message) { m.Version++ }, wire.ErrVersion},
+		"compat":  {func(m *message.Message) { m.CompatVersion++ }, wire.ErrVersion},
+		"middle":  {func(m *message.Message) { m.Middle = []byte{1} }, message.ErrFrame},
+		"limit":   {func(m *message.Message) { m.Data = []byte("raw+") }, wire.ErrLimit},
+		"body":    {func(m *message.Message) { m.Front = nil }, io.ErrUnexpectedEOF},
 	} {
 		m := valid
-		change(&m)
-		result, err := TargetReply(m, 4096)
-		if err == nil || string(result.Data) != "raw" {
-			t.Errorf("%s: %+v %v", name, result, err)
+		tc.change(&m)
+		result, err := TargetReply(m, limit)
+		if !errors.Is(err, tc.want) || string(result.Data) != string(m.Data) {
+			t.Errorf("%s: %+v %v, want %v", name, result, err, tc.want)
 		}
 	}
 }
