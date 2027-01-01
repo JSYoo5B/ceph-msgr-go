@@ -27,7 +27,11 @@ func validateOSDProfile(options Options) error {
 // cannot change on an existing client; an unknown value fails locally, and a
 // replicated profile without EnableOSD fails before network activity.
 // Dial refuses request v9 with ceph.ErrRelease when the minimum MON release
-// is below Squid, before returning a client. It never substitutes a v8 request.
+// is below Squid (19). This check covers only the MONs. Each osd.Open needs
+// SERVER_SQUID on its target OSD and returns ceph.ErrFeatures if missing.
+// Choose request v8 while any Quincy or Reef OSD can serve a request.
+// Both v8 profiles work with Quincy through Umbrella OSDs. A change of
+// profile requires a new client. There is no fallback on an existing one.
 //
 // The replicated profiles add RESEND_ON_SPLIT (the incarnation-2 mask
 // 1<<21|1<<57 it shares with RADOS_BACKOFF, OSDMAP_PG_UPMAP,
@@ -68,15 +72,12 @@ const (
 	// redirects, replay requests or establish general CRUSH/EC compatibility.
 	OSDProfileReplicatedPGReplyV8
 	// OSDProfileReplicatedPGRequestV9ReplyV8 uses untraced v9/compat3 requests
-	// and strict v8/compat2 replies with explicit replicated placement. The
+	// and strict v8/compat2 replies with explicit PG placement. The
 	// request carries the canonical empty OTEL envelope (version 1, compat 1,
 	// length 1, is_valid false), as a native build without Jaeger sends it;
-	// nonempty trace input, CRUSH, erasure coding, automatic routing and
-	// uncertain-request replay are not provided. An erasure-coded placement
-	// is refused with cephosd.ErrOperation (package ceph/osd)
-	// before the request takes the call slot, consults the MON session or is
-	// given a transaction ID: the v9 request codec sends only NO_SHARD, so
-	// an EC shard has no encoding here.
+	// nonempty trace input, CRUSH, automatic routing and uncertain-request
+	// replay are not provided. Object requests, PG listings and scrub
+	// listings carry the caller's erasure-coded shard in spg_t as in v8.
 	OSDProfileReplicatedPGRequestV9ReplyV8
 )
 

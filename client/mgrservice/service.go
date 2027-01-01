@@ -374,6 +374,11 @@ func (s *Service) queue(ctx context.Context, m message.Message) error {
 	return s.s.SendControl(ctx, m)
 }
 
+// PeerSupported returns this daemon's full Messenger feature mask from
+// SERVER_IDENT. It includes bits outside the negotiated intersection and
+// stays fixed for the lifetime of this handle.
+func (s *Service) PeerSupported() uint64 { return s.s.PeerSupported() }
+
 // Configure returns the latest statistics configuration pushed by the MGR.
 func (s *Service) Configure() cephmgr.Configure {
 	s.mu.Lock()

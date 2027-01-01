@@ -1,0 +1,170 @@
+{
+  "binary_sha256": "89c4147a4fb828ef7ab3bc3906c9d515ca347a90200a61881d931109f7a6010e",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "2dc68f05d48c4ccce212eda124ecd9db231178af70b4f2e11aca69735e3a9529",
+    "native_env.py": "79f486a75cefe08d81b6c50894631d97693f81c06dff033c5018611b167496b6",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
+  },
+  "build_driver_sha256": "b836cd486cf8af8e0e673350fc7ca114ce6acc52cb3064f42adee084c9342a93",
+  "bytes_header_sha256": "15b7c21b1c1ca312ae23ece7a1a997b0e63427ead183ae812ddec4c78ccb1ce6",
+  "ceph_commit": "93037348b1a1afd7601232d52dd4748e7f9c75f5",
+  "ceph_release": "tentacle",
+  "ceph_version": "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)",
+  "compiler_binary_sha256": "d08d231c5367dac18ef27d723f94a02c56c5bed9845348c7b54178ebe54ea0a8",
+  "compiler_version": "g++ (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13)\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "feature_selection_control": {
+    "canonical_message_encode": true,
+    "empty_otel_hex": "01010100000000",
+    "features": 3387274269135242038,
+    "have_jaeger": false,
+    "with_server_squid_version": 9,
+    "without_server_squid_features": 3386711319181820726,
+    "without_server_squid_version": 8
+  },
+  "fixtures": {
+    "request-v9-native-ec": {
+      "data_bytes": 0,
+      "data_hex": "",
+      "decoded_operations": [
+        {
+          "code": 4609,
+          "flags": 0,
+          "indata_hex": "",
+          "length": 4,
+          "offset": 2,
+          "outdata_hex": "",
+          "payload_len": 0,
+          "union_hex": "02000000000000000400000000000000000000000000000000000000"
+        }
+      ],
+      "decoded_routing": {
+        "client_inc": 1,
+        "empty_otel_hex": "01010100000000",
+        "epoch": 11,
+        "features": 3387274269135242038,
+        "finish_decode_performed": true,
+        "flags": 67108884,
+        "key_hex": "726f7574652d6b6579",
+        "legacy_trace_zero": true,
+        "locator_hash": -1,
+        "mtime_nanoseconds": 0,
+        "mtime_seconds": 0,
+        "namespace_hex": "74656e616e74",
+        "object_hex": "76392d636f646563",
+        "otel_valid": false,
+        "pool": 7,
+        "raw_hash": 287454020,
+        "reqid_inc": 1,
+        "reqid_tid": 77,
+        "second_finish_decode_needed": false,
+        "seed": 68,
+        "shard": 2,
+        "snap": 18446744073709551614,
+        "snap_seq": 0,
+        "snaps": []
+      },
+      "front_bytes": 239,
+      "front_hex": "01011200000001070000000000000044000000ffffffff02443322110b000000140000040202150000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000101010000000001000000000000000000000006032b0000000700000000000000ffffffff09000000726f7574652d6b65790600000074656e616e74ffffffffffffffff0800000076392d636f64656301000112000000000200000000000000040000000000000000000000000000000000000000000000feffffffffffffff000000000000000000000000000000003683a0500004022f",
+      "header_bytes": 41,
+      "header_hex": "01000000000000004d000000000000002a007f00090000000000000003000000000000000103000000",
+      "native_header": {
+        "ack_seq": 3,
+        "compat": 3,
+        "data_len": 0,
+        "data_off": 0,
+        "flags": 1,
+        "front_len": 239,
+        "middle_len": 0,
+        "priority": 127,
+        "reserved": 0,
+        "seq": 1,
+        "tid": 77,
+        "type": 42,
+        "version": 9
+      }
+    }
+  },
+  "generated_config_sha256": "49f629545dfcd7566cfe2a7e3b873300ff5b00d039afbda86262fc1e12ad1bf0",
+  "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
+  "image": "quay.io/ceph/ceph:v20.2.6@sha256:63c595a2a5f2734e809a4581fe797e0415e1c868888bc78fcd4c80ac2cc1909b",
+  "message_source_sha256": "9c778ea7185e1910fb6d97bbfdcfe446a52f4eac94ff9a89faf5a3cfcdf0f562",
+  "mosdop_header_sha256": "68d6b0ed89f97761bb0fc575d3d5c17edd9003b8c0ac820d53728f945ac205f5",
+  "native_canonical_message_encode_verified": true,
+  "native_compat_version": 3,
+  "native_header_version": 9,
+  "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
+  "native_library_sha256": "e0398997c2253f33eeefdb8a46d2d73650aff17cbc6b94489bf4203e4bb63acd",
+  "native_message_header_verified": true,
+  "native_payload_decoder_verified": true,
+  "native_payload_encoder_verified": true,
+  "offline_transport_inputs": {
+    "ack_sequence": 3,
+    "message_crc_flags": "MSG_CRC_ALL",
+    "priority": "CEPH_MSG_PRIO_DEFAULT",
+    "sequence": 1
+  },
+  "pinned_submodules": {
+    "src/BLAKE3": {
+      "archive_sha256": "88930a1b7f3f910eda85219d29197611ee8ef468b9617285233af885eab86533",
+      "commit": "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210",
+      "repository": "BLAKE3-team/BLAKE3"
+    },
+    "src/erasure-code/jerasure/gf-complete": {
+      "archive_sha256": "8ff04510527262fbc741d9d84b1c9c6066e1dd909b3d5d37dc33dde27b0bc749",
+      "commit": "7e61b44404f0ed410c83cfd3947a52e88ae044e1",
+      "repository": "ceph/gf-complete"
+    },
+    "src/erasure-code/jerasure/jerasure": {
+      "archive_sha256": "d6c24102341e7ec40cc63925e3a8b53a39bff088c8c04f166991f69bd954457c",
+      "commit": "96c76b89d661c163f65a014b8042c9354ccf7f31",
+      "repository": "ceph/jerasure"
+    },
+    "src/fmt": {
+      "archive_sha256": "f94052c10b611fd374194ca6e0dc4d159459c0b370abfe9002c13058863b7039",
+      "commit": "0c9fce2ffefecfdce794e1859584e25877b7b592",
+      "repository": "ceph/fmt"
+    },
+    "src/isa-l": {
+      "archive_sha256": "569dd67a430d33400a147177b4e8d970a353d5528bfafd57da08f1bcffa50c25",
+      "commit": "bee5180a1517f8b5e70b02fcd66790c623536c5d",
+      "repository": "ceph/isa-l"
+    },
+    "src/rocksdb": {
+      "archive_sha256": "9ba915ce46e788e797aaae93d79f84e14ed32bb25965009b3f689194e0b3e8db",
+      "commit": "9fa4990159853479a222244574ca41202e4c95c1",
+      "repository": "ceph/rocksdb"
+    },
+    "src/xxHash": {
+      "archive_sha256": "716fbe4fc85ecd36488afbbc635b59b5ab6aba5ed3b69d4a32a46eae5a453d38",
+      "commit": "bbb27a5efb85b92a0486cf361a8635715a53f6ba",
+      "repository": "ceph/xxHash"
+    },
+    "src/zstd": {
+      "archive_sha256": "c05687566bf68a5182d11a3e3498060f5b4d4243cf3c7e72c02d3cd4dadaeda7",
+      "commit": "b706286adbba780006a47ef92df0ad7a785666b6",
+      "repository": "facebook/zstd"
+    }
+  },
+  "producer": "tentacle",
+  "receipt_sha256": "1d7fd9287f44f4e961b6b304c67624b38834c8287cdbf181391d077c6c12bb34",
+  "sdk_tracing": {
+    "cmake_cache_sha256": "071e7a838e5edf99b9f9fa8bb97346dc86d08ba26389bde2542659825ea5794a",
+    "cmake_option": "WITH_JAEGER=OFF",
+    "generated_config_sha256": "49f629545dfcd7566cfe2a7e3b873300ff5b00d039afbda86262fc1e12ad1bf0",
+    "have_jaeger": false,
+    "scope": "official OFF SDK; native invalid/empty OTEL only"
+  },
+  "segments_sha256": {
+    "request-v9-native-ec.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "request-v9-native-ec.front": "2677843e3ff620ad813236186c44e0cb6eceba21f2afbbd2342cb5e52945087d",
+    "request-v9-native-ec.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215"
+  },
+  "source_archive_sha256": "5f36ed7acb165a0bbc73d13df9c1a2e16aeffb574a1bfe6b8bd0e6a12ec6d297",
+  "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/93037348b1a1afd7601232d52dd4748e7f9c75f5",
+  "status": "freshly constructed native MOSDOp v9 (empty OTEL only) messages directly encoded and separately decoded; decoded objects never re-encoded",
+  "suite": "osd_request_v9",
+  "tracer_header_sha256": "190ad8c6973c67167a6a399c2f7bd026a54f4c732f94cccf64acbd62fa6b6ab6",
+  "vector_header_sha256": "0698ae144906c5282f4bdb678bddc78f14a09aaf90a9a618e8cc1c3dc0287ce2",
+  "wrapper_sha256": "b524dd418a872aa2094f8be5696d62d2f12f0a5c0b6993fe23081e62942beda2"
+}

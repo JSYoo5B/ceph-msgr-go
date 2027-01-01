@@ -55,7 +55,7 @@ func TestRequestV9AdmissionRejectsNonemptyMalformedAndWrongProfile(t *testing.T)
 			body := append([]byte{1, 1, 26, 0, 0, 0, 1}, bytes.Repeat([]byte{1}, 25)...)
 			m.Front = append(append(append([]byte(nil), m.Front[:unitOTELStart]...), body...), m.Front[unitOTELStart+7:]...)
 		}},
-		{"ec-shard", func(m *message.Message) { m.Front[23] = 0 }},
+		{"invalid-negative-shard", func(m *message.Message) { m.Front[23] = 0xfe }},
 		{"trailing-front", func(m *message.Message) { m.Front = append(m.Front, 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

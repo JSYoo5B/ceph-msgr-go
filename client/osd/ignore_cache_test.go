@@ -41,7 +41,7 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
-			if name == "erasure" && (!profile.ReplicatedPG() || profile.RequestV9()) {
+			if name == "erasure" && !profile.ReplicatedPG() {
 				continue
 			}
 			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {

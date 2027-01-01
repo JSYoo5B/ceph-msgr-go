@@ -23,7 +23,7 @@ def model(kind="read"):
     header=oracle.HEADER.pack(1,77,42,127,9,0,0,3,1,3,0)
     metadata=dict(type=42,version=9,compat=3,tid=77,seq=1,priority=127,
                   front_len=len(front),middle_len=0,data_len=0,data_off=0,flags=1,ack_seq=3,reserved=0)
-    routing=dict(pool=7,seed=0x44,shard=-1,raw_hash=0x44 if kind=="pgnls" else 0x11223344,
+    routing=dict(pool=7,seed=0x44,shard=2 if kind=="ec" else -1,raw_hash=0x44 if kind=="pgnls" else 0x11223344,
                  client_inc=inc,reqid_inc=inc,reqid_tid=77,features=oracle.FEATURES,epoch=11,flags=flags,
                  locator_hash=0x44 if kind=="pgnls" else -1,
                  object_hex="" if kind=="pgnls" else b"v9-codec".hex(),
@@ -37,9 +37,9 @@ def model(kind="read"):
 
 
 class NativeV9ClosedModelTests(unittest.TestCase):
-    def test_five_explicit_shapes_and_header_size(self):
+    def test_explicit_shapes_and_header_size(self):
         self.assertEqual(oracle.HEADER.size,41)
-        for kind in oracle.KINDS:
+        for kind in (*oracle.REPLICATED, "ec"):
             oracle.verify_native_fixture(kind,*model(kind))
 
     def test_valid_sdk_must_be_off_and_have_jaeger_undefined(self):
@@ -80,10 +80,12 @@ class NativeV9ClosedModelTests(unittest.TestCase):
                             ("locator_hash",0),("snap_seq",7),("mtime_seconds",1),("features",oracle.FEATURES ^ (1<<49))):
             values=list(model());values[-1][field]=value
             with self.subTest(field=field),self.assertRaises(RuntimeError):oracle.verify_native_fixture("read",*values)
+        values=list(model("ec"));values[-1]["shard"]=-1
+        with self.assertRaises(RuntimeError):oracle.verify_native_fixture("ec",*values)
         values=list(model("pgnls"));values[-1]["object_hex"]=b"unexpected".hex()
         with self.assertRaises(RuntimeError):oracle.verify_native_fixture("pgnls",*values)
 
-    def test_missing_or_extra_artifact_never_counts_as_five_native_vectors(self):
+    def test_missing_or_extra_artifact_never_counts_as_native_vectors(self):
         with tempfile.TemporaryDirectory() as directory:
             out=Path(directory)
             with self.assertRaises(RuntimeError):oracle.collect_native_fixtures(out)

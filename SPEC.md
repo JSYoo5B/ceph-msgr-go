@@ -604,8 +604,10 @@ LGPL-3, subject to file-specific notices).
   `src/mds/{MDSMap.cc,cephfs_features.h}`. Squid lacks SERVER_TENTACLE
   and the NVMe-oF bits 44 and 45. The daemon read/scrub header changes
   and uninline-data do not extend the client's operation set. Reef lacks SERVER_SQUID
-  and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
-  FILE_BLOCKDIFF on Quincy and Reef before transmission.
+  and CRUSH_MSR. Dial requires a minimum MON release of Squid for
+  the CHARMAP opt-in. Check each OPEN for CHARMAP and BLOCKDIFF separately.
+  Raw FILE_BLOCKDIFF and READDIR_SNAPDIFF reach the selected MDS, which
+  can return EOPNOTSUPP before Squid and Reef respectively.
 - SnapRealmInfoNew v2 carries flags absent in v1
   (`src/messages/{MClientCaps.h,MClientReply.h}`, `src/common/snap_types.cc`).
   Native vectors for caps, inode replies, rank messages, maps and OSD
@@ -695,12 +697,13 @@ each of them:
 The client sends Quincy the same request and capability layouts as Reef. That MDS
 reads their beginning and would skip fscrypt fields without an error, so Submit,
 SendCaps and ReconnectSession refuse those with `ceph.ErrRelease` before
-transmission. They do so below a minimum MON release of 18, and for an MDS whose
-OPEN had version 5, which covers an upgrade that has not reached the MDS yet.
+transmission. They check SERVER_REEF on the receiving MDS connection. A reconnect
+checks all selected resends and pending flushes against the replacement's
+SERVER_IDENT before sending any of them.
 A SETATTR whose mask selects an fscrypt attribute is refused in the same way even if
 the field is empty, because Reef would clear the attribute and Quincy ignores the bit.
 SendCaps refuses the fields with `ErrSessionNotOpen` until the first OPEN has arrived,
-because the MDS is unknown before.
+including while the session is closing.
 
 Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
 striped data, capability flushes, reconnect after an MDS restart and multi-frame
@@ -725,6 +728,17 @@ The authenticated MonMap must report `min_mon_release >= 17` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
+
+The MDS role admits Quincy CephFS client messages on Tentacle and
+Umbrella clusters. This does not lower the minimum release for daemon
+peers. MClientSession 5/1 lacks cap authorizations and the oldest client
+TID. MClientRequest 5/1 and MClientCaps 11/1 lack both fscrypt fields.
+The accepting role exposes the header version on each ClientMessage and
+selects reply formats per session generation. Consumers supply compatible
+opaque reply bytes. Stored 17.2.8 vectors verify both directions.
+A 17.2.8 ceph-fuse mount exercised session open, metadata requests,
+transport resumption and rank failover with a Go MDS on a 20.2.6
+cluster over IPv4 AES/CRC. Standalone caps traffic is vector-only.
 
 Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
 and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
@@ -756,8 +770,13 @@ accepts pg_stat_t 31/22 in MPGStats and reports the version and v30
 fields. It skips last_degraded (src/osd/osd_types.cc).
 Raw MPGStats sends preserve the entire compatible structure.
 
-MDS peers exchange MMDSScrub 1/1. A 2/2 header (dirty remote dirfrag
-flag in src/messages/MMDSScrub.h) is rejected and ends the peer session.
+MDS peers accept MMDSScrub 1/1 and 2/2. Umbrella sends 2/2 for every
+operation. Both layouts carry the same fields (v20.2.6 and v21.2.2
+src/messages/MMDSScrub.h). The Go sender uses 1/1 for shared operations
+and 2/2 only for a dirty remote dirfrag (flag bit 4). The consumer must
+target an Umbrella rank for that flag. A 1/1 frame with the flag is
+malformed. The lossless link validates before acknowledging delivery and
+cannot skip an invalid sequence, so a malformed frame ends the session.
 MMDSMetrics keeps header 1/1. Its metrics_message_t grows from 1/1 to
 3/1 (src/mds/MDSPerfMetricTypes.h). The receiver reads the sequence,
 rank and client map for versions 1 through 3 with compat 1 and skips
@@ -772,8 +791,20 @@ number. Reef v18.2.7 has MonMap 9 without auth epoch, MgrMap 13 without
 force-disabled modules, MDSMap extension 18 without quiesce membership and
 inode 7 without optional metadata. Squid v19.2.8 has the reference layouts
 for those fields and supports both key types. No older Squid key policy is
-inferred. Refuse the v9 request profile at Dial on Quincy and Reef. The v8 profiles do
-not require SERVER_SQUID. No profile gains CRUSH_MSR or SERVER_TENTACLE
+inferred.
+
+### OSD request profiles
+
+Use request v8 (OSDProfileReplicatedPG or OSDProfileReplicatedPGReplyV8)
+while Quincy or Reef OSDs can still be targets. Both work from Quincy through
+Umbrella. Request v9 adds the empty trace context and requires Squid or
+later at every target OSD. Dial checks the MON minimum only and returns
+ceph.ErrRelease below 19 for v9. Each osd.Open independently requires
+SERVER_SQUID for v9 and returns ceph.ErrFeatures if the peer lacks it.
+The profile stays fixed across map changes. To switch, dial a new client.
+There is no automatic downgrade or replay.
+
+No profile gains CRUSH_MSR or SERVER_TENTACLE
 as a condition for client object I/O. SetAllocHint sends AllocHintLog
 (1024) unchanged. Tentacle defines CEPH_OSD_ALLOC_HINT_FLAG_LOG in
 src/include/rados.h. Squid, Reef and Quincy do not define that advisory bit,
