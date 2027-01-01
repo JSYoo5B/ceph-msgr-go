@@ -379,7 +379,7 @@ func rbdJournalLostAppendClaims(r *rbdJournalLostAppendRecord, stage string) []s
 	if want := order[:slices.Index(order, stage)+1]; !reflect.DeepEqual(r.Order, want) {
 		fail("order: steps completed as %v, want %v", r.Order, want)
 	}
-	if e.Length <= 0 || len(e.SHA256) != 64 || e.Tag == 0 || r.SubjectGlobalID == 0 || r.SubjectGlobalID == r.ObserverGlobalID || r.WatchCookie == 0 {
+	if e.Length <= 0 || len(e.SHA256) != 64 || e.Tag == 0 || r.SubjectGlobalID == 0 || r.ObserverGlobalID == 0 || r.SubjectGlobalID == r.ObserverGlobalID || r.WatchCookie == 0 {
 		fail("identity: entry or client identity incomplete")
 	}
 	owner := fmt.Sprintf("client.%d", r.SubjectGlobalID)
