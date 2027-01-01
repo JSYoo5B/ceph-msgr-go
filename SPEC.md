@@ -726,6 +726,19 @@ and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even dur
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
 
+Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
+and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
+Sessions retain the capability layout observed in pushes for subsequent
+updates and pending flushes. The reference layout remains 12/1 and 8/1.
+Client MDS sessions omit SERVER_UMBRELLA (52, incarnation 2) and
+subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
+forced OSD selection and the scrub operation flag are outside the client
+profiles. They do not enable new operations in this library.
+Umbrella also adds CEPH_MDS_OP_SNAP_METADATA (0x1406 in
+src/include/ceph_fs.h, dispatched in src/mds/Server.cc). A raw
+client/mds Submit request can carry that opcode. The library provides
+no named constant, payload codec or interoperability evidence for it.
+
 **OSD peers during an upgrade.** The Go OSD role and its cluster peers
 support Tentacle from 20.2.4 and Umbrella from 21.2.2. Before booting a Go
 OSD or opening cluster links, the consumer must check the current
@@ -745,19 +758,6 @@ version 1 and cannot consume the newer 2/2 or 3/2 payloads that the
 consumer can supply. The role ends the cluster session with
 `ceph/osd.ErrOSDPeerVersion` reporting the received and admitted header
 versions. A newer header alone cannot prove a peer's release.
-
-Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
-and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
-Sessions retain the capability layout observed in pushes for subsequent
-updates and pending flushes. The reference layout remains 12/1 and 8/1.
-Client MDS sessions omit SERVER_UMBRELLA (52, incarnation 2) and
-subvolume metrics. GET_INTERNAL_VERSIONS, EC direct read, fail-on-EAGAIN,
-forced OSD selection and the scrub operation flag are outside the client
-profiles. They do not enable new operations in this library.
-Umbrella also adds CEPH_MDS_OP_SNAP_METADATA (0x1406 in
-src/include/ceph_fs.h, dispatched in src/mds/Server.cc). A raw
-client/mds Submit request can carry that opcode. The library provides
-no named constant, payload codec or interoperability evidence for it.
 
 Umbrella MON peers offer SERVER_UMBRELLA for quorum admission. The MGR
 role also offers it on its MON channel because v21.2.2 src/osd/OSDMap.h
