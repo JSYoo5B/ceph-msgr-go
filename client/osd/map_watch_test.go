@@ -188,7 +188,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}

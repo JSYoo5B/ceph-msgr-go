@@ -35,7 +35,9 @@ func decodeOSDCluster(limit uint32) func(*messenger.Link, messenger.LinkIdentity
 	return func(_ *messenger.Link, id messenger.LinkIdentity, m message.Message) (v any, err error) {
 		switch {
 		case m.Type == ceph.OSDMapMessage:
-			if m.Version == 4 && m.CompatVersion == 3 {
+			// Retain legacy batches raw. Current and later maps keep the
+			// original segments alongside the decoded epoch and blob views.
+			if m.Version >= 4 {
 				v, err = decodeOSDMapBatch(m, limit)
 			}
 		case m.Type == ceph.OSDBackfillReserveMessage && (m.Version == 3) != legacyBackfill(id.Features):

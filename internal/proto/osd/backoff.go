@@ -110,16 +110,8 @@ func backoffCursorBytes(c cephosd.PGCursor, limit uint32) ([]byte, error) {
 		}
 		return c.Raw, nil
 	}
-	b := wire.Encoder{}
-	b.String(c.Key)
-	b.String(c.Object)
-	b.U64(c.Snap)
-	b.U32(c.Hash)
-	b.U8(boolByte(c.Max))
-	b.String(c.Namespace)
-	b.U64(uint64(c.Pool))
-	e := wire.Encoder{}
-	e.Struct(4, 3, b.Data)
+	var e wire.Encoder
+	encodeHObject(&e, cephosd.HObject{Key: c.Key, Name: c.Object, Snap: c.Snap, Hash: c.Hash, Max: c.Max, Namespace: c.Namespace, Pool: c.Pool})
 	if noncanonicalBackoffMin(c) {
 		return nil, ErrRequest
 	}
@@ -158,10 +150,8 @@ func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
 	if _, err := boundedBytes(limit, 41+24+13, uint64(len(begin)), uint64(len(end))); err != nil {
 		return message.Message{}, err
 	}
-	e, pg := wire.Encoder{}, wire.Encoder{}
-	encodePG(&pg, b.PG)
-	pg.U8(uint8(b.Shard))
-	e.Struct(1, 1, pg.Data)
+	var e wire.Encoder
+	encodeSPG(&e, b.PG, b.Shard)
 	e.U32(b.MapEpoch)
 	e.U8(b.Op)
 	e.U64(b.ID)
@@ -197,29 +187,24 @@ func decodeBackoffCursor(d *wire.Decoder, raw []byte) cephosd.PGCursor {
 	return c
 }
 
-// DecodeBackoff owns RawFront and the two cursor Raw views. Current pinned
-// envelopes are accepted exactly: future compatible hobject fields could
-// change gate ordering and require separate source/interop verification.
+// DecodeBackoff owns RawFront, including extensions, and both cursor Raw
+// views. Nested PG and cursor layouts stay exact because new object fields
+// could change the order of the bounds.
 func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr error) {
-	defer codec.WrapDecode("Backoff", &decodeErr)
+	defer codec.AbortDecode("MOSDBackoff", &decoded, &decodeErr)
 	var b Backoff
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.OSDBackoffMessage}, limit); err != nil {
 		return b, err
 	}
-	if m.Type != ceph.OSDBackoffMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return b, message.ErrFrame
-	}
-	if m.Version != 1 || m.CompatVersion != 1 {
-		return b, wire.ErrVersion
+	if err := codec.Compatible(m, 1, 1); err != nil {
+		return b, err
 	}
 	b.RawFront = bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(b.RawFront, limit)
 	v, pg := d.Struct(1)
-	b.PG = decodePG(pg)
-	b.Shard = int8(pg.U8())
+	spg := readSPG(pg, true)
+	b.PG, b.Shard = PG(spg.PG), spg.Shard
 	if v != 1 || len(b.RawFront) >= 2 && b.RawFront[1] != 1 {
 		pg.Fail(wire.ErrVersion)
 	}
@@ -235,7 +220,7 @@ func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr 
 	if CompareBackoffObjects(b.Begin, b.End) > 0 {
 		d.Fail(ErrRequest)
 	}
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 1); err != nil {
 		return b, err
 	}
 	return b, nil

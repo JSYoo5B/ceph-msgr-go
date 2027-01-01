@@ -189,7 +189,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}
@@ -578,6 +578,7 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 				invalid.Front[0] ^= 1
 			case "version":
 				invalid.Version++
+				invalid.CompatVersion = invalid.Version
 			}
 			p.send(t, ctx, invalid)
 			if got, err := fs.Next(ctx); err != nil || got.Epoch != 1 {

@@ -95,6 +95,9 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 		"copy-from input": func(r *Request) { op(r).CopyFrom.Object = "x" },
 		"compound":        func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
 		"leading stat":    func(r *Request) { r.Operations = append([]Operation{{Code: ceph.OSDOpStat}}, r.Operations...) },
+		"mtime nanos":     func(r *Request) { r.MTimeNanoseconds = 1 },
+		"snap vector":     func(r *Request) { r.Snaps = []uint64{1} },
+		"full force":      func(r *Request) { r.FullForce = true },
 		"mtime":           func(r *Request) { r.MTimeSeconds = 1 },
 		"snapshot read":   func(r *Request) { r.ReadSnap = 1 },
 		"snap context":    func(r *Request) { r.SnapSeq = 1 },
@@ -115,6 +118,20 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 			for _, version := range []uint16{6, 8, 9} {
 				r := setChunkUnitRequest()
 				edit(&r)
+				// Exercise the scope check before unrelated flags or snapshot
+				// rules in the encoder can reject the same request.
+				switch name {
+				case "compound", "leading stat":
+					if err := ValidateSetChunkRequest(r); !errors.Is(err, cephosd.ErrOperation) {
+						t.Fatal(err)
+					}
+				case "mtime", "mtime nanos", "snapshot read", "snap context", "snap vector", "order snap",
+					"enforce snapc", "balance reads", "localize reads", "ignore redirect", "rw ordered", "skip locks",
+					"ignore cache", "ignore overlay", "full try", "full force", "retry":
+					if err := ValidateSetChunkRequest(r); !errors.Is(err, ErrRequest) {
+						t.Fatal(err)
+					}
+				}
 				if err := setChunkEncode(r, version, -1); err == nil {
 					t.Fatal("invalid SET_CHUNK request encoded", version)
 				}

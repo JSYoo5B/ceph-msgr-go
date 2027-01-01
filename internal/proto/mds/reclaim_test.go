@@ -69,7 +69,7 @@ func TestDecodeReclaimReply(t *testing.T) {
 	wrongType := reclaimReplyMessage(0, 1, nil)
 	wrongType.Type = ceph.ClientSessionMessage
 	wrongVersion := reclaimReplyMessage(0, 1, nil)
-	wrongVersion.Version = 2
+	wrongVersion.Version, wrongVersion.CompatVersion = 2, 2
 	middle := reclaimReplyMessage(0, 1, nil)
 	middle.Middle = []byte{1}
 	truncated := reclaimReplyMessage(0, 1, nil)

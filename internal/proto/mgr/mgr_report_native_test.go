@@ -231,7 +231,7 @@ func TestMgrReportRefusesWhatTheNativeDecoderRefuses(t *testing.T) {
 			t.Fatal("report with a refused digest", name, err)
 		}
 	}
-	m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
+	m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
 	if err != nil || m.Epoch != 7 || m.Services["gotest"].Daemons["reporter"].GID != 4242 || m.Services["gotest"].Daemons["reporter"].StartSec != 1700000050 || m.Services["gotest"].Daemons["reporter"].StartNsec != 9 {
 		t.Fatal("native service map", m, err)
 	}

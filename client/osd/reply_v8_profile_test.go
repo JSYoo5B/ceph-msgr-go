@@ -274,7 +274,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 				case "wrong-version":
 					m.Version = 6
 				case "wrong-compat":
-					m.CompatVersion = 1
+					m.CompatVersion = 9
 				}
 				_ = osdMapsWrite(peer, m)
 			}

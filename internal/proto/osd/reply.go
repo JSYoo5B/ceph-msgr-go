@@ -33,11 +33,11 @@ func TakeReply(m message.Message, limit uint32, version uint16) (Reply, error) {
 func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (decoded Reply, decodeErr error) {
 	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
-		return r, err
+	limit = codec.Limit(limit)
+	// Raw evidence is part of the reply error contract. Check the size
+	// before taking ownership and validate the header after adoption.
+	if m.FrameSize() > uint64(limit) {
+		return r, wire.ErrLimit
 	}
 	// A secure frame can place all three segments in one allocation.
 	// Detach the front (including redirect views) from a large read and
@@ -53,8 +53,13 @@ func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (d
 	if m.Type != ceph.OSDOpReplyMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}
-	if m.Version != version || m.CompatVersion != 2 {
-		return r, wire.ErrVersion
+	if version == 6 {
+		// The unnegotiated layout stays at 6/2 even with an optional hint.
+		if m.Version != 6 || m.CompatVersion != 2 {
+			return r, wire.ErrVersion
+		}
+	} else if err := codec.Compatible(m, 8, 8); err != nil {
+		return r, err
 	}
 	d := wire.NewDecoderLimit(r.RawFront, limit)
 	r.Object = d.String()
@@ -87,8 +92,14 @@ func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (d
 	for i := range r.Trace {
 		r.Trace[i] = d.U64()
 	}
-	if err := d.Done(); err != nil {
+	// The legacy layout cannot announce an extension in the header.
+	if err := d.Err(); err != nil {
 		return r, err
+	}
+	if version == 8 && m.Version == 8 {
+		if err := d.Done(); err != nil {
+			return r, err
+		}
 	}
 	if err := splitOperationData(r.RawData, limit, r.Operations); err != nil {
 		if version == 8 {
@@ -103,20 +114,11 @@ func decodeReply(m message.Message, limit uint32, version uint16, owned bool) (d
 }
 
 func decodePG(d *wire.Decoder) PG {
-	version := d.U8()
-	pg := PG{Pool: d.U64(), Seed: d.U32()}
-	preferred := d.U32()
-	if version != 1 {
-		d.Fail(wire.ErrVersion)
-	}
-	if preferred != math.MaxUint32 {
-		d.Fail(message.ErrFrame)
-	}
-	return pg
+	return PG(readPGID(d, true))
 }
 
 func decodeVersion(d *wire.Decoder) Version {
-	return Version{Version: d.U64(), Epoch: d.U32()}
+	return Version(DecodeEVersion(d))
 }
 
 func decodeLocator(d *wire.Decoder) cephosd.Locator {

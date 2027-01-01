@@ -308,8 +308,8 @@ func TestNamedMonitorUnrelatedLateReplyCannotCompletePendingTell(t *testing.T) {
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "actual reply")
 	// An independently encoded late/unrelated TID arrives first. It must not
 	// establish this command's outcome; a following matching reply owns it.
-	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
-	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
 	select {
 	case got := <-completed:
 		if got.err != nil || got.result.Code != 0 || got.result.Message != "actual reply" || !bytes.Equal(got.result.Data, []byte{0, 255, 1}) {
@@ -355,7 +355,7 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 	case <-delay.Done():
 	}
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "long reply")
-	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: request.Transaction, Front: front})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: front})
 	if err := admissionResult(t, f.ctx, finished); err != nil {
 		t.Fatal("live caller could not wait past setup timeout", err)
 	}

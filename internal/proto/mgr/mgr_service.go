@@ -217,7 +217,7 @@ type MgrConfigure struct {
 	Extension      []byte
 }
 
-// DecodeMgrConfigure reads MMgrConfigure versions 1 through 4.
+// DecodeMgrConfigure reads MMgrConfigure versions 1 through 4 and compatible extensions.
 func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err error) {
 	limit = codec.Limit(limit)
 	defer func() {
@@ -226,16 +226,10 @@ func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err er
 			err = fmt.Errorf("%w: invalid MGR configure: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != ceph.MgrConfigureMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return c, message.ErrFrame
+	d, err := codec.ClientDecoder(m, codec.Header{Type: ceph.MgrConfigureMessage, Version: 4, Compat: 1}, 1, limit)
+	if err != nil {
+		return c, err
 	}
-	if m.Version < 1 || m.Version > 4 || m.CompatVersion != 1 {
-		return c, wire.ErrVersion
-	}
-	if uint64(len(m.Front))+41 > uint64(limit) {
-		return c, wire.ErrLimit
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	c.Version = m.Version
 	c.StatsPeriod = d.U32()
 	if m.Version >= 2 {
@@ -260,7 +254,7 @@ func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err er
 			return c, nil
 		}
 	}
-	return c, d.Done()
+	return c, codec.FinishFront(d, m.Version, 4)
 }
 
 // DecodeMgrClose reads the MGR's echo of MMgrClose.
@@ -272,18 +266,12 @@ func DecodeMgrClose(m message.Message, limit uint32) (service, daemon string, er
 			err = fmt.Errorf("%w: invalid MGR close: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != ceph.MgrCloseMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return "", "", message.ErrFrame
+	d, err := codec.ClientDecoder(m, codec.Header{Type: ceph.MgrCloseMessage, Version: 1, Compat: 1}, 1, limit)
+	if err != nil {
+		return "", "", err
 	}
-	if m.Version != 1 || m.CompatVersion != 1 {
-		return "", "", wire.ErrVersion
-	}
-	if uint64(len(m.Front))+41 > uint64(limit) {
-		return "", "", wire.ErrLimit
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	daemon, service = d.String(), d.String()
-	return service, daemon, d.Done()
+	return service, daemon, codec.FinishFront(d, m.Version, 1)
 }
 
 // Configure converts the wire period in seconds and transfers the owned extension.

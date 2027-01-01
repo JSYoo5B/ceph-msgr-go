@@ -237,7 +237,7 @@ func validateListSnapsReply(requested Operation, reply OperationResult, policy o
 // native decoding reports as NoSnap.
 func DecodeSnapList(data []byte) (SnapList, error) {
 	var list SnapList
-	if len(data) > math.MaxUint32 {
+	if uint64(len(data)) > math.MaxUint32 {
 		return list, wire.ErrLimit
 	}
 	d := wire.NewDecoderLimit(data, uint32(len(data)))

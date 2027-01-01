@@ -99,7 +99,7 @@ func TestReplyV8ConditionalRedirectPreservesMetadataWithoutFollowing(t *testing.
 	}
 	// There is no fallback to an unconditional v6 redirect or intermediate
 	// header versions: negotiating v8 must select exactly this codec branch.
-	for _, version := range []uint16{6, 7, 9} {
+	for _, version := range []uint16{6, 7} {
 		m := syntheticReplyV8(0, false)
 		m.Version = version
 		if _, err := DecodeReplyV8(m, 4096); !errors.Is(err, wire.ErrVersion) {
@@ -125,7 +125,7 @@ func TestReplyV8RejectsMalformedBoundsBooleanAndData(t *testing.T) {
 		}
 	}
 	for _, edit := range []func(*message.Message){
-		func(m *message.Message) { m.Type = 42 }, func(m *message.Message) { m.CompatVersion = 3 },
+		func(m *message.Message) { m.Type = 42 }, func(m *message.Message) { m.CompatVersion = 9 },
 		func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) },
 		func(m *message.Message) { m.Data = append(m.Data, 0) }, func(m *message.Message) { m.Front[len(m.Front)-25] = 2 },
 		func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[63:67], ^uint32(0)) },

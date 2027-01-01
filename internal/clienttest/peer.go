@@ -369,7 +369,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			}
 			e.U64(42)
 			e.U64(3)
-			if err := send(message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, CompatVersion: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
@@ -407,7 +407,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			e.U64(300)
 			e.U64(700)
 			e.U64(12)
-			response := message.Message{Type: ceph.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}
+			response := message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data}
 			if cfg.Reply != nil {
 				cfg.Reply(&response)
 			}
@@ -471,7 +471,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		if len(data) == 0 {
 			data = []byte(`{"ok":true}`)
 		}
-		response := message.Message{Type: typ, Transaction: m.Transaction, Front: e.Data, Data: data}
+		response := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: data}
 		if cfg.Reply != nil {
 			cfg.Reply(&response)
 		}
@@ -547,7 +547,7 @@ func PoolOpReply(fsid [16]byte, request message.Message) message.Message {
 	} else {
 		e.U8(0)
 	}
-	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
+	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data}
 }
 
 // DaemonUntilDisconnect serves a test that observes the client side only.

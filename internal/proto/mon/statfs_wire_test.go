@@ -20,13 +20,13 @@ func TestStatfsEncodingAndReplyDecoding(t *testing.T) {
 	if len(cluster.Front) != poolMarker+1 || cluster.Front[poolMarker] != 0 {
 		t.Fatalf("cluster statfs wire %x", cluster.Front)
 	}
-	if _, err := mon.DecodeStatfsReply(message.Message{Type: ceph.StatfsReplyMessage, Front: make([]byte, 55)}, 0); err == nil {
+	if _, err := mon.DecodeStatfsReply(message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 55)}, 0); err == nil {
 		t.Fatal("short reply accepted")
 	}
-	if _, err := mon.DecodeStatfsReply(message.Message{Type: ceph.StatfsReplyMessage, Front: make([]byte, 57)}, 0); err == nil {
+	if _, err := mon.DecodeStatfsReply(message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 57)}, 0); err == nil {
 		t.Fatal("long reply accepted")
 	}
-	if _, err := mon.DecodeStatfsReply(message.Message{Type: ceph.StatfsReplyMessage, Front: make([]byte, 56)}, 0); err != nil {
+	if _, err := mon.DecodeStatfsReply(message.Message{Type: ceph.StatfsReplyMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 56)}, 0); err != nil {
 		t.Fatal(err)
 	}
 }

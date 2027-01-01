@@ -261,15 +261,15 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 			if mutation == "over the limit" {
 				switch name {
 				case "purged-snaps-reply":
-					_, err = osd.DecodeMonGetPurgedSnapsReply(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeMonGetPurgedSnapsReply(m, uint32(m.FrameSize()-1))
 				case "pg-create2":
-					_, err = osd.DecodeOSDPGCreate2(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDPGCreate2(m, uint32(m.FrameSize()-1))
 				case "scrub2":
-					_, err = osd.DecodeOSDScrub2(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDScrub2(m, uint32(m.FrameSize()-1))
 				case "force-recovery":
-					_, err = osd.DecodeOSDForceRecovery(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDForceRecovery(m, uint32(m.FrameSize()-1))
 				case "mark-me-down":
-					_, err = osd.DecodeOSDMarkMeDown(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDMarkMeDown(m, uint32(m.FrameSize()-1))
 				}
 			} else {
 				err = decode(m)

@@ -56,15 +56,15 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 		compat uint16
 		cause  error
 	}{
-		{"truncated-code", valid[:3], 1024, 0, io.ErrUnexpectedEOF},
-		{"truncated-status-count", valid[:7], 1024, 0, io.ErrUnexpectedEOF},
-		{"truncated-status", valid[:9], 1024, 0, io.ErrUnexpectedEOF},
-		{"configured-front-limit", valid, 9, 0, wire.ErrLimit},
-		{"nested-status-limit", []byte{0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}, 1024, 0, wire.ErrLimit},
+		{"truncated-code", valid[:3], 1024, 1, io.ErrUnexpectedEOF},
+		{"truncated-status-count", valid[:7], 1024, 1, io.ErrUnexpectedEOF},
+		{"truncated-status", valid[:9], 1024, 1, io.ErrUnexpectedEOF},
+		{"configured-front-limit", valid, 50, 1, wire.ErrLimit},
+		{"nested-status-limit", []byte{0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}, 1024, 1, wire.ErrLimit},
 		{"future-compatibility", valid, 1024, 2, wire.ErrVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := message.Message{Type: 98, Version: 2, CompatVersion: tc.compat, Front: tc.front}
+			m := message.Message{Type: 98, Version: 1, CompatVersion: tc.compat, Front: tc.front}
 			if _, err := command.CommandReply(m, tc.limit); !errors.Is(err, tc.cause) {
 				t.Fatalf("malformed tell reply accepted or misclassified: got=%v want=%v", err, tc.cause)
 			}
@@ -73,10 +73,10 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 	// MCommandReply has no echoed vector. Accepting an extra count would mask
 	// the MON/MGR command-ack layout being accidentally used for local tell.
 	trailing := append(append([]byte(nil), valid...), 0, 0, 0, 0)
-	if _, err := command.CommandReply(message.Message{Type: 98, Front: trailing}, 1024); err == nil {
+	if _, err := command.CommandReply(message.Message{Type: 98, Version: 1, CompatVersion: 1, Front: trailing}, 1024); err == nil {
 		t.Fatal("tell reply accepted an unexpected echoed-command count")
 	}
-	if _, err := command.CommandReply(message.Message{Type: 97, Front: valid}, 1024); !errors.Is(err, message.ErrFrame) {
+	if _, err := command.CommandReply(message.Message{Type: 97, Version: 1, CompatVersion: 1, Front: valid}, 1024); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("request type was accepted as a reply", err)
 	}
 }
@@ -88,7 +88,7 @@ func TestTellReplyUsesConfiguredLimitAndKeepsRawData(t *testing.T) {
 	front := []byte{0, 0, 0, 0x80, 1, 0, 0, 1} // min int32; status length=16MiB+1
 	front = append(front, status...)
 	data := []byte{0xff, 0, 1, 0xff}
-	m := message.Message{Type: 98, Version: 1, Front: front, Data: data}
+	m := message.Message{Type: 98, Version: 1, CompatVersion: 1, Front: front, Data: data}
 	decoded, err := command.CommandReply(m, 32<<20)
 	if err != nil || decoded.Code != -2147483648 || decoded.Message != status || !bytes.Equal(m.Data, data) {
 		t.Fatalf("configured tell reply lost result: code=%d statusBytes=%d err=%v", decoded.Code, len(decoded.Message), err)

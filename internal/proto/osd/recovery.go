@@ -10,14 +10,18 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// A push, pull or range completion can advance a recovery cursor. Keep
+// progress, extent and range layouts exact. Forward ObjectRecoveryInfo
+// only in the understood shapes because a receiver must act on its state.
+
 // Wire layout determined from Ceph v20.2.4 src/messages/MOSDPG{Pull,
 // Push,PushReply,Scan,Backfill}.h and src/osd/osd_types.cc.
 var (
-	pullHeader      = osdPeerHeader{typ: ceph.OSDPGPullMessage, version: 3, compat: 2}
-	pushHeader      = osdPeerHeader{typ: ceph.OSDPGPushMessage, version: 4, compat: 2}
-	pushReplyHeader = osdPeerHeader{typ: ceph.OSDPGPushReplyMessage, version: 3, compat: 2}
-	scanHeader      = osdPeerHeader{typ: ceph.OSDPGScanMessage, version: 2, compat: 2, data: true}
-	backfillHeader  = osdPeerHeader{typ: ceph.OSDPGBackfillMessage, version: 3, compat: 3}
+	pullHeader      = codec.Header{Type: ceph.OSDPGPullMessage, Version: 3, Compat: 2}
+	pushHeader      = codec.Header{Type: ceph.OSDPGPushMessage, Version: 4, Compat: 2}
+	pushReplyHeader = codec.Header{Type: ceph.OSDPGPushReplyMessage, Version: 3, Compat: 2}
+	scanHeader      = codec.Header{Type: ceph.OSDPGScanMessage, Version: 2, Compat: 2, Data: true}
+	backfillHeader  = codec.Header{Type: ceph.OSDPGBackfillMessage, Version: 3, Compat: 3}
 )
 
 func readProgress(d *wire.Decoder) c.RecoveryProgress {
@@ -42,12 +46,12 @@ func writeProgress(e *wire.Encoder, v c.RecoveryProgress) {
 func recoveryInfo(d *wire.Decoder) []byte {
 	b := codec.RawStructure(d, 4)
 	if len(b) >= 2 && (b[0] != 3 && b[0] != 4 || b[1] != 1) {
-		d.Fail(wire.ErrVersion)
+		d.Fail(fmt.Errorf("%w: ObjectRecoveryInfo %d/%d, admitted 3/1 or 4/1", wire.ErrVersion, b[0], b[1]))
 	}
 	return b
 }
 
-func readBatch[T any](m message.Message, h osdPeerHeader, limit uint32, b *c.RecoveryBatch, read func(*wire.Decoder) T, repair *bool) ([]T, error) {
+func readBatch[T any](m message.Message, h codec.Header, limit uint32, b *c.RecoveryBatch, read func(*wire.Decoder) T, repair *bool) ([]T, error) {
 	d, err := osdPeerDecoder(m, h, limit)
 	if err != nil {
 		return nil, err
@@ -162,18 +166,26 @@ func (l *pushLimits) readPush(p *wire.Decoder) c.RecoveryPush {
 	return v
 }
 
+// DecodeOSDPGPush reads MOSDPGPush 4/2 and returns a zero value on failure.
 func DecodeOSDPGPush(m message.Message, l uint32) (v c.OSDPGPush, err error) {
+	defer codec.AbortDecode("MOSDPGPush", &v, &err)
 	var limits pushLimits
 	v.Pushes, err = readBatch(m, pushHeader, l, &v.RecoveryBatch, limits.readPush, &v.Repair)
 	return
 }
+
+// DecodeOSDPGPull reads MOSDPGPull 3/2 and returns a zero value on failure.
 func DecodeOSDPGPull(m message.Message, l uint32) (v c.OSDPGPull, err error) {
+	defer codec.AbortDecode("MOSDPGPull", &v, &err)
 	v.Pulls, err = readBatch(m, pullHeader, l, &v.RecoveryBatch, func(p *wire.Decoder) c.RecoveryPull {
 		return c.RecoveryPull{Object: decodeHObject(p), Info: recoveryInfo(p), Progress: readProgress(p)}
 	}, nil)
 	return
 }
+
+// DecodeOSDPGPushReply reads MOSDPGPushReply 3/2 and returns a zero value on failure.
 func DecodeOSDPGPushReply(m message.Message, l uint32) (v c.OSDPGPushReply, err error) {
+	defer codec.AbortDecode("MOSDPGPushReply", &v, &err)
 	v.Objects, err = readBatch(m, pushReplyHeader, l, &v.RecoveryBatch, decodeHObject, nil)
 	return
 }
@@ -200,7 +212,7 @@ func (b *recoveryBudget) info(raw []byte) {
 	}
 }
 
-func writeBatch[T any](h osdPeerHeader, l uint32, b c.RecoveryBatch, ops []T, check func(*recoveryBudget, T), write func(*wire.Encoder, T), repair *bool) (message.Message, error) {
+func writeBatch[T any](h codec.Header, l uint32, b c.RecoveryBatch, ops []T, check func(*recoveryBudget, T), write func(*wire.Encoder, T), repair *bool) (message.Message, error) {
 	budget := recoveryBudget{remaining: uint64(codec.Limit(l))}
 	budget.take(41 + 17 + 4 + 4 + 8 + 1 + 11 + 4)
 	if repair != nil {
@@ -302,6 +314,8 @@ func writePush(p *wire.Encoder, v c.RecoveryPush) {
 	writeProgress(p, v.After)
 	writeProgress(p, v.Before)
 }
+
+// EncodeOSDPGPush writes MOSDPGPush 4/2 within the frame limit.
 func EncodeOSDPGPush(v c.OSDPGPush, l uint32) (message.Message, error) {
 	if len(v.Pushes) > maxPushCount {
 		return message.Message{}, fmt.Errorf("%w: %w", wire.ErrLimit, c.ErrRecoveryPushCount)
@@ -309,6 +323,8 @@ func EncodeOSDPGPush(v c.OSDPGPush, l uint32) (message.Message, error) {
 	var limits pushLimits
 	return writeBatch(pushHeader, l, v.RecoveryBatch, v.Pushes, limits.checkPush, writePush, &v.Repair)
 }
+
+// EncodeOSDPGPull writes MOSDPGPull 3/2 within the frame limit.
 func EncodeOSDPGPull(v c.OSDPGPull, l uint32) (message.Message, error) {
 	return writeBatch(pullHeader, l, v.RecoveryBatch, v.Pulls, func(b *recoveryBudget, x c.RecoveryPull) {
 		b.take(hobjectWireSize(x.Object) + 21)
@@ -321,6 +337,8 @@ func writePull(p *wire.Encoder, x c.RecoveryPull) {
 	p.Raw(x.Info)
 	writeProgress(p, x.Progress)
 }
+
+// EncodeOSDPGPushReply writes MOSDPGPushReply 3/2 within the frame limit.
 func EncodeOSDPGPushReply(v c.OSDPGPushReply, l uint32) (message.Message, error) {
 	return writeBatch(pushReplyHeader, l, v.RecoveryBatch, v.Objects, func(b *recoveryBudget, x c.HObject) { b.take(hobjectWireSize(x)) }, encodeHObject, nil)
 }
@@ -333,6 +351,8 @@ func rangePrefix(op, epoch, query uint32, pg c.SPGID) *wire.Encoder {
 	EncodePGID(e, pg.PG)
 	return e
 }
+
+// EncodeOSDPGScan writes MOSDPGScan 2/2 within the frame limit.
 func EncodeOSDPGScan(v c.OSDPGScan, l uint32) (message.Message, error) {
 	if v.Op != 2 && (v.Op != 1 || len(v.Digest) != 0) {
 		return message.Message{}, c.ErrOSDPeerContent
@@ -347,7 +367,10 @@ func EncodeOSDPGScan(v c.OSDPGScan, l uint32) (message.Message, error) {
 	e.U8(uint8(v.PG.Shard))
 	return osdPeerMessage(scanHeader, osdPeerPriorityDefault, 0, e, nil, v.Digest, l)
 }
+
+// DecodeOSDPGScan reads MOSDPGScan 2/2 and returns a zero value on failure.
 func DecodeOSDPGScan(m message.Message, l uint32) (v c.OSDPGScan, err error) {
+	defer codec.AbortDecode("MOSDPGScan", &v, &err)
 	d, err := osdPeerDecoder(m, scanHeader, l)
 	if err != nil {
 		return v, err
@@ -366,6 +389,8 @@ func DecodeOSDPGScan(m message.Message, l uint32) (v c.OSDPGScan, err error) {
 	}
 	return v, d.Done()
 }
+
+// EncodeOSDPGBackfill writes MOSDPGBackfill 3/3 within the frame limit.
 func EncodeOSDPGBackfill(v c.OSDPGBackfill, l uint32) (message.Message, error) {
 	if err := osdPeerBound(l, hobjectWireSize(v.Last), len(v.LegacyStats), len(v.Stats)); err != nil {
 		return message.Message{}, err
@@ -380,7 +405,10 @@ func EncodeOSDPGBackfill(v c.OSDPGBackfill, l uint32) (message.Message, error) {
 	e.U8(uint8(v.PG.Shard))
 	return osdPeerMessage(backfillHeader, osdPeerPriorityDefault, 0, e, nil, nil, l)
 }
+
+// DecodeOSDPGBackfill reads MOSDPGBackfill 3/3 and returns a zero value on failure.
 func DecodeOSDPGBackfill(m message.Message, l uint32) (v c.OSDPGBackfill, err error) {
+	defer codec.AbortDecode("MOSDPGBackfill", &v, &err)
 	d, err := osdPeerDecoder(m, backfillHeader, l)
 	if err != nil {
 		return v, err

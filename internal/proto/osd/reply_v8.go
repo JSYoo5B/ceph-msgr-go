@@ -4,7 +4,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
-// DecodeReplyV8 decodes the current Tentacle MOSDOpReply v8/compat2 branch.
+// DecodeReplyV8 decodes the MOSDOpReply v8 branch and compatible extensions.
 // Implemented independently in Go. Wire format and semantics were
 // determined from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964 messages/MOSDOpReply.h and

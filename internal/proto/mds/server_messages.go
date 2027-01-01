@@ -110,13 +110,6 @@ func serverVersion(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{cephmds.ErrServerMessageVersion}, args...)...)
 }
 
-func serverLimit(limit uint32) uint32 {
-	if limit == 0 {
-		return wire.DefaultLimit
-	}
-	return limit
-}
-
 type envelopeSpec struct {
 	typ          uint16
 	limit        uint32
@@ -128,11 +121,9 @@ type envelopeSpec struct {
 // (middle and data only where the class writes them) and header version
 // before any field is read.
 func serverEnvelope(m message.Message, spec envelopeSpec) error {
-	if m.FrameSize() > uint64(serverLimit(spec.limit)) {
-		return wire.ErrLimit
-	}
-	if m.Type != spec.typ || !spec.middle && len(m.Middle) != 0 || !spec.data && len(m.Data) != 0 {
-		return message.ErrFrame
+	h := codec.Header{Type: spec.typ, Middle: spec.middle, Data: spec.data}
+	if err := codec.CheckFrame(m, h, spec.limit); err != nil {
+		return err
 	}
 	for _, v := range spec.versions {
 		if m.Version == v[0] && m.CompatVersion == v[1] {
@@ -155,7 +146,7 @@ func serverDecoded(err error) error {
 // checking the frame limit.
 func serverMessage(m message.Message, limit uint32) (message.Message, error) {
 	m.Priority = serverPriority
-	if m.FrameSize() > uint64(serverLimit(limit)) {
+	if m.FrameSize() > uint64(codec.Limit(limit)) {
 		return message.Message{}, serverContent("%w", wire.ErrLimit)
 	}
 	return m, nil
@@ -169,7 +160,7 @@ func serverWithin(limit uint32, sizes ...uint64) error {
 	for _, n := range sizes {
 		size += n
 	}
-	if size > uint64(serverLimit(limit)) {
+	if size > uint64(codec.Limit(limit)) {
 		return serverContent("%w", wire.ErrLimit)
 	}
 	return nil

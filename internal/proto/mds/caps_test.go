@@ -147,7 +147,7 @@ func TestQuincyCapsEndAfterSubdirs(t *testing.T) {
 			t.Error("accepted", name)
 		}
 	}
-	for _, version := range []uint16{10, 14} {
+	for _, version := range []uint16{0, 10} {
 		m.Version, m.Front = version, full[:end]
 		if _, err := DecodeCaps(m, 0); !errors.Is(err, wire.ErrVersion) {
 			t.Error("version", version, err)

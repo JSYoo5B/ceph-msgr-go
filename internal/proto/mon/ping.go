@@ -25,13 +25,13 @@ func PingReply(m message.Message, limit uint32) (decoded []byte, decodeErr error
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if m.Type != ceph.PingMessage || m.Transaction != 0 || m.Version != 1 || m.CompatVersion != 0 || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Transaction != 0 {
 		return nil, message.ErrFrame
 	}
-	if uint64(41)+uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {
-		return nil, wire.ErrLimit
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.PingMessage, Version: 1, Compat: 0}, limit)
+	if err != nil {
+		return nil, err
 	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	raw := d.Bytes()
 	if err := d.Done(); err != nil {
 		return nil, err

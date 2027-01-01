@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,8 +166,14 @@ func TestOSDPeerRoundTrips(t *testing.T) {
 			"compat":    prototest.WithHeader(m, m.Version, m.CompatVersion+1),
 			"version":   prototest.WithHeader(m, m.Version+1, m.CompatVersion),
 		} {
-			if _, err := c.decode(bad, 1<<20); err == nil {
-				t.Errorf("%s %s admitted", name, mutation)
+			value, err := c.decode(bad, 1<<20)
+			if !errors.Is(err, message.ErrFrame) || !reflect.ValueOf(value).IsZero() {
+				t.Errorf("%s %s: partial result or wrong cause: %v", name, mutation, err)
+			}
+			if mutation == "compat" || mutation == "version" {
+				if !errors.Is(err, wire.ErrVersion) || !errors.Is(err, cephosd.ErrOSDPeerVersion) || !strings.Contains(err.Error(), "admitted") {
+					t.Errorf("%s %s: %v", name, mutation, err)
+				}
 			}
 		}
 		if _, err := c.decode(m, total-1); !errors.Is(err, wire.ErrLimit) {

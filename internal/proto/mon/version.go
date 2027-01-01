@@ -1,6 +1,7 @@
 package mon
 
 import (
+	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -35,10 +36,13 @@ func DecodeMonGetVersionReply(m message.Message, limit uint32) (decoded MonGetVe
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if m.Type != ceph.MonGetVersionReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 || m.Version == 0 || m.Version > 2 {
-		return r, message.ErrFrame
+	if m.Version != 1 && m.Version != 2 {
+		return r, fmt.Errorf("%w: MMonGetVersionReply %d/%d, admitted 1/1 or 2/2", wire.ErrVersion, m.Version, m.CompatVersion)
 	}
-	d := wire.NewDecoderLimit(m.Front, limit)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.MonGetVersionReplyMessage, Version: m.Version, Compat: m.Version}, limit)
+	if err != nil {
+		return r, err
+	}
 	r.Handle, r.Newest = d.U64(), d.U64()
 	if m.Version >= 2 {
 		r.Oldest = d.U64()
