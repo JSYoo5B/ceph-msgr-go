@@ -149,7 +149,8 @@ func (r *request) releaseUnstarted() {
 // several small frames that were already queued. Zero keepalive interval
 // and timeout select 15 and 45 seconds respectively.
 type Config struct {
-	// OnMessage receives messages outside Replies. An error ends the session.
+	// OnMessage takes ownership of messages outside Replies, including their
+	// segments. An error ends the session.
 	OnMessage func(message.Message) error
 	// OnClose receives the first failure after the connection closes.
 	OnClose                                           func(error)
@@ -215,8 +216,6 @@ type Session struct {
 	startOnce      sync.Once
 	received, sent atomic.Uint64
 	lastReceive    activityClock
-	onMessage      func(message.Message) error
-	onClose        func(error)
 	// replies is the session's copy of Config.Replies; replyTypes holds its
 	// reply message types.
 	replies    map[uint16]uint16
@@ -275,7 +274,12 @@ func New(t *Transport, config Config) *Session {
 		}
 	}
 	config.Replies = nil
-	s := &Session{transport: t, config: config, replies: replies, replyTypes: replyTypes, pending: make(map[uint64]*request), lastReceive: activityClock{base: time.Now()}, queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: config.OnMessage, onClose: config.OnClose, resumeState: t.Resume}
+	s := &Session{
+		transport: t, config: config, replies: replies, replyTypes: replyTypes,
+		pending: make(map[uint64]*request), lastReceive: activityClock{base: time.Now()},
+		queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1),
+		done: make(chan struct{}), cleanupDone: make(chan struct{}), resumeState: t.Resume,
+	}
 	if config.WriteTimeout < 0 || config.KeepaliveInterval < 0 || config.KeepaliveTimeout <= config.KeepaliveInterval || config.ResumeTimeout < 0 || config.MaxUnacked < 0 {
 		s.Fail(errors.New("ceph messenger: invalid session bounds"))
 	}
@@ -398,8 +402,8 @@ func (s *Session) failLocked(err error, refused *request) {
 	s.mu.Unlock()
 	defer close(s.cleanupDone)
 	_ = conn.Close()
-	if s.onClose != nil {
-		s.onClose(err)
+	if s.config.OnClose != nil {
+		s.config.OnClose(err)
 	}
 }
 
@@ -495,39 +499,32 @@ func (s *Session) CallAt(ctx context.Context, m message.Message, id uint64) (mes
 	return s.call(ctx, m, id)
 }
 
-func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (message.Message, error) {
-	if err := ctx.Err(); err != nil {
-		return message.Message{}, err
-	}
+func (s *Session) reserve(ctx context.Context, m *message.Message, fixed uint64) (*request, error) {
 	lease := payload.From(ctx)
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.err != nil {
 		err := s.err
-		s.mu.Unlock()
-		return message.Message{}, err
+		return nil, err
 	}
 	if s.retiring {
-		s.mu.Unlock()
-		return message.Message{}, ErrRetired
+		return nil, ErrRetired
 	}
 	if _, ok := s.replies[m.Type]; !ok {
-		s.mu.Unlock()
-		return message.Message{}, fmt.Errorf("ceph messenger: no reply configured for request type %#x", m.Type)
+		return nil, fmt.Errorf("ceph messenger: no reply configured for request type %#x", m.Type)
 	}
 	if fixed == 0 && s.config.NextTransaction == nil && s.nextID == ^uint64(0) {
-		s.mu.Unlock()
-		return message.Message{}, errors.New("ceph: transaction IDs exhausted")
+		return nil, errors.New("ceph: transaction IDs exhausted")
 	}
 	if fixed != 0 {
 		m.Transaction = fixed
 	} else if s.config.NextTransaction != nil {
 		id, err := s.config.NextTransaction()
 		if err != nil || id == 0 {
-			s.mu.Unlock()
 			if err == nil {
 				err = errors.New("ceph: invalid transaction ID")
 			}
-			return message.Message{}, err
+			return nil, err
 		}
 		m.Transaction = id
 	} else {
@@ -535,22 +532,32 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 		m.Transaction = s.nextID
 	}
 	if _, busy := s.pending[m.Transaction]; busy {
-		s.mu.Unlock()
-		return message.Message{}, ErrTransactionInUse
+		return nil, ErrTransactionInUse
 	}
-	r := &request{ctx: ctx, message: m, lease: lease, result: make(chan response, 1)}
+	r := &request{ctx: ctx, message: *m, lease: lease, result: make(chan response, 1)}
 	s.pending[m.Transaction] = r
-	s.mu.Unlock()
+	return r, nil
+}
+
+func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (message.Message, error) {
+	if err := ctx.Err(); err != nil {
+		return message.Message{}, err
+	}
+	r, err := s.reserve(ctx, &m, fixed)
+	if err != nil {
+		return message.Message{}, err
+	}
+	id := m.Transaction
 	finish := func(result response) (message.Message, error) {
 		if result.err != nil && result.message.Transaction == 0 {
-			result.message.Transaction = m.Transaction
+			result.message.Transaction = id
 		}
 		return result.message, result.err
 	}
 	select {
 	case s.queue <- r:
 	case <-ctx.Done():
-		return message.Message{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
+		return message.Message{Transaction: id}, s.abandon(id, r, ctx.Err())
 	case <-s.done:
 		result := <-r.result
 		return finish(result)
@@ -565,7 +572,7 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 			return finish(result)
 		default:
 		}
-		return message.Message{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
+		return message.Message{Transaction: id}, s.abandon(id, r, ctx.Err())
 	}
 }
 
@@ -782,9 +789,11 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	defer loops.Done()
 	// Retained messages of the previous transport go first, with their
 	// original sequences, so the peer sees one ordered stream.
+	out := &outbound{session: s, transport: t}
 	for i, m := range resend {
 		resend[i] = retransmission{}
 		m.AckSequence = s.received.Load()
+		out.acknowledged = m.AckSequence
 		err := s.writeFrame(t, transport.MessageFrame(m.Message))
 		m.lease.Release()
 		if err != nil {
@@ -798,7 +807,6 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	// Write is synchronous, so one acknowledgement buffer serves the loop.
 	var ack [8]byte
 	ackFrame := transport.Frame{Tag: transport.Ack, Segments: [][]byte{ack[:]}}
-	out := &outbound{session: s, transport: t}
 	if r := s.deferred; r != nil {
 		s.deferred = nil
 		if err := s.writeRequest(out, r); err != nil {
@@ -822,14 +830,18 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 			case f := <-s.controls:
 				err = out.control(f)
 			case <-s.ack:
-				binary.LittleEndian.PutUint64(ack[:], s.received.Load())
-				err = out.control(ackFrame)
-			case r := <-s.queue:
-				if err = out.makeRoom(r); err != nil {
-					s.deferred = r
-				} else {
-					err = s.writeRequest(out, r)
+				// Prefer a ready message. If it was withdrawn or refused, the
+				// acknowledgement still has to leave before we wait again.
+				if len(s.queue) > 0 {
+					err = out.request(<-s.queue)
 				}
+				if seq := s.received.Load(); err == nil && seq > out.acknowledged {
+					binary.LittleEndian.PutUint64(ack[:], seq)
+					err = out.control(ackFrame)
+					out.acknowledged = seq
+				}
+			case r := <-s.queue:
+				err = out.request(r)
 			}
 			out.taken++
 		}
@@ -838,6 +850,10 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 			return
 		}
 	}
+}
+
+func (s *Session) canStartLocked(r *request, id uint64) bool {
+	return s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
 }
 
 func (s *Session) writeRequest(out *outbound, r *request) error {
@@ -853,7 +869,7 @@ func (s *Session) writeRequest(out *outbound, r *request) error {
 	// Once the write starts, out returns the reference with its outcome.
 	defer func() { lease.Release() }()
 	id, ctx, m := r.message.Transaction, r.ctx, r.message
-	valid := s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
+	valid := s.canStartLocked(r, id)
 	cause := s.err
 	s.mu.Unlock()
 	// Both context and admission callbacks run outside mu. Snapshot
@@ -880,7 +896,7 @@ func (s *Session) writeRequest(out *outbound, r *request) error {
 		s.beforeStartLock()
 	}
 	s.mu.Lock()
-	valid = s.err == nil && (r.result == nil || s.pending[id] == r) && !r.abandoned
+	valid = s.canStartLocked(r, id)
 	cause = s.err
 	ended := false
 	select {
@@ -919,7 +935,58 @@ func (s *Session) writeRequest(out *outbound, r *request) error {
 	s.mu.Unlock()
 	owed := owedWrite{request: r, lease: lease}
 	lease = nil
+	out.acknowledged = m.AckSequence
 	return out.write(transport.MessageFrame(m), m.FrameSize(), owed)
+}
+
+func (s *Session) receiveMessage(f transport.Frame) error {
+	m, err := transport.DecodeMessage(f)
+	if err != nil {
+		return err
+	}
+	if m.Sequence == 0 || m.AckSequence > s.sent.Load() {
+		return message.ErrFrame
+	}
+	s.acknowledged(m.AckSequence)
+	if m.Sequence <= s.received.Load() {
+		select {
+		case s.ack <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+	if s.config.Resume != nil && sequenceGap(s.received.Load(), m.Sequence) {
+		// A stateful stream is gapless; a gap means lost messages.
+		return fmt.Errorf("%w: stateful message sequence gap", message.ErrFrame)
+	}
+	s.received.Store(m.Sequence)
+	select {
+	case s.ack <- struct{}{}:
+	default:
+	}
+	if _, reply := s.replyTypes[m.Type]; reply {
+		s.mu.Lock()
+		r := s.pending[m.Transaction]
+		if r != nil {
+			expected, known := s.replies[r.message.Type]
+			if !r.started || !known || m.Type != expected {
+				// Leave it pending so Fail preserves whether transmission
+				// started, for this request and every other affected call.
+				s.mu.Unlock()
+				return message.ErrFrame
+			}
+			s.remove(m.Transaction)
+		}
+		s.mu.Unlock()
+		if r != nil {
+			r.result <- response{message: m}
+		}
+	} else if s.config.OnMessage != nil {
+		if err := s.config.OnMessage(m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup) {
@@ -945,56 +1012,9 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 		}
 		switch f.Tag {
 		case transport.Message:
-			m, err := transport.DecodeMessage(f)
-			if err != nil {
+			if err := s.receiveMessage(f); err != nil {
 				s.Fail(err)
 				return
-			}
-			if m.Sequence == 0 || m.AckSequence > s.sent.Load() {
-				s.Fail(message.ErrFrame)
-				return
-			}
-			s.acknowledged(m.AckSequence)
-			if m.Sequence <= s.received.Load() {
-				select {
-				case s.ack <- struct{}{}:
-				default:
-				}
-				continue
-			}
-			if s.config.Resume != nil && sequenceGap(s.received.Load(), m.Sequence) {
-				// A stateful stream is gapless; a gap means lost messages.
-				s.Fail(fmt.Errorf("%w: stateful message sequence gap", message.ErrFrame))
-				return
-			}
-			s.received.Store(m.Sequence)
-			select {
-			case s.ack <- struct{}{}:
-			default:
-			}
-			if _, reply := s.replyTypes[m.Type]; reply {
-				s.mu.Lock()
-				r := s.pending[m.Transaction]
-				if r != nil {
-					expected, known := s.replies[r.message.Type]
-					if !r.started || !known || m.Type != expected {
-						// Leave it pending so Fail preserves whether transmission
-						// started, for this request and every other affected call.
-						s.mu.Unlock()
-						s.Fail(message.ErrFrame)
-						return
-					}
-					s.remove(m.Transaction)
-				}
-				s.mu.Unlock()
-				if r != nil {
-					r.result <- response{message: m}
-				}
-			} else if s.onMessage != nil {
-				if err := s.onMessage(m); err != nil {
-					s.Fail(err)
-					return
-				}
 			}
 		case transport.Keepalive:
 			if len(f.Segments) != 1 || len(f.Segments[0]) != 8 {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -72,7 +73,7 @@ func TestCompleteMalformedCephXPayloadIsProtocolFailure(t *testing.T) {
 			// A peer sending empty AUTH_DONE cannot complete this handshake.
 			// The client closes the socket after parsing its complete payload.
 			if err := <-peerDone; err != nil {
-				t.Logf("worker exited with %v", err)
+				peertest.Check(t, err)
 			}
 		})
 	}
@@ -141,7 +142,7 @@ func TestAuthenticatorNonEncodingFailuresRetainTheirClasses(t *testing.T) {
 					t.Errorf("explicit rejection class or server code lost: %v", err)
 				}
 				if err := <-peerDone; err != nil {
-					t.Logf("worker exited with %v", err)
+					peertest.Check(t, err)
 				}
 			})
 		}

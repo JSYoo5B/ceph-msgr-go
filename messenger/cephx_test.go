@@ -13,9 +13,6 @@ import (
 // adapters are in internal/policy, which imports this package and so cannot
 // be imported by its in-package tests; these test doubles stand in for them.
 
-// errnoEACCES is the AUTH_BAD_METHOD code of a refused authorizer.
-const errnoEACCES int32 = -13
-
 // testVerifier adapts a CephX verifier (cephx.ServiceVerifier) to Verifier:
 // a refused authorizer is an AuthRefusal with -EACCES.
 type testVerifier struct {
@@ -32,7 +29,7 @@ func (v testVerifier) Verify(p []byte) ([]byte, bool, error) {
 	reply, done, err := v.server.Verify(p)
 	var refusal *cephx.AuthorizerError
 	if errors.As(err, &refusal) {
-		return reply, done, &AuthRefusal{Code: errnoEACCES, Err: err}
+		return reply, done, &AuthRefusal{Code: cephx.CodeEACCES, Err: err}
 	}
 	return reply, done, err
 }

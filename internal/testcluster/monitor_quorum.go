@@ -146,13 +146,8 @@ func CheckMonitorOutage(data []byte, id string, monitors []string) (MonitorOutag
 // requestOwnAck publishes one request and waits for the acknowledgement of
 // that request, and returns its request ID.
 func requestOwnAck(ctx context.Context, control, request, response string, args ...string) (string, error) {
-	id, err := publishRequest(control, request, nil, args)
+	id, err := requestControl(ctx, control, request, response, nil, args)
 	if err != nil {
-		return "", err
-	}
-	ack := filepath.Join(control, fmt.Sprintf("%s.%d", response, id))
-	defer func(name string) { _ = os.Remove(name) }(ack)
-	if _, err := waitControl(ctx, control, ack); err != nil {
 		return "", err
 	}
 	return strconv.FormatInt(id, 10), nil

@@ -358,7 +358,7 @@ func (h *roleView) observeLocked(m cephmaps.Mgr) *MapEvent {
 func (h *roleView) decode(m message.Message) (ControlMessage, error) {
 	limit := h.admission.MaxFrameSize
 	out := ControlMessage{Generation: h.admission.Generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+		Front: m.Front, Middle: m.Middle, Data: m.Data}
 	var err error
 	switch m.Type {
 	case ceph.MgrMapMessage:

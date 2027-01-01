@@ -47,7 +47,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer lossless.Close()
-			policy.Lossless = lossless
+			policy.Lossless = []*messenger.Lossless{lossless}
 		}
 		done := make(chan acceptResult, 1)
 		go func() {

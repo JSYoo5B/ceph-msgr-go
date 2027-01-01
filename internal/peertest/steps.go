@@ -164,7 +164,7 @@ func (s *Script) compress(accept, refuse transport.CompressionAlgorithm) error {
 	if err := s.R.EnableCompression(accept); err != nil {
 		return err
 	}
-	return s.W.EnableCompression(accept, 0)
+	return s.W.EnableCompression(accept)
 }
 
 // WriteIdent supports deliberately malformed address vectors in refusal tests.

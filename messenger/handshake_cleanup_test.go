@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -55,70 +56,73 @@ func (opaqueDeadlineContext) Deadline() (time.Time, bool) { return time.Time{}, 
 func TestHandshakeWaitsForCancellationCallbackCleanup(t *testing.T) {
 	for _, mode := range []string{"cancellation", "context deadline", "transport failure"} {
 		t.Run(mode, func(t *testing.T) {
-			conn, peer := net.Pipe()
-			release := make(chan struct{})
-			var releaseOnce sync.Once
-			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			held := &cancellationCleanupConn{Conn: conn, writeStarted: make(chan struct{}), closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
-			t.Cleanup(func() { finish(); _ = held.Close(); _ = peer.Close() })
-			ctx := context.Background()
-			cancel := func() {}
-			want := error(io.ErrClosedPipe)
-			switch mode {
-			case "cancellation":
-				ctx, cancel = context.WithCancel(ctx)
-				want = context.Canceled
-			case "context deadline":
-				ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
-				ctx = opaqueDeadlineContext{ctx}
-				want = context.DeadlineExceeded
-			case "transport failure":
-				_ = peer.Close()
-			}
-			t.Cleanup(cancel)
-			finished := make(chan error, 1)
-			go func() {
-				_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
-				finished <- err
-			}()
-			await := func(ch <-chan struct{}) {
-				t.Helper()
-				select {
-				case <-ch:
-				case <-time.After(time.Second):
-					t.Fatal("handshake did not reach the cleanup barrier")
+			synctest.Test(t, func(t *testing.T) {
+				conn, peer := net.Pipe()
+				release := make(chan struct{})
+				var releaseOnce sync.Once
+				finish := func() { releaseOnce.Do(func() { close(release) }) }
+				held := &cancellationCleanupConn{Conn: conn, writeStarted: make(chan struct{}), closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+				t.Cleanup(func() { finish(); _ = held.Close(); _ = peer.Close() })
+				ctx := context.Background()
+				cancel := func() {}
+				want := error(io.ErrClosedPipe)
+				switch mode {
+				case "cancellation":
+					ctx, cancel = context.WithCancel(ctx)
+					want = context.Canceled
+				case "context deadline":
+					ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
+					ctx = opaqueDeadlineContext{ctx}
+					want = context.DeadlineExceeded
+				case "transport failure":
+					_ = peer.Close()
 				}
-			}
-			if mode != "transport failure" {
-				await(held.writeStarted)
-			}
-			if mode == "cancellation" {
-				cancel()
-			}
-			await(held.closing)
-			// Demonstrate that repeated Close does not await the held owner.
-			if err := held.Close(); err != nil {
-				t.Fatal(err)
-			}
-			returned := false
-			select {
-			case err := <-finished:
-				returned = true
-				t.Error("Handshake returned before connection cleanup", err)
-			case <-time.After(20 * time.Millisecond):
-			}
-			finish()
-			if !returned {
+				t.Cleanup(cancel)
+				finished := make(chan error, 1)
+				go func() {
+					_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
+					finished <- err
+				}()
+				await := func(ch <-chan struct{}) {
+					t.Helper()
+					select {
+					case <-ch:
+					case <-time.After(time.Second):
+						t.Fatal("handshake did not reach the cleanup barrier")
+					}
+				}
+				if mode != "transport failure" {
+					await(held.writeStarted)
+				}
+				if mode == "cancellation" {
+					cancel()
+				}
+				await(held.closing)
+				// Demonstrate that repeated Close does not await the held owner.
+				if err := held.Close(); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				returned := false
 				select {
 				case err := <-finished:
-					if !errors.Is(err, want) {
-						t.Fatal("handshake lost its cancellation or transport cause", err)
-					}
-				case <-time.After(time.Second):
-					t.Fatal("Handshake did not finish after connection cleanup")
+					returned = true
+					t.Error("Handshake returned before connection cleanup", err)
+				default:
 				}
-			}
-			await(held.cleaned)
+				finish()
+				if !returned {
+					select {
+					case err := <-finished:
+						if !errors.Is(err, want) {
+							t.Fatal("handshake lost its cancellation or transport cause", err)
+						}
+					case <-time.After(time.Second):
+						t.Fatal("Handshake did not finish after connection cleanup")
+					}
+				}
+				await(held.cleaned)
+			})
 		})
 	}
 }

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"os"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
@@ -47,7 +49,9 @@ func stallSession(t *testing.T, config Config) *stalledSession {
 	s.Session = New(&Transport{Conn: conn, reader: transport.NewReader(conn, 0), writer: transport.NewWriter(conn, 0)}, config)
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
-	go func() { s.first <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("first")}) }()
+	go func() {
+		s.first <- s.Deliver(context.Background(), message.Message{Type: ceph.TellCommandReplyMessage, Front: []byte("first")})
+	}()
 	prefix := make([]byte, 16)
 	if _, err := io.ReadFull(peer, prefix); err != nil {
 		t.Fatal(err)
@@ -59,7 +63,7 @@ func stallSession(t *testing.T, config Config) *stalledSession {
 // deliver queues one message behind the stalled write.
 func (s *stalledSession) deliver(t *testing.T, ctx context.Context, front []byte) *request {
 	t.Helper()
-	r, err := s.queueDelivery(ctx, message.Message{Type: 98, Front: front})
+	r, err := s.queueDelivery(ctx, message.Message{Type: ceph.TellCommandReplyMessage, Front: front})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +96,12 @@ func TestQueuedSmallFramesShareOneWrite(t *testing.T) {
 	if err := s.control(transport.Frame{Tag: transport.KeepaliveAck, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal(err)
 	}
+	s.received.Store(7)
 	s.ack <- struct{}{}
 	s.releaseFirst(t)
 
 	var messages, controls int
-	for messages+controls < len(delivered)+2 {
+	for messages+controls < len(delivered)+1 {
 		for i, r := range delivered {
 			if len(r.delivered) != 0 {
 				t.Fatal("message", i, "was reported written while the write was in progress")
@@ -107,11 +112,14 @@ func TestQueuedSmallFramesShareOneWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 		if f.Tag != transport.Message {
+			if f.Tag != transport.KeepaliveAck {
+				t.Fatal("redundant control", f.Tag)
+			}
 			controls++
 			continue
 		}
 		m, err := transport.DecodeMessage(f)
-		if err != nil || m.Sequence != uint64(messages+2) || !bytes.Equal(m.Front, []byte{byte(messages)}) {
+		if err != nil || m.AckSequence != 7 || m.Sequence != uint64(messages+2) || !bytes.Equal(m.Front, []byte{byte(messages)}) {
 			t.Fatal("message out of order", m, err)
 		}
 		messages++
@@ -171,52 +179,56 @@ func TestSkippedMessagesDoNotDelayHeldFrames(t *testing.T) {
 // during the write keeps its payload charge to the end of that write. The large
 // message that could not join was never started.
 func TestJoinedWriteFailureIsUnknownForEveryStartedMessage(t *testing.T) {
-	s := stallSession(t, Config{})
-	released := make(chan struct{})
-	lease := payload.New(func() { close(released) })
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	call := make(chan error, 1)
-	go func() {
-		_, err := s.Call(lease.Context(ctx), message.Message{Type: 50, Front: []byte("call")})
-		lease.Release()
-		call <- err
-	}()
-	for len(s.queue) == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	joined := []*request{s.deliver(t, context.Background(), []byte("a")), s.deliver(t, context.Background(), []byte("b"))}
-	large := make(chan error, 1)
-	go func() {
-		large <- s.Deliver(context.Background(), message.Message{Type: 98, Data: make([]byte, 64<<10)})
-	}()
-	for len(s.queue) < 4 {
-		time.Sleep(time.Millisecond)
-	}
-	s.releaseFirst(t)
-	if _, err := io.ReadFull(s.peer, make([]byte, 8)); err != nil {
-		t.Fatal(err)
-	}
-	cancel()
-	var unknown *OutcomeUnknownError
-	if err := <-call; !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
-		t.Fatal("started call", err)
-	}
-	select {
-	case <-released:
-		t.Fatal("the charge ended during the write")
-	default:
-	}
-	_ = s.peer.Close()
-	for _, r := range joined {
-		if err := <-r.delivered; !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
-			t.Fatal("started message", err)
+	synctest.Test(t, func(t *testing.T) {
+		s := stallSession(t, Config{})
+		released := make(chan struct{})
+		lease := payload.New(func() { close(released) })
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		call := make(chan error, 1)
+		go func() {
+			_, err := s.Call(lease.Context(ctx), message.Message{Type: ceph.MonCommandMessage, Front: []byte("call")})
+			lease.Release()
+			call <- err
+		}()
+		synctest.Wait()
+		if len(s.queue) == 0 {
+			t.Fatal("missing queued delivery", len(s.queue))
 		}
-	}
-	if err := <-large; !errors.Is(err, ErrNotSent) || errors.As(err, &unknown) {
-		t.Fatal("message that never started", err)
-	}
-	<-released
+		joined := []*request{s.deliver(t, context.Background(), []byte("a")), s.deliver(t, context.Background(), []byte("b"))}
+		large := make(chan error, 1)
+		go func() {
+			large <- s.Deliver(context.Background(), message.Message{Type: ceph.TellCommandReplyMessage, Data: make([]byte, 64<<10)})
+		}()
+		synctest.Wait()
+		if len(s.queue) < 4 {
+			t.Fatal("missing queued delivery", len(s.queue))
+		}
+		s.releaseFirst(t)
+		if _, err := io.ReadFull(s.peer, make([]byte, 8)); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		var unknown *OutcomeUnknownError
+		if err := <-call; !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
+			t.Fatal("started call", err)
+		}
+		select {
+		case <-released:
+			t.Fatal("the charge ended during the write")
+		default:
+		}
+		_ = s.peer.Close()
+		for _, r := range joined {
+			if err := <-r.delivered; !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
+				t.Fatal("started message", err)
+			}
+		}
+		if err := <-large; !errors.Is(err, ErrNotSent) || errors.As(err, &unknown) {
+			t.Fatal("message that never started", err)
+		}
+		<-released
+	})
 }
 
 // TestJoinedWriteKeepsItsDeadline leaves a joined write unread.

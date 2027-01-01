@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -293,89 +294,110 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 }
 
 func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
-	var attempts atomic.Int32
-	reset := func(ctx context.Context, state ResumeState) (*Transport, error) {
-		attempts.Add(1)
-		return nil, ErrSessionReset
-	}
-	s, peer := newResumableSession(t, reset, 0)
-	s.Start()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	result := make(chan error, 1)
-	go func() {
-		_, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
-		result <- err
-	}()
-	readRequest(t, peer.r)
-	_ = peer.c.Close()
-	var unknown *OutcomeUnknownError
-	if err := <-result; !errors.As(err, &unknown) || !errors.Is(err, ErrSessionReset) {
-		t.Fatal("reset must end the session with an unknown outcome", err)
-	}
-	if attempts.Load() != 1 {
-		t.Fatal("reset retried", attempts.Load())
-	}
+	t.Run("reset", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var attempts atomic.Int32
+			reset := func(ctx context.Context, state ResumeState) (*Transport, error) {
+				attempts.Add(1)
+				return nil, ErrSessionReset
+			}
+			s, peer := newResumableSession(t, reset, 0)
+			s.Start()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				_, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
+				result <- err
+			}()
+			readRequest(t, peer.r)
+			_ = peer.c.Close()
+			var unknown *OutcomeUnknownError
+			if err := <-result; !errors.As(err, &unknown) || !errors.Is(err, ErrSessionReset) {
+				t.Fatal("reset must end the session with an unknown outcome", err)
+			}
+			if attempts.Load() != 1 {
+				t.Fatal("reset retried", attempts.Load())
+			}
+		})
+	})
+	t.Run("retry deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Transient dial failures retry until the episode deadline.
+			var dials atomic.Int32
+			refused := func(ctx context.Context, state ResumeState) (*Transport, error) {
+				dials.Add(1)
+				return nil, errors.New("connection refused")
+			}
+			s, peer := newResumableSession(t, refused, 0)
+			s.config.ResumeTimeout = 300 * time.Millisecond
+			s.Start()
+			_ = peer.c.Close()
+			<-s.Done()
+			if dials.Load() < 2 || !errors.Is(s.Err(), context.DeadlineExceeded) {
+				t.Fatal("bounded retries", dials.Load(), s.Err())
+			}
+		})
+	})
+	t.Run("malformed acknowledgement", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Protocol errors never resume.
+			called := atomic.Bool{}
+			never := func(ctx context.Context, state ResumeState) (*Transport, error) {
+				called.Store(true)
+				return nil, errors.New("unexpected")
+			}
+			s, peer := newResumableSession(t, never, 0)
+			s.Start()
+			if err := peer.w.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{{1}}}); err != nil {
+				t.Fatal(err)
+			}
+			<-s.Done()
+			if called.Load() || !errors.Is(s.Err(), message.ErrFrame) {
+				t.Fatal("protocol error resumed", s.Err())
+			}
+		})
+	})
+	t.Run("retained limit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// The retained-message bound is enforced.
+			s, peer := newResumableSession(t, func(context.Context, ResumeState) (*Transport, error) {
+				t.Error("unexpected resume")
+				return nil, ErrClosed
+			}, 1)
+			s.Start()
+			if err := s.Send(t.Context(), message.Message{Type: ceph.ClientSessionMessage}); err != nil {
+				t.Fatal(err)
+			}
+			readRequest(t, peer.r)
+			if err := s.Send(t.Context(), message.Message{Type: ceph.ClientSessionMessage}); err != nil {
+				t.Fatal(err)
+			}
+			<-s.Done()
+			if !errors.Is(s.Err(), wire.ErrLimit) {
+				t.Fatal("unacknowledged bound", s.Err())
+			}
+		})
+	})
+	t.Run("close during resume", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Close during a pending resume ends it.
+			block := make(chan struct{})
+			slow := func(ctx context.Context, state ResumeState) (*Transport, error) {
+				close(block)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			s, peer := newResumableSession(t, slow, 0)
+			s.Start()
+			_ = peer.c.Close()
+			<-block
+			s.Fail(ErrClosed)
+			s.Wait()
+			if !errors.Is(s.Err(), ErrClosed) {
+				t.Fatal(s.Err())
+			}
 
-	// Transient dial failures retry until the episode deadline.
-	var dials atomic.Int32
-	refused := func(ctx context.Context, state ResumeState) (*Transport, error) {
-		dials.Add(1)
-		return nil, errors.New("connection refused")
-	}
-	s2, peer2 := newResumableSession(t, refused, 0)
-	s2.config.ResumeTimeout = 300 * time.Millisecond
-	s2.Start()
-	_ = peer2.c.Close()
-	<-s2.Done()
-	if dials.Load() < 2 || !errors.Is(s2.Err(), context.DeadlineExceeded) {
-		t.Fatal("bounded retries", dials.Load(), s2.Err())
-	}
-
-	// Protocol errors never resume.
-	called := atomic.Bool{}
-	never := func(ctx context.Context, state ResumeState) (*Transport, error) {
-		called.Store(true)
-		return nil, errors.New("unexpected")
-	}
-	s3, peer3 := newResumableSession(t, never, 0)
-	s3.Start()
-	if err := peer3.w.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{{1}}}); err != nil {
-		t.Fatal(err)
-	}
-	<-s3.Done()
-	if called.Load() || !errors.Is(s3.Err(), message.ErrFrame) {
-		t.Fatal("protocol error resumed", s3.Err())
-	}
-
-	// The retained-message bound is enforced.
-	s4, peer4 := newResumableSession(t, never, 1)
-	s4.Start()
-	if err := s4.Send(ctx, message.Message{Type: 22}); err != nil {
-		t.Fatal(err)
-	}
-	readRequest(t, peer4.r)
-	if err := s4.Send(ctx, message.Message{Type: 22}); err != nil {
-		t.Fatal(err)
-	}
-	<-s4.Done()
-	if !errors.Is(s4.Err(), wire.ErrLimit) {
-		t.Fatal("unacknowledged bound", s4.Err())
-	}
-	// Close during a pending resume ends it.
-	block := make(chan struct{})
-	slow := func(ctx context.Context, state ResumeState) (*Transport, error) {
-		close(block)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	s5, peer5 := newResumableSession(t, slow, 0)
-	s5.Start()
-	_ = peer5.c.Close()
-	<-block
-	s5.Fail(ErrClosed)
-	s5.Wait()
-	if !errors.Is(s5.Err(), ErrClosed) {
-		t.Fatal(s5.Err())
-	}
+		})
+	})
 }

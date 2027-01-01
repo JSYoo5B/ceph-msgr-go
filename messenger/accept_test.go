@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -70,7 +71,7 @@ type osdIdent struct {
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, transport.Frame, error) {
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
-	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, cephxAuth{f.Authorizer()}, mode, 1<<20, f.Entity(), f.offers)
+	channel, err := authenticateChannel(conn, &stage, channelConfig{target: f.address, peer: 0x10, auth: cephxAuth{f.Authorizer()}, mode: mode, limit: 1 << 20, self: f.Entity(), methods: f.offers})
 	if err != nil {
 		return nil, transport.Frame{}, err
 	}
@@ -349,7 +350,7 @@ func (w *tamperingWriter) Write(p []byte) (int, error) {
 	return w.Conn.Write(p)
 }
 
-func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
+func TestAcceptRefusesSignatureSkew(t *testing.T) {
 	// A peer signature over another transcript: the peer's HELLO claims a
 	// different address for the acceptor than the one it signs.
 	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
@@ -364,6 +365,8 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 		_ = client.Close()
 		acceptRefusal(t, <-done, AcceptSignature, false, transport.ErrAuthentication)
 	}
+}
+func TestAcceptRefusesCorruptSignatureFrame(t *testing.T) {
 	// A peer signature corrupted on the wire fails the frame check: GCM in
 	// secure mode, CRC in CRC mode. Neither publishes a session.
 	for mode, cause := range map[ConnectionMode]error{SecureMode: transport.ErrAuthentication, CRCMode: transport.ErrCRC} {
@@ -374,30 +377,44 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 		_ = client.Close()
 		acceptRefusal(t, <-done, AcceptSignature, false, cause)
 	}
-	// A stalled peer ends at the handshake deadline, and a context end
-	// interrupts a handshake waiting on the peer.
+}
+func TestAcceptStalledBanner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newAcceptFixture(t, cephx.AES, CRCMode)
+		client, server := net.Pipe()
+		start := time.Now()
+		policy := f.policy
+		policy.Timeout = 200 * time.Millisecond
+		_, _, err := Accept(context.Background(), server, policy)
+		if !errors.Is(err, context.DeadlineExceeded) && !isTimeout(err) || time.Since(start) > 2*time.Second {
+			t.Fatal("stalled handshake", err)
+		}
+		_ = client.Close()
+	})
+}
+func TestAcceptCanceledBanner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newAcceptFixture(t, cephx.AES, CRCMode)
+		client, server := net.Pipe()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		policy := f.policy
+		policy.Timeout = time.Minute
+		done := make(chan error, 1)
+		go func() { _, _, err := Accept(ctx, server, policy); done <- err }()
+		synctest.Wait()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal("canceled handshake", err)
+		}
+		_ = client.Close()
+	})
+}
+func TestAcceptCorruptHelloWrite(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, CRCMode)
-	client, server := messengertest.TCPPair(t)
-	start := time.Now()
-	policy := f.policy
-	policy.Timeout = 200 * time.Millisecond
-	_, _, err := Accept(context.Background(), server, policy)
-	if !errors.Is(err, context.DeadlineExceeded) && !isTimeout(err) || time.Since(start) > 2*time.Second {
-		t.Fatal("stalled handshake", err)
-	}
-	_ = client.Close()
-	client, server = messengertest.TCPPair(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
-	policy = f.policy
-	policy.Timeout = time.Minute
-	if _, _, err := Accept(ctx, server, policy); !errors.Is(err, context.Canceled) {
-		t.Fatal("canceled handshake", err)
-	}
-	_ = client.Close()
 	// A partial write of the acceptor's frame ends the handshake; nothing is
 	// published from a connection whose framing broke.
-	client, server = messengertest.TCPPair(t)
+	client, server := messengertest.TCPPair(t)
 	done := f.accept(&tamperingWriter{Conn: server, at: 2})
 	_, _, _ = f.osdPeer(client, CRCMode, osdIdent{id: 3})
 	_ = client.Close()

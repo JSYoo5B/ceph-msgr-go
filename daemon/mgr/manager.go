@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -74,7 +73,7 @@ func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 
 func (d *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Inbox[ManagerMessage] {
 	return daemoncore.QueueDelivery(d.inboundLimit, func(m message.Message) (ManagerMessage, error) {
-		out := ManagerMessage{Generation: gen, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+		out := ManagerMessage{Generation: gen, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 		switch m.Type {
 		case ceph.MgrConfigureMessage:
 			c, err := mgr.DecodeMgrConfigure(m, limit)

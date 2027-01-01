@@ -87,11 +87,11 @@ type mdsPeerDecoded struct {
 }
 
 // decodeMDSPeer decodes each inter-rank message, and MMDSMap, on
-// receipt, before it is acknowledged (LosslessConfig.Decode): a refusal
+// receipt, before it is acknowledged (LosslessConfig.DecodeSession): a refusal
 // ends the peer, wrapping message.ErrFrame. Other types are delivered
 // raw (nil).
-func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
-	return func(m message.Message) (any, error) {
+func decodeMDSPeer(limit uint32) func(*messenger.Link, messenger.LinkIdentity, message.Message) (any, error) {
+	return func(_ *messenger.Link, _ messenger.LinkIdentity, m message.Message) (any, error) {
 		if m.Type == ceph.MDSMapMessage {
 			decoded, err := mdsproto.DecodeMDSMapMessage(m, limit)
 			if err != nil {

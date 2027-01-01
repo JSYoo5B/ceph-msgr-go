@@ -311,7 +311,7 @@ func (p *Peer) enqueue(m message.Message) error {
 	in := InboundMessage{
 		Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
 		Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+		Front: m.Front, Middle: m.Middle, Data: m.Data,
 	}
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	decoded, err := p.decode(m, &in)

@@ -1,4 +1,4 @@
-package transport
+package command_test
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -20,7 +21,8 @@ import (
 func commandReplyPayload(mon bool, code int32, status string, commands ...string) []byte {
 	var front []byte
 	if mon {
-		front = make([]byte, 18) // PaxosServiceMessage
+		const paxosHeaderSize = 18
+		front = make([]byte, paxosHeaderSize)
 	}
 	front = binary.LittleEndian.AppendUint32(front, uint32(code))
 	front = binary.LittleEndian.AppendUint32(front, uint32(len(status)))
@@ -50,14 +52,14 @@ func TestCommandReplyUsesConfiguredFrameLimit(t *testing.T) {
 			data := []byte{0, 0xff, 0, 1}
 			m := message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: commandReplyPayload(mon, -22, status, commands...), Data: data}
 			var stream bytes.Buffer
-			if err := NewWriter(&stream, frameLimit).Write(MessageFrame(m)); err != nil {
+			if err := transport.NewWriter(&stream, frameLimit).Write(transport.MessageFrame(m)); err != nil {
 				t.Fatal("reply should fit the configured frame limit", err)
 			}
-			f, err := NewReader(&stream, frameLimit).Read()
+			f, err := transport.NewReader(&stream, frameLimit).Read()
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := DecodeMessage(f)
+			got, err := transport.DecodeMessage(f)
 			if err != nil {
 				t.Fatal(err)
 			}

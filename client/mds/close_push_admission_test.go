@@ -17,7 +17,7 @@ import (
 func mdsClosePushBlockedWriter(t *testing.T) (*Connection, *Session, *mdsTestPeer, context.Context, func()) {
 	t.Helper()
 	_, m, s, peer, ctx := cephfsOpen(t)
-	// cephfsOpen observes RENEWCAPS, which may precede OPEN's queued ACK.
+	// cephfsOpen observes RENEWCAPS, which may carry OPEN's ACK.
 	// Drain that actual ACK before pausing the following FlushJournal write.
 	if err := peer.waitForACK(ctx, 1); err != nil {
 		t.Fatal("OPEN ACK did not drain before writer pause", err)

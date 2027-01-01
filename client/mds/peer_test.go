@@ -34,6 +34,7 @@ type mdsTestPeer struct {
 	client   *mdsTestClientConn
 	// Only standalone ACK frames count here. A message's piggyback ACK
 	// does not prove that the client's separately queued ACK has drained.
+	ackMu               sync.Mutex
 	ackedServerSequence atomic.Uint64
 	ackChanged          chan struct{} // guarded by mu; allocated only for ACK waiters
 	// sessions admits MClientSession messages for CephFS session tests.
@@ -82,18 +83,33 @@ func (p *mdsTestPeer) pauseNextClientWrite() *mdsTestWritePause {
 	return pause
 }
 
+// OPEN can be acknowledged by either RENEWCAPS or a standalone frame.
+// Keep this lock independent of the peer writer, which may be blocked in Send.
+func (p *mdsTestPeer) observeACK(seq uint64) {
+	p.ackMu.Lock()
+	defer p.ackMu.Unlock()
+	if seq <= p.ackedServerSequence.Load() {
+		return
+	}
+	p.ackedServerSequence.Store(seq)
+	if p.ackChanged != nil {
+		close(p.ackChanged)
+		p.ackChanged = nil
+	}
+}
+
 func (p *mdsTestPeer) waitForACK(ctx context.Context, sequence uint64) error {
 	for {
-		p.mu.Lock()
+		p.ackMu.Lock()
 		if p.ackedServerSequence.Load() >= sequence {
-			p.mu.Unlock()
+			p.ackMu.Unlock()
 			return nil
 		}
 		if p.ackChanged == nil {
 			p.ackChanged = make(chan struct{})
 		}
 		changed := p.ackChanged
-		p.mu.Unlock()
+		p.ackMu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -133,13 +149,7 @@ func (p *mdsTestPeer) serve() {
 				p.errors <- errors.New("MDS peer received malformed ACK")
 				return
 			}
-			p.mu.Lock()
-			p.ackedServerSequence.Store(binary.LittleEndian.Uint64(frame.Segments[0]))
-			if p.ackChanged != nil {
-				close(p.ackChanged)
-				p.ackChanged = nil
-			}
-			p.mu.Unlock()
+			p.observeACK(binary.LittleEndian.Uint64(frame.Segments[0]))
 			continue
 		}
 		if frame.Tag != transport.Message {
@@ -150,6 +160,7 @@ func (p *mdsTestPeer) serve() {
 			p.errors <- err
 			return
 		}
+		p.observeACK(m.AckSequence)
 		// D2 opens no filesystem client session. Session OPEN, map selection
 		// or any other MDS message would violate the command-only contract.
 		cephfsType := m.Type == ceph.ClientMetricsMessage || m.Type == 23 || m.Type == 24 || m.Type == 0x310 || m.Type == 0x311 || m.Type == 0x313

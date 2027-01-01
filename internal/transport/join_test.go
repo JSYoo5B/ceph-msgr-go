@@ -48,7 +48,7 @@ func joinPair(t *testing.T, mode string, input io.Reader, output io.Writer) (*Re
 		key, nonce := testKeyNonce()
 		err = errors.Join(r.EnableSecure(key, nonce), w.EnableSecure(key, nonce))
 	case "compressed":
-		err = errors.Join(r.EnableCompression(CompAlgZstd), w.EnableCompression(CompAlgZstd, 0))
+		err = errors.Join(r.EnableCompression(CompAlgZstd), w.EnableCompression(CompAlgZstd))
 	}
 	if err != nil {
 		t.Fatal(err)

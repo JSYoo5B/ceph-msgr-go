@@ -164,6 +164,9 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		self := valid
 		mutate(&self)
 		client, server := net.Pipe()
+		if err := server.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		_, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{},
 			Role:    4,
 			PeerID:  PeerID(3),
