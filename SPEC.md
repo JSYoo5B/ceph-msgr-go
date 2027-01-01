@@ -833,9 +833,17 @@ The Go daemon roles target Tentacle and Umbrella peers. With MONs on
 21.2.2 and the remaining stock daemons on 20.2.6, the Go OSD primary
 completed replicated and EC writes. Separate cases exercised recovery
 and scrub reservation. The Go MGR received stock daemon reports and the
-Go MDS issued object requests. Squid OSD peers remain outside the
+Go MDS used MON and MGR control sessions and issued object requests.
+The Go MON joined the 21.2.2 MonMap and accepted peers from the 20.2.6
+image. It did not become a durable voter. A replacement Go replica
+rejoined a stock 20.2.6 OSD under 21.2.2 MONs. Squid OSD peers remain outside the
 verified role combinations (#1066). Serving Quincy CephFS clients at
 the Go MDS is a current limitation (#1132).
+
+The mirror checkpoint verified snapshot and journal recovery from
+19.2.8 to 20.2.6 with the mirror daemon at the destination. The reverse
+direction is manual. The RGW checkpoint verified a 19.2.8 gateway on
+20.2.6 OSDs across a gateway restart.
 
 ## Messenger and CephX
 
