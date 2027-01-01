@@ -9,6 +9,6 @@
 // Each role supplies its subscriptions and delivery rules. The public
 // types shared by these roles live in daemon/presence.
 //
-// See Ceph v20.2.4 src/mon/MonClient.cc and the setup in src/mgr/MgrStandby.cc,
+// See Ceph v20.2.6 src/mon/MonClient.cc and the setup in src/mgr/MgrStandby.cc,
 // src/osd/OSD.cc and src/mds/MDSDaemon.cc.
 package daemoncore

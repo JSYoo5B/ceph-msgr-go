@@ -14,16 +14,19 @@ import (
 // or ticket contents. Map and identity fields retain their last known values
 // across disconnection and Close; readiness does not promise command success.
 type State struct {
-	Closed        bool
-	FSID          ceph.FSID
-	GlobalID      uint64 // Authenticated client ID, distinct from Manager.GlobalID.
-	Monitor       MonitorState
-	Manager       ManagerState
-	AuthTicket    TicketState
-	MgrTicket     TicketState
-	MDSTicket     TicketState               // Zero unless EnableMDS obtained a service ticket.
-	OSDTicket     TicketState               // Zero unless EnableOSD obtained a service ticket.
-	AuthRejection *ceph.AuthenticationError // A copy of an explicit MON rejection.
+	Closed     bool
+	FSID       ceph.FSID
+	GlobalID   uint64 // Authenticated client ID, distinct from Manager.GlobalID.
+	Monitor    MonitorState
+	Manager    ManagerState
+	AuthTicket TicketState
+	MgrTicket  TicketState
+	MDSTicket  TicketState // Zero unless EnableMDS obtained a service ticket.
+	OSDTicket  TicketState // Zero unless EnableOSD obtained a service ticket.
+	// AuthRejection copies the first refusal from a recovery attempt in
+	// which every MON target explicitly rejected authentication. A successful
+	// admission clears it. A partial refusal alone never sets it.
+	AuthRejection *ceph.AuthenticationError
 	// AddressNonce is the nonce of the client's one address,
 	// ip:0/AddressNonce, which every OSD and MDS connection presents until
 	// Close, across OSD handle reopens and MDS Messenger resume. The nonce is

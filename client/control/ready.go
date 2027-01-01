@@ -7,9 +7,9 @@ import (
 )
 
 // WaitMonReady waits for an authenticated MON session and verified MonMap.
-// It submits no management command. An explicit authentication rejection is
-// returned immediately; cancellation only ends this wait. Success describes
-// an observed ready session and does not guarantee a later command succeeds.
+// It submits no management command. Refusal by every MON target ends the
+// wait with the collected errors. Cancellation ends only this wait. Success
+// describes an observed ready session and does not guarantee a later command succeeds.
 func (c *Client) WaitMonReady(ctx context.Context) error {
 	return c.waitReady(ctx, false)
 }

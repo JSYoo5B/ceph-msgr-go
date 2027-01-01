@@ -22,14 +22,15 @@ var ErrManagerNotFound = errors.New("ceph: named manager not found")
 var ErrManagerNotActive = errors.New("ceph: named manager is not active")
 
 // ErrManagerTargetChanged means the active daemon binding selected for a named
-// tell changed before completion. A started command also returns an
+// tell changed before completion. A started command also returns a
 // messenger.OutcomeUnknownError; the library never substitutes another active daemon.
 var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w", ErrManagerChanged)
 
 // MgrTellTo sends a daemon-local command to the exact bare name of the current
 // available active MGR. It shares the ordinary MGR session and service ticket.
 // Empty names, prefix removal, rank interpretation, wildcards and standby
-// connections are unsupported. A standby name is rejected locally rather than
+// connections are unsupported. An available active MGR without an msgr2 endpoint
+// returns ceph/mgr.ErrNoMsgr2Address. A standby name is rejected locally rather than
 // waiting for that daemon to become active.
 //
 // The operation binds the selected name, daemon GID, exact map address vector

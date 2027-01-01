@@ -7,10 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// The role APIs expose the daemon's identity, state and terminal errors. The
-// daemon core manages its MON control channel, acceptors and sessions
-// internally.
-
 // ErrIdentityChanged ends a Daemon whose MON session would carry a
 // different global ID than the one it was admitted with: a MON assigned a
 // new ID on reconnection or in a renewal reply. The consumer starts a new

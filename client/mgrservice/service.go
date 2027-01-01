@@ -118,7 +118,8 @@ type Service struct {
 // cancellation or failure returns *messenger.OutcomeUnknownError,
 // and the MGR may have registered the daemon. A registered service continues
 // sending on its bound MGR connection during MON recovery. A change of
-// manager or authenticated client identity ends the handle.
+// manager or authenticated client identity ends the handle. An available
+// active MGR without an msgr2 endpoint makes Open return ceph/mgr.ErrNoMsgr2Address.
 func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
 	if !c.Config.EnableMgrService {

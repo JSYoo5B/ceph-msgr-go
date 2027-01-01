@@ -289,11 +289,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 	return nil
 }
 
-// Lock and Unlock take and release the daemon's lock, which guards its
+// Lock takes the daemon's lock, which guards its
 // state and the state a role keeps beside it (the MGR role's maps). Methods
 // named ...Locked are called with it held.
 func (d *Daemon) Lock() { d.mu.Lock() }
 
+// Unlock releases the daemon lock acquired by Lock.
 func (d *Daemon) Unlock() { d.mu.Unlock() }
 
 // SignalLocked wakes every wait on ChangedLocked's channel. Lock held.
