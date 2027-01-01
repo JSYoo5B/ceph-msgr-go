@@ -255,6 +255,48 @@ class Record(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "unexpected Periodic artifact"):
                         periodic.previous_rotation(path, job["artifact"])
 
+    def test_replanning_keeps_a_failure_across_an_interrupted_retry(self):
+        release = "21.2.2"
+        cases = ["B mgr_ceph=20.2.6", "A osd_ceph=19.2.9"]
+        before, after = periodic.tests.matrix([(release, [
+            periodic.tests.job(cases, "rotation", release),
+            periodic.tests.job(["C"], "rotation", release),
+        ])])
+        # Plan keeps the chosen order even when the peers in the title are sorted.
+        before["cases"] = cases
+        jobs = [{"name": title, "run_attempt": n, "started_at": f"start {n}", "completed_at": f"end {n}"}
+                for n, title in [(1, "Plan"), (1, before["title"]), (2, before["title"]), (3, "Plan"), (3, after["title"])]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, interrupted, last = [root / f"attempt-{n}-{job['artifact']}"
+                                        for n, job in enumerate([before, before, after], 1)]
+            uploads = [{"artifacts": [{"name": path.name} for path in (first, interrupted, last)]}]
+            attempts = {}
+
+            def collect():
+                return periodic.unrecorded(root, "123", attempts, [after], [{"jobs": jobs}], uploads)
+
+            last.mkdir()
+            (last / "results.json").write_text(json.dumps({
+                **after, "finished": "2027-01-03T12:00:00Z", "results": {"C": {"result": "pass", "seconds": 5}}}))
+            interrupted.mkdir()
+            (interrupted / "fixture.log").write_text("interrupted")
+            with self.assertRaisesRegex(ValueError, "missing download for attempt-1"):
+                collect()
+            first.mkdir()
+            report = {**before, "finished": "2027-01-01T12:00:00Z",
+                      "results": {name: {"result": "fail", "seconds": 5} for name in cases}}
+            (first / "results.json").write_text(json.dumps({**report, "results": {}}))
+            with self.assertRaisesRegex(ValueError, "exactly one result"):
+                collect()
+            self.assertEqual(attempts, {})
+            (first / "results.json").write_text(json.dumps(report))
+            ledger = periodic.record({}, collect(), "today")
+            self.assertEqual({name: (row["runs"], row["result"]) for name, row in ledger[release].items()},
+                             {cases[0]: (1, "fail"), cases[1]: (1, "fail"), "C": (1, "pass")})
+            self.assertEqual(attempts, {"123": 3})
+            self.assertEqual(collect(), [])
+
     def test_the_last_result_counts_with_the_earlier_runs(self):
         ledger = {"20.2.6": {"TestA": {"runs": 1, "last": "a", "result": "pass", "seconds": 90}}}
         periodic.record(ledger, [{"release": "20.2.6", "results": {"TestA": {"result": "fail", "seconds": 7}}}], "b")
