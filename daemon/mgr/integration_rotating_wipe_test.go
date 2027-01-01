@@ -29,8 +29,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// nativeManagerDump is the part of the native `mgr dump` the wipe cell reads,
-// through the fixture's own CLI (control mgr-daemon-dump).
+// wipeFingerprints computes HMAC-SHA256 over a random per-run probe
+// with each held rotating key. The test compares the results in memory
+// and never logs them.
 func wipeFingerprints(d *Daemon, probe []byte) map[uint64][]byte {
 	d.core.Lock()
 	defer d.core.Unlock()

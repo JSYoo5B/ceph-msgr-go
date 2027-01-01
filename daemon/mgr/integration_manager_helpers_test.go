@@ -18,6 +18,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// nativeManagerDump holds the fields of the fixture CLI's mgr dump
+// used to check active and standby identities and advertised addresses.
 type nativeManagerDump struct {
 	Epoch       uint32 `json:"epoch"`
 	ActiveGID   uint64 `json:"active_gid"`
@@ -85,10 +87,7 @@ func managerAdminCommand(t *testing.T, ctx context.Context, admin *control.Clien
 	return result.Data
 }
 
-// wipeFingerprints commits to each held rotating key without revealing it:
-// HMAC-SHA256 keyed by the secret over a per-run random probe
-// (cephx.Key.Signature). The values are compared in memory and never
-// logged.
+// rotatingKeyIDs returns the numeric key IDs used in test diagnostics.
 func rotatingKeyIDs(keys presence.RotatingKeys) []uint64 {
 	var ids []uint64
 	for _, key := range keys.Keys {
