@@ -11,6 +11,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -591,12 +592,7 @@ func (sc *charmapScenario) defaultProfileRefusedInCharmapDirectory(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	closing, cancel := context.WithTimeout(sc.ctx, 15*time.Second)
-	err = s.Close(closing)
-	cancel()
-	if err != nil || s.Status().State != mds.SessionClosed {
-		t.Fatal("default CephFS session close unconfirmed", err)
-	}
+	cephfsConsumer{session: s, agent: a}.close(t, sc.ctx)
 	if sc.observe(t, gid) != nil {
 		t.Fatal("default CephFS session remains in the native map")
 	}
@@ -694,11 +690,7 @@ func (sc *charmapScenario) restartReconnectKeepsTheDeclaration(t *testing.T) {
 	if lost.Status().State != mds.SessionLost || !describeRecoveryError(lost.Err()).SessionReset {
 		t.Fatal("charmap session did not become Lost with RESET", lost.Status())
 	}
-	select {
-	case <-sc.agent.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("old charmap cap agent did not stop")
-	}
+	sc.agent.checkEnd(t, messenger.ErrSessionReset)
 	caps, rs, err := sc.agent.reconnectState(sc.realms)
 	if err != nil {
 		t.Fatal(err)
@@ -842,11 +834,7 @@ func (sc *charmapScenario) reconnectClosedForAMissingRequiredBit(t *testing.T) {
 		}
 	}
 	for _, a := range []*cephfsCapAgent{sc.agent, heldAgent} {
-		select {
-		case <-a.done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("a cap agent did not stop after the second restart")
-		}
+		a.checkEnd(t, messenger.ErrSessionReset)
 	}
 	caps, rs, err := sc.agent.reconnectState(sc.realms)
 	if err != nil {
@@ -953,12 +941,7 @@ func (sc *charmapScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	closing, cancel := context.WithTimeout(sc.ctx, 15*time.Second)
-	err = sc.session.Close(closing)
-	cancel()
-	if err != nil || sc.session.Status().State != mds.SessionClosed {
-		t.Fatal("charmap close unconfirmed", err)
-	}
+	cephfsConsumer{session: sc.session, agent: sc.agent}.close(t, sc.ctx)
 	if sc.observe(t, sc.snap.GlobalID) != nil {
 		t.Fatal("charmap session remains in the native map")
 	}

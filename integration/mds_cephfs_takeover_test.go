@@ -5,7 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -136,14 +136,5 @@ func (c cephfsConsumer) close(t *testing.T, ctx context.Context) cephfsAgentSnap
 	if err := c.session.Close(closing); err != nil || c.session.Status().State != mds.SessionClosed || !errors.Is(c.session.Err(), mds.ErrSessionClosed) {
 		t.Fatal("Close was not confirmed", c.session.Status().Target, err, c.session.Err())
 	}
-	select {
-	case <-c.agent.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("agent did not observe session end", c.session.Status().Target)
-	}
-	s := c.agent.snapshot()
-	if len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, mds.ErrSessionClosed.Error()) {
-		t.Fatal("agent ended with errors or unapplied pushes", c.session.Status().Target, s.Errors, s.Pending, s.EndError)
-	}
-	return s
+	return c.agent.checkEnd(t, mds.ErrSessionClosed)
 }

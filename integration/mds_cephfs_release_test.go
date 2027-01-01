@@ -2,12 +2,15 @@ package integration_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // Wait for a native observation after RELEASE, even if the last observation
@@ -110,5 +113,59 @@ func TestRankReleaseNeedsEverySession(t *testing.T) {
 	r.Views[1].Sessions[0] = nativeMDSSession{ID: 9, Caps: 1}
 	if got, err := r.releaseCounts(9, ranks); err != nil || !slices.Equal(got, []int64{0, 1}) {
 		t.Fatal(got, err)
+	}
+}
+
+func (a *cephfsCapAgent) checkEnd(t *testing.T, want error) cephfsAgentSnapshot {
+	t.Helper()
+	select {
+	case <-a.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("capability agent did not stop")
+	}
+	s := a.snapshot()
+	if err := s.validateEnd(a.endErr, want); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (s cephfsAgentSnapshot) validateEnd(end, want error) error {
+	if len(s.Errors) > 0 {
+		return fmt.Errorf("capability agent errors: %v", s.Errors)
+	}
+	if s.Pending != 0 {
+		return fmt.Errorf("capability agent has %d pending pushes", s.Pending)
+	}
+	if !errors.Is(end, want) {
+		return fmt.Errorf("capability agent ended with %v, want %v", end, want)
+	}
+	return nil
+}
+
+func TestCapAgentEndEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		snapshot cephfsAgentSnapshot
+		end      error
+		want     string
+	}{
+		{cephfsAgentSnapshot{Errors: []string{"release failed"}}, mds.ErrSessionClosed, "release failed"},
+		{cephfsAgentSnapshot{Pending: 1}, mds.ErrSessionClosed, "pending pushes"},
+		{cephfsAgentSnapshot{}, errors.New(mds.ErrSessionClosed.Error()), "ended with"},
+	} {
+		if err := tc.snapshot.validateEnd(tc.end, mds.ErrSessionClosed); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(tc.want, err)
+		}
+	}
+}
+
+func TestCephFSFencedReadRequiresOSDRefusal(t *testing.T) {
+	for _, r := range []recoveryOSDResult{{Error: "timeout"}, {Error: "other", OSDErrCode: -1}, {Error: "blocked", OSDErrCode: cephEBLOCKLISTED, DataBytes: 1}} {
+		if r.fenced() {
+			t.Fatal("accepted as blocklisted", r)
+		}
+	}
+	if !(recoveryOSDResult{Error: "blocked", OSDErrCode: cephEBLOCKLISTED}).fenced() {
+		t.Fatal("valid blocklist refusal rejected")
 	}
 }

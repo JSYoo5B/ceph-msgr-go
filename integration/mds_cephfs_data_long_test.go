@@ -4120,17 +4120,10 @@ func (sc *dataScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if closeErr != nil || sc.session.Status().State != mds.SessionClosed {
 		t.Fatal("Close was not confirmed by the MDS", closeErr, sc.session.Err())
 	}
-	select {
-	case <-sc.agent.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("capability agent did not observe the session end")
-	}
+
 	if r, _ := sc.observe(t); r.session(sc.gid) != nil {
 		t.Fatal("closed session remains in the native session map")
 	}
-	s := sc.agent.snapshot()
-	if len(s.Errors) != 0 || s.Pending != 0 {
-		t.Fatal("capability agent ended with errors or unapplied pushes", s.Errors, s.Pending)
-	}
+	sc.agent.checkEnd(t, mds.ErrSessionClosed)
 	sc.facts["dials"] = map[string]any{"mds": sc.dials.MDS.Load(), "osd": sc.dials.OSD.Load(), "mds_dials": sc.dials.attempts()}
 }

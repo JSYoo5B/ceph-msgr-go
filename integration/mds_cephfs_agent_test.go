@@ -786,6 +786,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e mds.SessionEvent) {
 			item := cephmds.CapItem{Ino: m.Ino, CapID: m.CapID, MigrateSeq: m.MigrateSeq, IssueSeq: m.Seq}
 			if err := a.send(func(ctx context.Context) error { return a.s.ReleaseCaps(ctx, []cephmds.CapItem{item}, a.barrier) }); err != nil {
 				r.Error = err.Error()
+				a.failLocked("release repeated cap for inode %d: %v", m.Ino, err)
 			}
 			a.recordLocked(r)
 			return
