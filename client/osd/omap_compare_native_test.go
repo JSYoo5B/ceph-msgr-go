@@ -71,7 +71,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object: Object{Pool: 7, Name: "omap-cmp-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			if tc.flags&write != 0 {

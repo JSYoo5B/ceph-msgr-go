@@ -35,7 +35,7 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	check := func(name string, want error, mtime bool, ops ...Operation) {
 		t.Helper()
 		input := osdValidationRequest()
@@ -122,7 +122,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = []Operation{tc.op}
 			if tc.op.Class.Mode == CallWrite {
@@ -200,7 +200,7 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = tc.ops
 			input.ModificationTime = Time{Seconds: 1700000000}

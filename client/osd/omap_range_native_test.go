@@ -66,7 +66,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object:           Object{Pool: 7, Name: "omap-range-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
 				ModificationTime: Time{Seconds: 1700000000, Nanoseconds: 5}, Operations: tc.ops}

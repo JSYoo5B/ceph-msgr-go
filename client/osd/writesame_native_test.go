@@ -22,7 +22,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			ops := []Operation{{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}, {Code: WriteSame, Offset: 7, Data: []byte{0xaa}}, {Code: Append, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}}}
 			aggregate, perop := int32(0), int32(0)
 			if kind == "refused" {

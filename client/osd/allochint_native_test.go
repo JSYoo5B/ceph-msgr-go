@@ -57,7 +57,7 @@ func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	input := nativeAllocHintRequest(nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull, nativeAllocHintOperation(AllocHint{}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -128,7 +128,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := nativeAllocHintRequest(tc.ops...)
 			type response struct {
 				reply Reply

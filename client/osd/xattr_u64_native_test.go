@@ -32,7 +32,7 @@ func TestOSDXattrU64PublicFreshNativeReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			op := publicU64XattrOperation(0xfedcba9876543210)
 			op.Xattr.Name = "number"
 			input := Request{ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: "u64-xattr-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{op}}

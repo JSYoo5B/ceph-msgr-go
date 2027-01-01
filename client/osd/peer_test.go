@@ -2,6 +2,7 @@ package osd
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -20,33 +21,48 @@ import (
 )
 
 type osdTestPeer struct {
-	features   uint64
-	credential []byte
-	conn       net.Conn
-	writer     *transport.Writer
-	requests   chan message.Message
-	done       chan struct{}
-	seq        uint64
+	ready    chan struct{}
+	conn     net.Conn
+	writer   *transport.Writer
+	requests chan message.Message
+	done     chan struct{}
+	seq      uint64
 	// nonce and globalSeq are the client's ClientIdent address nonce and
 	// global sequence, set before the first request is delivered.
 	nonce     uint32
 	globalSeq uint64
 }
 
-func (p *osdTestPeer) serve() error {
+func startOSDPeer(t *testing.T, client, server net.Conn, peers chan<- *osdTestPeer, cfg clienttest.Peer) (net.Conn, error) {
+	t.Helper()
+	peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 16), ready: make(chan struct{}), done: make(chan struct{})}
+	select {
+	case peers <- peer:
+		peertest.Run(t, server, func() error { return peer.serve(cfg) })
+		return client, nil
+	default:
+		cleanuptest.Close(server)
+		cleanuptest.Close(client)
+		return nil, errors.New("unexpected OSD dial filled the test peer queue")
+	}
+}
+
+func (p *osdTestPeer) serve(cfg clienttest.Peer) error {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4, ServerFeatures: p.features, Credential: p.credential,
-		ClientAddresses: func(addresses []ceph.Address) {
-			if len(addresses) == 1 {
-				p.nonce = addresses[0].Nonce
-			}
-		},
-		ClientGlobalSeq: func(globalSeq uint64) { p.globalSeq = globalSeq }})
+	cfg.Role = uint8(ceph.EntityTypeOSD)
+	cfg.ClientAddresses = func(addresses []ceph.Address) {
+		if len(addresses) == 1 {
+			p.nonce = addresses[0].Nonce
+		}
+	}
+	cfg.ClientGlobalSeq = func(globalSeq uint64) { p.globalSeq = globalSeq }
+	r, w, err := clienttest.Authenticate(p.conn, cfg)
 	if err != nil {
 		return err
 	}
 	p.writer = w
+	close(p.ready)
 	for {
 		f, err := r.Read()
 		if err != nil {
@@ -61,8 +77,8 @@ func (p *osdTestPeer) serve() error {
 		}
 		select {
 		case p.requests <- m:
-		case <-p.done:
-			return nil
+		default:
+			return errors.New("unexpected OSD traffic filled the test request queue")
 		}
 	}
 }
@@ -161,9 +177,7 @@ func osdCluster(t *testing.T, mon, osd byte, profile control.OSDProfile) (*contr
 		client, server := net.Pipe()
 		if endpoint == "192.0.2.1:6804" {
 			dials.Add(1)
-			peer := &osdTestPeer{features: features, credential: credential, conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
-			peers <- peer
-			peertest.Run(t, server, peer.serve)
+			return startOSDPeer(t, client, server, peers, clienttest.Peer{ServerFeatures: features, Credential: credential})
 		} else {
 			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: mon, ServerFeatures: clienttest.Profile(mon).Supported, Credential: credential, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		}
@@ -232,7 +246,12 @@ func nextOSDPeer(t *testing.T, peers <-chan *osdTestPeer) *osdTestPeer {
 	t.Helper()
 	select {
 	case p := <-peers:
-		return p
+		select {
+		case <-p.ready:
+			return p
+		case <-time.After(5 * time.Second):
+			t.Fatal("OSD peer authentication did not finish")
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no OSD peer")
 	}

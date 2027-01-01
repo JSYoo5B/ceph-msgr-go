@@ -35,7 +35,7 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			cmp := publicU64XattrOperation(0xfedcba9876543210)
 			if tc.failok {
 				cmp.Flags = FailOK

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -121,7 +123,12 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 				p.errors <- err
 				return
 			}
-			p.requests <- m
+			select {
+			case p.requests <- m:
+			default:
+				p.errors <- errors.New("MON test peer queue full for requests")
+				return
+			}
 			if m.Type == ceph.MonGetMapMessage { // Private operations explicitly admit this MON.
 				if admit() != nil {
 					return
@@ -162,7 +169,12 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 					}
 				}
 				if present {
-					p.subscriptions <- sub
+					select {
+					case p.subscriptions <- sub:
+					default:
+						p.errors <- errors.New("MON test peer queue full for subscriptions")
+						return
+					}
 				}
 				continue
 			}
@@ -170,7 +182,12 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 				p.errors <- errors.New("unexpected MON request outside subscription/command")
 				return
 			}
-			p.commands <- m
+			select {
+			case p.commands <- m:
+			default:
+				p.errors <- errors.New("MON test peer queue full for commands")
+				return
+			}
 			if strings.Contains(string(m.Front), "hold mutation") {
 				continue
 			}
@@ -253,8 +270,15 @@ func monOSDMapsTestConnections(t *testing.T, pair func() (net.Conn, net.Conn), w
 		for _, wrapConn := range wrap {
 			client = wrapConn(index, client)
 		}
-		peers <- p
-		go p.serve(early)
+		select {
+		case peers <- p:
+			go p.serve(early)
+		default:
+			cleanuptest.Close(server)
+			cleanuptest.Close(client)
+			close(p.done)
+			return nil, errors.New("unexpected MON dial filled the test peer queue")
+		}
 		return client, nil
 	}
 	c, err := control.Dial(ctx, options)
@@ -271,6 +295,11 @@ func monOSDMapsTestConnections(t *testing.T, pair func() (net.Conn, net.Conn), w
 			_ = p.conn.Close()
 			select {
 			case <-p.done:
+				select {
+				case err := <-p.errors:
+					peertest.Check(t, err)
+				default:
+				}
 			case <-time.After(time.Second):
 				t.Error("MON OSD map peer did not terminate")
 			}

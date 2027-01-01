@@ -35,7 +35,7 @@ func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = []Operation{write}
 			input.ModificationTime = Time{Seconds: 1700000000}

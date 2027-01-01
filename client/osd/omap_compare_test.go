@@ -24,7 +24,7 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	check := func(name string, want error, ops ...Operation) {
 		t.Helper()
 		input := osdValidationRequest()
@@ -118,7 +118,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation, input.Operations = 67, tc.ops
 			if len(tc.ops) > 1 {

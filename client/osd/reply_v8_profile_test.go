@@ -13,14 +13,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -43,7 +41,6 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 	options.OSDProfile = profile
 	options.MaxOSDConnections = 1
 	peers := make(chan *osdTestPeer, 1)
-	ready := make(chan struct{})
 	var dials atomic.Uint32
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
@@ -64,45 +61,19 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 			return client, nil
 		}
 		dials.Add(1)
-		peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 16), done: make(chan struct{})}
-		peers <- peer
-		peertest.Run(t, server, func() error {
-			defer close(peer.done)
-			defer cleanuptest.Close(server)
-			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
-				features := uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57 | 1<<58)
-				if !profile.ReplicatedPG() {
-					features = 0
-				}
-				if cachePools {
-					features |= osdproto.FeatureCachePool
-				}
-				if profile.RequestV9() {
-					features |= 1 << 49
-				}
-				return clienttest.TransportFeatures(tag, p, features)
-			}})
-			if err != nil {
-				return err
+		return startOSDPeer(t, client, server, peers, clienttest.Peer{Payload: func(tag transport.Tag, p []byte) []byte {
+			features := uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57 | 1<<58)
+			if !profile.ReplicatedPG() {
+				features = 0
 			}
-			peer.writer = w
-			close(ready)
-			for {
-				frame, err := r.Read()
-				if err != nil {
-					return err
-				}
-				if frame.Tag != transport.Message {
-					continue
-				}
-				m, err := transport.DecodeMessage(frame)
-				if err != nil {
-					return err
-				}
-				peer.requests <- m
+			if cachePools {
+				features |= osdproto.FeatureCachePool
 			}
-		})
-		return client, nil
+			if profile.RequestV9() {
+				features |= 1 << 49
+			}
+			return clienttest.TransportFeatures(tag, p, features)
+		}})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -115,12 +86,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	select {
-	case <-ready:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	peer := nextOSDPeer(t, peers)
 	return c, o, peer, ctx, &dials
 }
 

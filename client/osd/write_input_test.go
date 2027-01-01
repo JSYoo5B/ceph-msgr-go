@@ -46,7 +46,7 @@ func TestWriteInputReuseBeforeFraming(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	gate := &payloadWriterGate{ctx: ctx, entered: make(chan struct{}), release: make(chan struct{})}
-	peer := &osdTestPeer{done: make(chan struct{}), requests: make(chan message.Message, 1)}
+	peer := &osdTestPeer{ready: make(chan struct{}), done: make(chan struct{}), requests: make(chan message.Message, 1)}
 	opts.DialContext = func(_ context.Context, _, endpoint string) (net.Conn, error) {
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
@@ -54,7 +54,7 @@ func TestWriteInputReuseBeforeFraming(t *testing.T) {
 			return client, nil
 		}
 		gate.Conn, peer.conn = client, server
-		peertest.Run(t, server, peer.serve)
+		peertest.Run(t, server, func() error { return peer.serve(clienttest.Peer{}) })
 		return gate, nil
 	}
 	c, err := control.Dial(ctx, opts)

@@ -22,7 +22,7 @@ func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	cancel() // The setup context does not own the established connection.
 	other, err := Open(context.Background(), c, Target{Address: "v2:192.0.2.1:6804/0"})
 	if err != nil || other != o || dials.Load() != 1 {
@@ -55,7 +55,7 @@ func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer = <-peers
+	peer = nextOSDPeer(t, peers)
 	go func() { _, err := o.Request(context.Background(), osdTestRequest()); result <- err }()
 	second := peer.next(t)
 	if second.Transaction <= first.Transaction {
@@ -77,7 +77,7 @@ func TestOSDCancelSentRequestAndConsumeLateReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() { _, err := o.Request(ctx, osdTestRequest()); result <- err }()

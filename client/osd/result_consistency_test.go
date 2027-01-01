@@ -59,7 +59,7 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation = 9
 			input.Operations = []Operation{

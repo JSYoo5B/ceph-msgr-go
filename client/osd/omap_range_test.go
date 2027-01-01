@@ -24,7 +24,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	request := func(ops ...Operation) Request {
 		r := osdValidationRequest()
 		r.ModificationTime, r.Operations = Time{Seconds: 1}, ops

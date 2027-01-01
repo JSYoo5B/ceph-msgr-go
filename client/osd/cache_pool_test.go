@@ -88,44 +88,19 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 				}
 				// Each OSD session identifies as the ID the test opened it with.
 				osdID := osdDials.Add(1) - 1
-				peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
-				peers <- peer
-				peertest.Run(t, server, func() error {
-					defer close(peer.done)
-					defer cleanuptest.Close(server)
-					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
-						mask := osdproto.FeatureCachePool
-						if profile.ReplicatedPG() {
-							mask |= 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
-						}
-						if profile.ReplyV8() {
-							mask |= 1 << 58
-						}
-						if profile.RequestV9() {
-							mask |= 1 << 49
-						}
-						return clienttest.TransportFeatures(tag, p, mask)
-					}})
-					if err != nil {
-						return err
+				return startOSDPeer(t, client, server, peers, clienttest.Peer{ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
+					mask := osdproto.FeatureCachePool
+					if profile.ReplicatedPG() {
+						mask |= 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
 					}
-					peer.writer = w
-					for {
-						frame, err := r.Read()
-						if err != nil {
-							return err
-						}
-						if frame.Tag != transport.Message {
-							continue
-						}
-						m, err := transport.DecodeMessage(frame)
-						if err != nil {
-							return err
-						}
-						peer.requests <- m
+					if profile.ReplyV8() {
+						mask |= 1 << 58
 					}
-				})
-				return client, nil
+					if profile.RequestV9() {
+						mask |= 1 << 49
+					}
+					return clienttest.TransportFeatures(tag, p, mask)
+				}})
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -158,7 +133,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			request := Request{IgnoreCache: true, MapEpoch: 5, Object: Object{Pool: 1, Name: "object"}, Operations: []Operation{{Code: Read, Length: 1}}}
 			if profile.ReplicatedPG() {
 				request.Placement = &Placement{PG: PG{Pool: 1}, Primary: 0}
@@ -210,7 +185,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer = <-peers
+			peer = nextOSDPeer(t, peers)
 			flush := request
 			flush.IgnoreOverlay, flush.Operations = true, []Operation{{Code: CacheFlush}}
 			if profile.ReplicatedPG() {

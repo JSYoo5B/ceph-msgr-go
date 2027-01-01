@@ -54,7 +54,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 				t.Fatal(err)
 			}
 			o.client.options.EnableOSDCachePools = tc.cache
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = []Operation{copyFromRequest(tc.code)}
 			input.Operations[0].CopyFrom.SourceSnapshot = tc.snapshot

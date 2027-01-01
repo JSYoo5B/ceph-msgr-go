@@ -212,7 +212,7 @@ func TestObjectPayloadSurvivesTrafficAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	run := func(kind string) Reply {
 		in, m := payloadVector(t, kind, 4096)
 		done := make(chan Reply, 1)

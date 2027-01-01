@@ -15,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -23,7 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -56,36 +54,12 @@ func reconnectBudgetClient(t *testing.T, profile control.OSDProfile, budget uint
 				id = 1
 			}
 			dials.Add(1)
-			p := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
-			peers <- p
-			peertest.Run(t, server, func() error {
-				defer close(p.done)
-				defer cleanuptest.Close(p.conn)
-				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
-					if profile.RequestV9() {
-						return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
-					}
-					return p
-				}})
-				if err != nil {
-					return err
+			return startOSDPeer(t, client, server, peers, clienttest.Peer{ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
+				if profile.RequestV9() {
+					return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 				}
-				p.writer = writer
-				for {
-					f, err := reader.Read()
-					if err != nil {
-						return err
-					}
-					if f.Tag != transport.Message {
-						continue
-					}
-					m, err := transport.DecodeMessage(f)
-					if err != nil {
-						return err
-					}
-					p.requests <- m
-				}
-			})
+				return p
+			}})
 		} else {
 			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.ReplicatedPG() {
