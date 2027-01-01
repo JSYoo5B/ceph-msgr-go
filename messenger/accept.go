@@ -44,8 +44,11 @@ type AcceptPolicy struct {
 	// method allowed; its refusals are answered with AUTH_BAD_METHOD
 	// (AuthRefusal).
 	Verifier func(peerType uint8, mode ConnectionMode) Verifier
-	// HandshakeLimit bounds every frame before publication; MessageLimit
-	// replaces it on the published transport.
+	// HandshakeLimit bounds logical segment bytes per frame before
+	// publication, including unauthenticated traffic. MessageLimit applies
+	// after publication. Zero on either selects wire.DefaultLimit (16 MiB).
+	// Match the effective MessageLimit of every Lossless registry so a
+	// queued frame cannot exceed the accepted transport's limit.
 	HandshakeLimit, MessageLimit uint32
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
 	// admitted. It identifies the published connection. Zero signals exhaustion.

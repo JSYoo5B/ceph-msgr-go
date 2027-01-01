@@ -162,7 +162,7 @@ func (o *Connection) open(ctx context.Context) error {
 			if m.Type == ceph.OSDBackoffMessage && o.client.options.OSDProfile.ReplicatedPG() {
 				return o.handleBackoff(s, m)
 			}
-			// Other routing and backoff instructions remain unsupported.
+			// Reject every other unsolicited control message.
 			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
 		}
 		config.OnClose = func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) }

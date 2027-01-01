@@ -43,8 +43,8 @@ type Options struct {
 	EnableOSD bool
 	// EnableOSDCachePools negotiates OSD_CACHEPOOL on MON and OSD sessions.
 	// It requires EnableOSD and permits the bounded IgnoreCache request flag
-	// and the copy source cache flags (OSDCopyFromInput SourceIgnoreOverlay,
-	// SourceIgnoreCache); it adds no cache-tier discovery, routing, promotion
+	// and the SourceIgnoreOverlay and SourceIgnoreCache fields of
+	// osd.CopyFromInput. It adds no cache-tier discovery, routing, promotion
 	// or replay policy.
 	EnableOSDCachePools bool
 	// EnableOSDDefaultCrush lets OSD sessions meet the CRUSH requirements of a

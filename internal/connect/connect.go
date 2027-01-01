@@ -2,7 +2,7 @@
 // the client core in internal/client) and the daemon roles share to reach and
 // authenticate a Ceph peer: monitor seed and dial address forms, the CephX
 // credential snapshots taken before a handshake, the connection-mode mapping,
-// the FSID form and the MonMap/MgrMap message header check.
+// and the MonMap/MgrMap message header check.
 package connect
 
 import (

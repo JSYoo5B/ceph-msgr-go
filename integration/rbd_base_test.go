@@ -485,7 +485,7 @@ func waitRBDWatchState(ctx context.Context, path, phase string, finished <-chan 
 
 // TestCephRBDBaseIntegration checks that the explicit OSD API carries the
 // Messenger I/O that RBD needs, against an image prepared by native librbd on
-// a disposable Tentacle fixture: rbd object-class CALLs on the image's id and
+// a disposable fixture: rbd object-class CALLs on the image's id and
 // header objects, data-object reads (and SPARSE_READ) at the head and at a
 // self-managed snapshot, LIST_SNAPS, LIST_WATCHERS of the header with librbd's
 // own watch, and a Go watch that receives and acknowledges a librbd header

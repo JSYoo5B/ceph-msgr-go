@@ -52,7 +52,7 @@ func wireRequest(request Request) (osdproto.Request, error) {
 	}
 	for i, op := range request.Operations {
 		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
-			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to OSDSetRedirect alone", osdproto.ErrRequest)
+			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to SetRedirect alone", osdproto.ErrRequest)
 		}
 		input.Operations[i] = requestOperation(op)
 	}

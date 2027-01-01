@@ -15,7 +15,7 @@ import (
 // and the full CEPH_FEATURES_ALL mask is never used. Rows marked "adds" are
 // additions to the selected role or profile, made to both masks only when
 // the caller selects that profile. The meaning of each advertised bit is in
-// tentacleFeatureBits.
+// releaseFeatureBits.
 //
 //spec:unit Messenger/CephX
 func TestFeatureMasksByRole(t *testing.T) {

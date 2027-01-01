@@ -252,7 +252,7 @@ func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
-// successful server reply, which confirms the removal. An messenger.OutcomeUnknownError
+// successful server reply, which confirms the removal. A messenger.OutcomeUnknownError
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
 func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {

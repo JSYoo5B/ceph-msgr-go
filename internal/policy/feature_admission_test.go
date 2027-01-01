@@ -191,9 +191,10 @@ type featureBit struct {
 	obligation  string
 }
 
-// releaseFeatureBits is the closed 64-bit feature set of Ceph v20.2.4
-// (commit 7f793731f1b39eb4f465e960113d2363c311b964) include/ceph_features.h,
-// one line per bit with its active names and incarnation; retired meanings
+// releaseFeatureBits uses the 64-bit feature set of Ceph v20.2.4
+// (commit 7f793731f1b39eb4f465e960113d2363c311b964) include/ceph_features.h
+// plus SERVER_UMBRELLA at bit 52 from v21.2.2. Each entry lists the active
+// names and incarnation for one bit. Retired meanings
 // are excluded. Advertising a bit changes its own line. Incarnation 1 has no
 // marker, 2 also needs bit 57 and 3 also needs bits 57 and 28, so
 // SERVER_NAUTILUS means 2+28+57, SERVER_MIMIC 28+57, SERVER_LUMINOUS and its

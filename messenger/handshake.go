@@ -378,7 +378,8 @@ type DialConfig struct {
 	// in order of preference. Empty offers none. Dial rejects methods
 	// without a codec even in SecureMode.
 	Compression []Compression
-	// Limit bounds every frame, during setup and on the Transport.
+	// Limit bounds logical segment bytes per frame during setup and
+	// on the Transport. Zero selects wire.DefaultLimit (16 MiB).
 	Limit uint32
 	// Timeout bounds setup together with the context. Zero selects ten seconds.
 	Timeout time.Duration

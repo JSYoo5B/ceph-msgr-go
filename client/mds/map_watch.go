@@ -109,7 +109,7 @@ type monMDSMapWatch struct {
 	id           uint64
 	startEpoch   uint64
 	limit        uint64
-	// All remaining fields are protected by client.mu.
+	// All remaining fields are protected by client.Core.Mu.
 	source, observed *messenger.Session
 	generation       uint64
 	requested        uint64

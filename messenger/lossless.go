@@ -55,8 +55,10 @@ type LosslessConfig struct {
 	// dials is AcceptPolicy.Compression. NewLossless copies this list
 	// and rejects methods without a codec.
 	Compression []Compression
-	// HandshakeLimit bounds frames before a session is established,
-	// MessageLimit after.
+	// HandshakeLimit bounds logical segment bytes per frame during setup.
+	// MessageLimit applies to established sessions. NewLossless rejects
+	// zero for either field. Match MessageLimit to the effective limit of
+	// the AcceptPolicy using this registry.
 	HandshakeLimit, MessageLimit uint32
 	// Authenticator returns the authenticator of one outgoing connection.
 	Authenticator func() (Authenticator, error)

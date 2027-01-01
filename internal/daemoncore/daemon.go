@@ -23,21 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The daemon-role core: one
-// daemon identity's presence on the cluster messenger, which every daemon
-// role builds on. A Daemon authenticates a named principal to stock MON as
-// its role's entity type, keeps the MON-assigned global ID, holds the
-// principal's rotating service secrets and its tickets, reconnects to MON,
-// and registers the role's acceptors and dialed sessions so that its Close
-// and failure end them. The role (Role) supplies what its MON
-// sessions present and subscribe to and what they deliver; the role's
-// consumer decides everything else.
-//
-// Native reference (ceph/ceph/blob/v20.2.4/): src/mon/MonClient.cc
-// (in-session ticket renewal and rotating-secret refresh) and the role
-// daemons' MonClient setup (src/mgr/MgrStandby.cc, src/osd/OSD.cc,
-// src/mds/MDSDaemon.cc).
-
 // daemonFatal reports whether a MON session cause ends the daemon instead
 // of being retried as MON loss: an explicit refusal, a changed global ID, a
 // minimum release earlier than Tentacle or a terminal cause. Transport

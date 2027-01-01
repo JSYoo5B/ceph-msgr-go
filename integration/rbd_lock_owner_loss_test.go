@@ -1364,7 +1364,6 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		keep(p.role+":"+label, r, req, reply, err)
 		return r, reply, err
 	}
-	// send requires the given result code and the party's reply identity.
 	// known requires the one expected outcome of a request: the given code as
 	// a received OSD answer with the reply identity of this submission. An
 	// unknown outcome carries a zero reply code and is never a success.

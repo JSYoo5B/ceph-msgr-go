@@ -12,16 +12,11 @@ import (
 	"time"
 )
 
-// ControlInput is one input file of one control request. The fixture's
-// handler and oracle read it under Name, but the test never writes Name
-// itself: RequestControlInput writes the data as "<Name>.<request ID>" and
-// names it on a line "input <Name>" after the request's first line, and the
-// fixture renames that file to Name only when it claims this request
-// (fixture.claim; the cluster runner for the
-// requests its loop serves). So a
-// request the test abandoned at a deadline, and that the fixture claims or
-// runs later, still reads its own input, never the input of the request
-// published after it. Private writes the file 0600. Otherwise it is public evidence (WritePublicEvidence).
+// ControlInput supplies one file to a fixture request. RequestControlInput
+// writes it under a request-specific name. The fixture renames it to Name
+// only when claiming that request. An abandoned request claimed after a
+// timeout therefore cannot read a later request's input. Private selects
+// mode 0600. Other inputs use WritePublicEvidence.
 type ControlInput struct {
 	Name    string
 	Data    []byte

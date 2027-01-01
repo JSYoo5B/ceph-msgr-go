@@ -140,7 +140,7 @@ const (
 	// WithReference is CEPH_OSD_OP_FLAG_WITH_REFERENCE, a per-operation
 	// flag that SetChunk requires and every other opcode refuses.
 	WithReference OperationFlags = OperationFlags(0x80)
-	// OSDFadvise* are cache hints (CEPH_OSD_OP_FLAG_FADVISE_*) that
+	// Fadvise* are cache hints (CEPH_OSD_OP_FLAG_FADVISE_*) that
 	// READ, SPARSE_READ, CHECKSUM, CMPEXT, WRITE, WRITEFULL, WRITESAME and
 	// APPEND pass to the OSD's object store; other opcodes refuse them before
 	// submission. They change no result: the reply echoes them (the OSD may
@@ -180,8 +180,9 @@ const (
 // TruncateSize) is a no-op unless its sequence is newer. A size requires a
 // nonzero sequence. Even with zero fields the OSD trims a write that extends
 // an object carrying a truncate sequence.
-// Xattr is the active input union for Get/GetAll/Compare/Set/RemoveXattr;
-// their extent and Version fields are zero. Data holds the SET/CMP bytes.
+// Xattr is the active input union for GetXattr, GetXattrs,
+// CompareXattr, SetXattr and RemoveXattr.
+// Their extent and Version fields are zero. Data holds the SET/CMP bytes.
 // Omap is the active input for the OMAP reads and mutations, with zero
 // extent, Version, Data and Xattr. Its wire input length is derived locally.
 // Class is the active input for Call, with zero extent, Version, Xattr

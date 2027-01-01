@@ -19,6 +19,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ManagerRole supplies the dialer's identity and its generation, inbound
+// delivery and expiry callbacks for each connection to a manager.
 type ManagerRole[T any] struct {
 	Name       string
 	Identity   policy.DaemonIdentity
@@ -42,6 +44,8 @@ func (p *managerPeer[T]) send(ctx context.Context, m message.Message) error {
 	return daemon.Deliver(ctx, p.session, m, p.role.Expire)
 }
 
+// ManagerSession owns one authenticated MGR connection and inbound queue.
+// Close ends it. Reconnecting requires a separate DialManager call.
 type ManagerSession[T any] struct {
 	peer        *managerPeer[T]
 	mgrGlobalID uint64
@@ -50,8 +54,8 @@ type ManagerSession[T any] struct {
 	reports ManagerReports
 }
 
-// DialManager connects to the MGR whose global ID is globalID at one of
-// addresses (tried in order, msgr2 addresses only), normally the
+// DialManager connects to the MGR identified by dial.GlobalID at one of
+// dial.Addresses (tried in order, msgr2 addresses only), normally the
 // ActiveGlobalID and ActiveAddresses of the latest MgrMap; ctx bounds setup
 // only.
 func DialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], dial presence.ManagerDial) (*ManagerSession[T], error) {

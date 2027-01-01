@@ -149,7 +149,7 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 // SERVER_NAUTILUS (2 with 57), which MOSDPGLog::encode_payload asserts, is
 // in the base mask. RECOVERY_RESERVATION_2 (24 with 57) selects the
 // extended backfill reservation. OSD_FIXED_COLLECTION_LIST (22)
-// remains unadvertised. Part 5 needs no additional session bits.
+// remains unadvertised.
 // The Tentacle encoders for MOSDScrubReserve, MOSDRepScrub and
 // MOSDRepScrubMap use fixed layouts regardless of negotiated features.
 // A stock primary reads RECOVERY_RESERVATION_2 from the OSDMap features the

@@ -83,7 +83,7 @@ type Connection struct {
 	cancel     context.CancelFunc
 	setupDone  chan struct{}
 	closeOnce  sync.Once
-	// client.mu guards setupErr, session publication, cephfs and closed.
+	// client.Core.Mu guards setupErr, session publication, cephfs and closed.
 	setupErr                       error
 	session                        *messenger.Session
 	cephfs                         *Session

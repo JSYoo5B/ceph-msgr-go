@@ -48,7 +48,8 @@ const (
 	CopyFromIgnoreCache   uint8 = 4
 	CopyFromMapSnapClone  uint8 = 8
 
-	// Both flags are refused on client requests. Only the daemon can set FLUSH. FLUSH makes the source read skip maybe_await_blocked_head and
+	// Client requests cannot set FLUSH or RWORDERED. A daemon's FLUSH
+	// makes the source read skip maybe_await_blocked_head and
 	// the object's read/write lock when the source PG has a cache flush of
 	// that object in progress, and answers -EINVAL otherwise (do_op); it is
 	// the cache tier's own flush path, never a client copy. RWORDERED orders

@@ -70,8 +70,9 @@ func mapExtRangeOracle(t *testing.T, ctx context.Context, object string, offset,
 // not update get_last_version, so version evidence is an independent STAT2 of
 // the selected snapshot. Extent count, order, boundaries, signed errors and
 // the raw map are compared; the map is the store's logical allocation, not
-// physical usage. Without the staged helper (CEPH_MSGR_TEST_MAPEXT_ORACLE) the
-// test skips and proves nothing. Not verified: EC and compounds.
+// physical usage. The fixture stages CEPH_MSGR_TEST_MAPEXT_ORACLE. This
+// test skips unless CEPH_MSGR_NATIVE_MAPEXT_ORACLE is 1. It covers
+// neither EC nor compounds.
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {

@@ -64,7 +64,7 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 		result int32
 	}
 	statOutput := func(size uint64) output { return output{size: &size} }
-	// Source-derived expectations, checked against a real Tentacle daemon:
+	// Source-derived expectations, checked against the fixture daemon:
 	// PrimaryLogPG::do_read (5835-5944) bounds reads with ctx->new_obs.oi.size,
 	// then reads committed storage through pgbackend->objects_read_sync. STAT
 	// (6265-6284) returns staged size but pre-finish_ctx mtime. Transactions are
@@ -178,5 +178,5 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 			break
 		}
 	}
-	t.Log("mixed vector outputs exercised a native Tentacle daemon; independent stat2/read verified committed bytes and rollback; C write_op does not reproduce mixed vectors")
+	t.Log("mixed vector outputs exercised the native fixture daemon; independent stat2/read verified committed bytes and rollback; C write_op does not reproduce mixed vectors")
 }

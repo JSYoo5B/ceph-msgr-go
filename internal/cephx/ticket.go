@@ -11,8 +11,7 @@ import (
 )
 
 // Ticket issuance, the sealing half of decodeTicketInfo and parseReplies,
-// used by the MON role. Encodings, at the
-// pinned tag:
+// used by the MON role. Ceph v20.2.4 encodes the following fields.
 //
 //   - CryptoKey (ceph/ceph/blob/v20.2.4/src/auth/Crypto.cc CryptoKey::encode):
 //     u16 type, utime_t created, u16 length and the secret.

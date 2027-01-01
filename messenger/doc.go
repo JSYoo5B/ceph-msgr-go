@@ -1,7 +1,7 @@
-// Package messenger is the msgr2.1 engine of this module: the connecting
-// handshake (Dial), the accepting one (Accept), the optionally resumable Session and the
-// lossless sessions (Lossless), with the frame transport of
-// internal/transport beneath them.
+// Package messenger implements msgr2.1 handshakes, transports and sessions.
+// Dial connects and Accept handles incoming connections. Session supports
+// optional resumption and Lossless manages persistent links. References to
+// the pinned tag in this package mean Ceph v20.2.4 unless otherwise stated.
 //
 // The package is public and supported for Ceph communication only.
 // Its shape is protocol-neutral: authentication is a plugin (Authenticator
@@ -31,8 +31,8 @@
 //
 // # Lossless sessions
 //
-// Lossless msgr2.1 sessions between peers that may both connect (MON, OSD or MDS peers), and the server side of
-// sessions only the peer connects (an MDS's CLIENT sessions). Native
+// Lossless manages sessions where either peer can connect (MON, OSD or MDS)
+// and the server side of MDS sessions initiated by clients. Native
 // policies, from ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
 // lossless_peer_reuse (not lossy, not server, standby, resetcheck), given by
 // ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers; lossless_peer (the

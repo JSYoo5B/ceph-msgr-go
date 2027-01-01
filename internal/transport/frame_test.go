@@ -46,6 +46,18 @@ func fixtures(t testing.TB) []vector {
 	}
 	return v
 }
+
+func namedFixture(t *testing.T, name string) vector {
+	t.Helper()
+	for _, v := range fixtures(t) {
+		if v.Name == name {
+			return v
+		}
+	}
+	t.Fatalf("missing frame vector %q", name)
+	return vector{}
+}
+
 func testKeyNonce() ([]byte, []byte) {
 	p := make([]byte, 28)
 	for i := range p {
@@ -103,7 +115,7 @@ func TestIndependentFrameVectors(t *testing.T) {
 }
 
 func TestCorruptAndOversizedFrames(t *testing.T) {
-	v := fixtures(t)[3]
+	v := namedFixture(t, "four_segments")
 	for _, offset := range []int{0, preambleSize, preambleSize + secureInlineSize} {
 		p := decodeHex(t, v.CRC)
 		p[offset] ^= 0x80
@@ -135,10 +147,10 @@ func TestCorruptAndOversizedFrames(t *testing.T) {
 }
 
 func TestAbortedFrameDoesNotBreakStream(t *testing.T) {
-	v := fixtures(t)[3]
+	v := namedFixture(t, "four_segments")
 	p := decodeHex(t, v.CRC)
 	p[len(p)-crcEpilogueSize] = 1
-	p = append(p, decodeHex(t, fixtures(t)[0].CRC)...)
+	p = append(p, decodeHex(t, namedFixture(t, "empty").CRC)...)
 	r := NewReader(bytes.NewReader(p), 0)
 	if _, err := r.Read(); !errors.Is(err, ErrAborted) {
 		t.Fatal(err)

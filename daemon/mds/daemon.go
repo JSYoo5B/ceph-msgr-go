@@ -35,7 +35,7 @@ import (
 // whose own queue did.
 var ErrInboundOverflow = fmt.Errorf("ceph: MDS role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
 
-// ErrMonitorExpired refuses a send through an MonitorSession whose MON
+// ErrMonitorExpired refuses a send through a MonitorSession whose MON
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: MDS daemon MON session handle expired")
 
@@ -88,7 +88,7 @@ type Options struct {
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
-// Identity is the identity an Daemon was admitted with.
+// Identity is the identity a Daemon was admitted with.
 type Identity struct {
 	Entity   string    // The principal, mds.<name>.
 	Name     string    // The bare <name> a beacon and the MDSMap carry.

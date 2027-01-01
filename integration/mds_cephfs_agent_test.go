@@ -108,7 +108,7 @@ func cephCapString(c uint32) string {
 
 func cephSeqAfter(a, b uint32) bool { return int32(a-b) > 0 }
 
-// cephfsCap is the agent's view of one inode and its single (rank 0) cap.
+// cephfsCap is the agent's view of one inode's cap from one rank.
 type cephfsCap struct {
 	Ino, CapID                  uint64
 	Issued, Implemented, Wanted uint32

@@ -12,8 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// validCRCFrame returns a two-segment rev1 CRC frame and the offsets of its
-// preamble fields, for tests that corrupt one field and re-sign the preamble.
+// validCRCFrame returns a two-segment rev1 CRC frame for preamble corruption tests.
 func validCRCFrame(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer

@@ -279,7 +279,8 @@ type decodedAuthorizer struct {
 	plusOne       uint64
 }
 
-// In-session requests append a service mask after the proof.
+// decodeAuthorizer reads the ticket and proof. With whole set it requires
+// the proof to end the input. In-session requests append a service mask.
 func (v *ServiceVerifier) decodeAuthorizer(d *wire.Decoder, whole bool) (decodedAuthorizer, error) {
 	initial := d.Remaining()
 	version := d.U8()

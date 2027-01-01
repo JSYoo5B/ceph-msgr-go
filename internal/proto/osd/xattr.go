@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Current Tentacle comparison operands are caller-left. STRING compares raw
+// Comparison operands are caller-left. STRING compares raw
 // bytes; U64 carries an eight-byte little-endian operand. Stored U64 values
 // are interpreted by the server as decimal text, never converted here.
 // The operand identifiers follow CEPH_OSD_CMPXATTR_OP values.

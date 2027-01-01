@@ -61,7 +61,7 @@ func TestCephOSDCallFailOKIntegration(t *testing.T) {
 	after := observe()
 	attrs := xattrInventory(after.nativeXattrSnapshot)
 	t.Logf("FAILOK: err=%v code=%d results=%v output=%q version %d->%d attrs=%v", err, reply.Code, []int32{reply.Operations[0].Result, reply.Operations[1].Result}, reply.Operations[0].Data, before.Version, after.Version, attrs)
-	// Observed Tentacle behavior: the vector commits with ONDISK, the failed
+	// The vector commits with ONDISK, the failed
 	// method's per-op result and error output are preserved, and the xattr it
 	// staged before failing is committed together with the later operation.
 	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Operations[0].Result != -22 || reply.Operations[1].Result != 0 ||

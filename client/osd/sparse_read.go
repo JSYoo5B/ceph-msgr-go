@@ -30,8 +30,9 @@ import (
 // the byte count. Past EOF the map and bytes are empty. A
 // failed operation carries no output. The local budget neither caps server
 // work nor truncates output: output over budget fails the session. Guards in
-// compounds, MAPEXT, ISDIRTY or UNDIRTY in compounds and EC are not
-// supported.
+// compounds with MAPEXT, ISDIRTY or UNDIRTY are unsupported. A single
+// SPARSE_READ can target an erasure-coded pool. See Placement for
+// restrictions on mixed output vectors.
 const SparseRead Opcode = Opcode(ceph.OSDOpSparseRead)
 
 // SparseReadInput bounds accepted encoded output, including eight bytes of

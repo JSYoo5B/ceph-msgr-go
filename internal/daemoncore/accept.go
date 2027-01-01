@@ -40,6 +40,7 @@ type AdmissionLog struct {
 	Recent          []presence.ListenerRefusal
 }
 
+// Record appends a sequenced refusal or failure with the listener mutex held.
 func (a *AdmissionLog) Record(r presence.ListenerRefusal) {
 	if r.Refused {
 		a.Refused++
@@ -53,8 +54,14 @@ func (a *AdmissionLog) Record(r presence.ListenerRefusal) {
 		a.Recent = slices.Delete(a.Recent, 0, 1)
 	}
 }
+
+// Finish releases one handshake slot with the listener mutex held.
 func (a *AdmissionLog) Finish() { a.Handshakes-- }
 
+// Loop shares listener state with Serve. Mu guards Closed, Failure and
+// the admission log. Signal runs under Mu. OnFailure runs without it.
+// Handshake owns the connection and must call Finish under Mu and
+// Workers.Done when its worker exits.
 type Loop struct {
 	Listener  net.Listener
 	Max       int
@@ -74,6 +81,9 @@ type Loop struct {
 // depleted descriptor table does not exhaust the budget in a tight loop.
 const descriptorRetries = 4
 
+// Serve accepts connections until shutdown or a fatal listener error.
+// The caller counts Serve in Workers. Serve counts each handshake before
+// launching it and closes the listener on the first fatal accept error.
 func (a *AdmissionLog) Serve(l Loop) {
 	failures := 0
 	defer l.Workers.Done()
@@ -121,6 +131,9 @@ func (a *AdmissionLog) Serve(l Loop) {
 		go l.Handshake(conn)
 	}
 }
+
+// Wait returns the first retained refusal after the sequence, checking
+// terminal under mu only when no such record is available.
 func (a *AdmissionLog) Wait(ctx context.Context, after uint64, mu *sync.Mutex, terminal func() error, changed *chan struct{}) (presence.ListenerRefusal, error) {
 	for {
 		mu.Lock()
@@ -152,6 +165,7 @@ type Bounds struct {
 	Bytes                                        *int
 }
 
+// Resolve applies defaults and validates the resulting listener bounds.
 func (b Bounds) Resolve(defaults Options) error {
 	if *b.Handshake == 0 {
 		*b.Handshake = 10 * time.Second

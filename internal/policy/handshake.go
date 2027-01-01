@@ -90,7 +90,7 @@ func Handshake(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Tr
 // HandshakeInstance is Handshake identifying as the client instance: its one
 // address, shared with the fresh MDS handshakes of the instance
 // (messenger.DialConfig.SharedAddress), and its next global sequence.
-// instance must not be nil.
+// o.Instance must not be nil.
 func HandshakeInstance(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
 	if o.Instance == nil {
 		_ = conn.Close()
