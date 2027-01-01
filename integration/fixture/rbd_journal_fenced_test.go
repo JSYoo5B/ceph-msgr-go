@@ -284,6 +284,9 @@ func TestRBDJournalFenceBoundCoversItsMapRequests(t *testing.T) {
 }
 
 func TestRBDJournalAlignPrimary(t *testing.T) {
+	synctest.Test(t, testRBDJournalAlignPrimary)
+}
+func testRBDJournalAlignPrimary(t *testing.T) {
 	ctx := context.Background()
 	placement := func(pool, object string, epoch uint32, acting []int, primary int) rbdJournalPlacement {
 		return rbdJournalPlacement{Epoch: epoch, Pool: pool, Object: object, PGID: map[string]string{"p": "3.0", "ec": "4.0"}[pool], Up: slices.Clone(acting), UpPrimary: acting[0],

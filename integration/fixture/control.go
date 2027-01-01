@@ -55,7 +55,9 @@ func (c *fixtureCluster) recordControlFailure(out string, err error) {
 		return
 	}
 	c.controlErr = err
-	_ = os.WriteFile(filepath.Join(out, "provider.error"), []byte(err.Error()+"\n"), 0600)
+	if writeErr := os.WriteFile(filepath.Join(out, "provider.error"), []byte(err.Error()+"\n"), 0600); writeErr != nil {
+		c.controlErr = errors.Join(err, writeErr)
+	}
 }
 
 func (c *fixtureCluster) controlLoop(ctx context.Context, out string) {
@@ -275,7 +277,14 @@ var controlInputName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.json$`)
 // replayed.
 func (c *fixtureCluster) controls(ctx context.Context, out string) error {
 	for _, control := range controlSequence {
-		if err := control.poll(c, ctx, out); err != nil {
+		// The longest handler starts a mirror with a ten-minute bound.
+		call, cancel := context.WithTimeout(ctx, 11*time.Minute)
+		err := control.poll(c, call, out)
+		cancel()
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return fmt.Errorf("control %s: %w", control.name, err)
+			}
 			return err
 		}
 	}
@@ -445,3 +454,23 @@ var _ = defineControl("native-oracles-failure", frozenControlRank(3), (*fixtureC
 var _ = collectDiagnosticFiles(
 	"provider.error",
 )
+
+const cephCommandBound = 30 * time.Second
+
+// The CLI connect timeout does not bound a command already sent to a daemon.
+// Name only the verb because arguments can include key material.
+func boundedCeph(run func(context.Context, ...string) ([]byte, error)) func(context.Context, ...string) ([]byte, error) {
+	return func(ctx context.Context, args ...string) ([]byte, error) {
+		call, cancel := context.WithTimeout(ctx, cephCommandBound)
+		defer cancel()
+		raw, err := run(call, args...)
+		if err != nil && len(args) > 0 {
+			return raw, fmt.Errorf("ceph %s: %w", args[0], errors.Join(err, call.Err()))
+		}
+		return raw, err
+	}
+}
+
+func (c *fixtureCluster) cephCommand(ctx context.Context, args ...string) ([]byte, error) {
+	return boundedCeph(c.cluster.Ceph)(ctx, args...)
+}

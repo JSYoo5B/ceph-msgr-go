@@ -45,7 +45,7 @@ for node in ast.walk(tree):
 // its report lines (outputLines: a Windows python3 ends each with CRLF).
 func rbdConnectBoundLines(t *testing.T, python, name, script string) []string {
 	t.Helper()
-	cmd := exec.Command(python, "-I", "-c", rbdConnectBoundCheck)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", rbdConnectBoundCheck)
 	cmd.Stdin = strings.NewReader(script)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -65,14 +65,12 @@ func rbdConnectBound(lines []string, handles int) bool {
 // through client_mount_timeout (30 s, the bound these workers stated), and
 // none may pass the ignored Rados.connect timeout.
 func TestRBDNativeWorkersBoundConnect(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	for name, worker := range map[string]struct {
 		script  string
 		handles int
 	}{
+		"mirror journal":    {mirrorWriter, 1},
 		"base":              {rbdBaseNativePython, 1},
 		"clone":             {rbdCloneNativePython, 2},
 		"group":             {rbdGroupNativePython, 1},
@@ -102,10 +100,7 @@ func TestRBDConnectBoundRejectsUnboundHandles(t *testing.T) {
 			t.Errorf("report %q accepted as one bound handle", output)
 		}
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	for name, worker := range map[string]struct {
 		script string
 		want   []string
