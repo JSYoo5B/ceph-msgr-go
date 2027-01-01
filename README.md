@@ -13,11 +13,11 @@ The protocol reference is Ceph `v20.2.6`, commit
 `93037348b1a1afd7601232d52dd4748e7f9c75f5`. Squid v19.2.8
 supports AES and AES256K, with live AES evidence. Umbrella v21.2.2
 adds subvolume IDs to CephFS capability and inode records.
-On both pins, IPv4 clients verified secure MON/MGR commands, map subscriptions
+On both patches, IPv4 clients verified secure MON/MGR commands, map subscriptions
 and ticket renewal, plus CRC/AES MGR registration, all four replicated OSD
 profiles and CephFS sessions, data, capabilities and multi-frame reconnect.
 Umbrella also verified secure AES256K commands and MON, MGR, OSD and MDS
-daemon control paths. IPv6 and mixed releases were not exercised on these pins.
+daemon control paths. These IPv4 results do not establish mixed-release behavior.
 
 Reef v18.2.7 clients verified IPv4 secure AES commands, map waits and ticket
 renewal, CRC/AES service registration, v6 and both v8 OSD profiles, CephFS
@@ -33,9 +33,19 @@ fscrypt fields, so `client/mds` refuses them there.
 A successful connection does not certify every patch, configuration, platform or
 higher-level storage operation.
 
-The first supported patches are Umbrella v21.2.2 and Tentacle v20.2.4 for clients
-and existing daemon roles, and Squid v19.2.8, Reef v18.2.7 and Quincy v17.2.8 for
-clients only. An earlier patch of these releases may work, but no test covers it.
+| Supported family | Roles | First supported patch | Full CI patch | Earlier client probe |
+| --- | --- | --- | --- | --- |
+| Quincy | Client | 17.2.8 | 17.2.8 | 17.2.6 |
+| Reef | Client | 18.2.7 | 18.2.8 | 18.2.2 |
+| Squid | Client | 19.2.8 | 19.2.9 | 19.2.2 |
+| Tentacle | Client and daemon | 20.2.4 | 20.2.6 | 20.2.3 |
+| Umbrella | Client and daemon | 21.2.2 | 21.2.2 | None |
+
+Earlier runs and source comparisons preserve the Reef and Squid minimums.
+Tentacle keeps 20.2.4 for its earlier native evidence and retained vectors.
+[CI](docs/contributing/ci.md#tested-releases) selects representatives at wire
+and authentication changes. Other supported patches rely on comparison
+unless tested separately. Advisory probes confer no support.
 [Release targets](SPEC.md#reference-and-release-admission) state what support
 means and the evidence limits of each release. The clients refuse Pacific (16.2)
 and earlier releases.
@@ -144,7 +154,7 @@ Daemon roles have their own entry points.
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
-`min_mon_release >= 18`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
+`min_mon_release >= 17`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries
@@ -189,7 +199,7 @@ on its exact commit. Earlier results do not qualify that commit.
 | --- | --- | --- |
 | Linux amd64 | Every case of the frozen native acceptance set, in container and host product runtimes as each case declares; a case added after that set has only its own results | Acceptance is per test and oracle; native-only daemon observations are not Go messages |
 | Linux arm64 | Three representative cases: MON/MGR (secure, `aes256k`, IPv4, container), one BlueStore OSD (secure, `aes256k`, IPv4, container) and CephFS (CRC, `aes`, IPv4, host) | No full-catalog, RBD, erasure-code or native-vector-build claim |
-| Windows amd64 | `windows/amd64` product executables built with `CGO_ENABLED=0`, reaching Linux daemon containers in WSL2 through an IPv4 loopback relay: fixed MON/MGR, OSD and MDS-session tests | Ceph daemons do not run on Windows; broader CephFS, RBD, RGW, an IPv6 relay and Windows arm64 are deferred |
+| Windows amd64 | Reference 20.2.6 clients only. `windows/amd64` product executables built with `CGO_ENABLED=0`, reaching Linux daemon containers in WSL2 through an IPv4 loopback relay: fixed MON/MGR, OSD and MDS-session tests | Ceph daemons do not run on Windows; broader CephFS, RBD, RGW, an IPv6 relay and Windows arm64 are deferred |
 | macOS arm64 | Build, vet, unit tests and the pure-Go dependency policy | Live interoperability is deferred; containers in a Linux VM are Linux evidence |
 | Others | None | macOS amd64, other Linux architectures and other operating systems are deferred |
 

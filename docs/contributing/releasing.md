@@ -64,7 +64,14 @@ and bring it over with `git cherry-pick -x`. Keep next-version work off the line
 4. Read the diff of guides and snippets since the previous tag. Check local links
    and anchors, build the snippets and run changed Go examples. Reconcile README
    limits with package docs, SPEC, verified profiles, dependency notices and the
-   intended version.
+   intended version. Check the support floors and tested patches in README,
+   SPEC and [CI](ci.md#tested-releases) separately. List the actual patches,
+   advisory results and verified mixed combinations in the notes.
+   Require successful Weekly (including macOS, Windows and fuzzing) and
+   Tests with `smoke`, reference release and `ubuntu-24.04-arm` on the
+   candidate commit. Dispatch both on its source branch, verify each run's
+   head SHA and link each attempt in the notes. Repeat after any change.
+   Windows interoperability covers only reference clients.
 5. Review every failed attempt, also one that a later attempt passed. File a Bug
    issue for each and link it from the notes.
 6. Prepare the notes in the GitHub Release draft. Apply the
