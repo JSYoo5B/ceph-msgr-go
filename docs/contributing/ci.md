@@ -154,7 +154,9 @@ patch of each family. Manual cases keep their declared patches.
 The table gives job counts from the release plan and elapsed times from
 a Linux amd64 run with cached images. Times include cluster setup and
 teardown and sum the cases in a job. The release plan can run jobs in
-parallel.
+parallel. The timings below used Squid 19.2.8 before the addition of
+`TestCephOSDEnforceSnapContextIntegration` to the mixed OSD client cases.
+Use `tests.py list mixed` with `--release` to see the current patches.
 
 | MON or source | Other build | Jobs | Measured time per job |
 | --- | --- | ---: | --- |

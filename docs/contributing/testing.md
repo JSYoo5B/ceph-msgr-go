@@ -120,6 +120,11 @@ Read `testcluster.ReleaseOf(t, "osd.0")` for an individual daemon,
 `"mds"` for a role on one build or `"oracle"` for the native client.
 Missing or ambiguous observations fail the test. `ObservedReleases` reads
 the initial daemon inventory and both map policies from `daemon-releases.json`.
+Check each receipt against its producer. Shard captures and copy controls
+use the OSD commit. The fresh filesystem start record pairs the MON
+`source_commit` with the rank's `mds_source_commit`. Subsequent MDS receipts
+use the rank's commit as `source_commit`. The native client determines
+whether `rados listsnaps` prints `seq`, even when it queries an older OSD.
 The rolling test records each transition in `rolling-upgrade.json`.
 Use [the mixed selection](ci.md#mixed-releases) to check the resulting jobs.
 
