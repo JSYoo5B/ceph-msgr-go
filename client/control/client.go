@@ -114,7 +114,7 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 		if options.OSDProfile.RequestV9() {
 			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
 		}
-		return nil, fmt.Errorf("%w: CephFS CHARMAP requires Squid or later", ceph.ErrRelease)
+		return nil, fmt.Errorf("%w: CephFS CHARMAP requires a minimum MON release of Squid or later", ceph.ErrRelease)
 	}
 	return c, nil
 }

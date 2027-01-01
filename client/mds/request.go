@@ -63,9 +63,10 @@ func (e *RequestForwardedError) Error() string {
 // cephmds.OpFileBlockdiff requires the client to declare the feature. To
 // follow the native client, check ceph.CephFSFeatureOpGetVxattr or
 // ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
-// submitting the corresponding operation. Submit refuses FILE_BLOCKDIFF
-// with ceph.ErrRelease when the minimum MON release is below Squid. The
-// caller decodes Extra.
+// submitting the corresponding operation. Submit sends raw FILE_BLOCKDIFF
+// and READDIR_SNAPDIFF regardless of the MON minimum. An older MDS can
+// return EOPNOTSUPP (before Squid and Reef respectively). The caller
+// decodes Extra.
 //
 // FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS Submit
 // refuses them with ceph.ErrRelease, because that MDS would ignore them. The
@@ -437,9 +438,6 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		if err != nil {
 			return nil, err
 		}
-	}
-	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < 19 {
-		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
 	}
 	// A resend precedes the OPEN of its new session. Submit has checked the
 	// request against the MDS of the Lost one.

@@ -116,7 +116,9 @@ type Options struct {
 	// as its name. The library validates, normalizes and folds nothing; a
 	// directory's charmap is inherited by a new subdirectory. A new MDS
 	// incarnation keeps the declaration from its session map: reconnect sends
-	// no feature bits.
+	// no feature bits. Dial checks only that the minimum MON release is at
+	// least Squid. Check ceph.CephFSFeatureCharmap in each MDS session's
+	// OPEN SupportedFeatures before relying on CHARMAP during an upgrade.
 	EnableCephFSCharmap bool
 	// EnableMgrService permits mgrservice.Open: an explicit service-daemon
 	// registration on a dedicated MGR connection (MMgrOpen/Update/Report/Close).

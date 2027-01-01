@@ -3,7 +3,6 @@ package mds
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -36,12 +35,15 @@ func TestSessionReleaseAcrossRestart(t *testing.T) {
 		18: binary.LittleEndian.AppendUint64(nil, 1<<22-1),
 		19: tentacle, 20: tentacle, 21: tentacle,
 	}
-	for _, pair := range [][2]byte{{17, 17}, {18, 18}, {19, 19}, {20, 20}, {21, 21}, {20, 17}, {17, 21}} {
+	for _, pair := range [][2]byte{{17, 17}, {18, 18}, {19, 19}, {20, 20}, {21, 21}, {20, 17}, {17, 21}, {18, 19}} {
 		initial, next := pair[0], pair[1]
 		t.Run(fmt.Sprintf("%d-to-%d", initial, next), func(t *testing.T) {
-			c, lost, peers, ctx := lostSessionOn(t, 0, initial, initial, next)
+			c, lost, peers, ctx := lostSessionOn(t, 0, max(initial, next), initial, next)
 			checkOpen := func(s *Session, major byte) {
 				t.Helper()
+				if mask := s.conn.PeerSupported(); mask != clienttest.Profile(major).Supported || mask == s.conn.features {
+					t.Fatalf("MDS %d supported %#x negotiated %#x", major, mask, s.conn.features)
+				}
 				features := s.Status().Open.SupportedFeatures
 				if !bytes.Equal(features, want[major]) {
 					t.Fatalf("release %d OPEN features %x, want %x", major, features, want[major])
@@ -75,10 +77,9 @@ func TestSessionReleaseAcrossRestart(t *testing.T) {
 	}
 }
 
-// Raw FILE_BLOCKDIFF is gated by the MON minimum. The caller decides
-// whether to use the operation when a particular MDS lacks the bit.
+// The caller can inspect OPEN before choosing a raw operation.
 func TestBlockdiffAndCharmapRelease(t *testing.T) {
-	for _, pair := range [][2]byte{{17, 19}, {18, 18}, {18, 19}, {19, 18}, {19, 19}} {
+	for _, pair := range [][2]byte{{19, 17}, {17, 19}, {18, 18}, {18, 19}, {19, 18}, {19, 19}} {
 		mon, mds := pair[0], pair[1]
 		t.Run(fmt.Sprintf("mon%d-mds%d", mon, mds), func(t *testing.T) {
 			profile := clienttest.Profile(mds)
@@ -99,26 +100,21 @@ func TestBlockdiffAndCharmapRelease(t *testing.T) {
 				t.Fatal("MDS OPEN", got.err)
 			}
 			mdsSessionNext(t, p, cephmds.SessionRequestRenewCaps)
-			r := Request{Op: cephmds.OpFileBlockdiff, Path: cephmds.FilePath{Ino: 1}}
-			call, err := got.session.Submit(ctx, r)
-			if mon < 19 {
-				if !errors.Is(err, ceph.ErrRelease) || call != nil {
-					t.Fatal("blockdiff", err)
+			for _, op := range []uint32{cephmds.OpFileBlockdiff, cephmds.OpReaddirSnapdiff} {
+				r := Request{Op: op, Path: cephmds.FilePath{Ino: 1}}
+				call, err := got.session.Submit(ctx, r)
+				if err != nil {
+					t.Fatal(err)
 				}
-				r.Op = cephmds.OpGetattr
-				call, err = got.session.Submit(ctx, r)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			sent := p.next(t)
-			decoded, err := mdsproto.DecodeClientRequest(sent, 0)
-			if err != nil || decoded.Op != r.Op || sent.Transaction != call.Transaction() {
-				t.Fatal("request", decoded.Op, err)
-			}
-			p.send(t, cephfsReply(r.Op, sent.Transaction, 0, true, nil))
-			if _, err := call.WaitSafe(ctx); err != nil {
-				t.Fatal(err)
+				sent := p.next(t)
+				decoded, err := mdsproto.DecodeClientRequest(sent, 0)
+				if err != nil || decoded.Op != r.Op || sent.Transaction != call.Transaction() {
+					t.Fatal("request", decoded.Op, err)
+				}
+				p.send(t, cephfsReply(r.Op, sent.Transaction, 0, true, nil))
+				if _, err := call.WaitSafe(ctx); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

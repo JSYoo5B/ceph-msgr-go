@@ -364,6 +364,9 @@ func TestOSDReleaseRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if got := o.PeerSupported(); got != clienttest.Profile(osd).Supported || got == o.features {
+				t.Fatalf("OSD %d supported %#x negotiated %#x", osd, got, o.features)
+			}
 			peer := nextOSDPeer(t, peers)
 			input := backoffTransportRequest()
 			input.Object.Name = "object"

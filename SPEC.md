@@ -599,8 +599,10 @@ LGPL-3, subject to file-specific notices).
   `src/mds/{MDSMap.cc,cephfs_features.h}`. Squid lacks SERVER_TENTACLE
   and the NVMe-oF bits 44 and 45. The daemon read/scrub header changes
   and uninline-data do not extend the client's operation set. Reef lacks SERVER_SQUID
-  and CRUSH_MSR. Dial rejects a CHARMAP opt-in and Submit refuses
-  FILE_BLOCKDIFF on Quincy and Reef before transmission.
+  and CRUSH_MSR. Dial requires a minimum MON release of Squid for
+  the CHARMAP opt-in. Check each OPEN for CHARMAP and BLOCKDIFF separately.
+  Raw FILE_BLOCKDIFF and READDIR_SNAPDIFF reach the selected MDS, which
+  can return EOPNOTSUPP before Squid and Reef respectively.
 - SnapRealmInfoNew v2 carries flags absent in v1
   (`src/messages/{MClientCaps.h,MClientReply.h}`, `src/common/snap_types.cc`).
   Native vectors for caps, inode replies, rank messages, maps and OSD
