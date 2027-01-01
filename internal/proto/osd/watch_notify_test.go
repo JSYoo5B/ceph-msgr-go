@@ -223,7 +223,21 @@ func TestWatchRequestAndReplyFields(t *testing.T) {
 		name, kind string
 		change     func(*Operation)
 	}{
-		{"extent", "register", func(op *Operation) { op.Offset = 1 }},
+		{"offset", "register", func(op *Operation) { op.Offset = 1 }},
+		{"length", "register", func(op *Operation) { op.Length = 1 }},
+		{"register payload", "register", func(op *Operation) { op.Data = []byte{1} }},
+		{"register protocol", "register", func(op *Operation) { op.Watch.ProtocolVersion = 1 }},
+		{"register version", "register", func(op *Operation) { op.Watch.Version = 1 }},
+		{"register notification", "register", func(op *Operation) { op.Watch.NotifyID = 1 }},
+		{"notify generation", "notify", func(op *Operation) { op.Watch.Generation = 1 }},
+		{"notify action", "notify", func(op *Operation) { op.Watch.Action = cephosd.WatchRegister }},
+		{"notify id", "notify", func(op *Operation) { op.Watch.NotifyID = 1 }},
+		{"notify version", "notify", func(op *Operation) { op.Watch.Version = 1 }},
+		{"ack generation", "ack", func(op *Operation) { op.Watch.Generation = 1 }},
+		{"ack action", "ack", func(op *Operation) { op.Watch.Action = cephosd.WatchRegister }},
+		{"ack protocol", "ack", func(op *Operation) { op.Watch.ProtocolVersion = 1 }},
+		{"ack timeout", "ack", func(op *Operation) { op.Watch.TimeoutSeconds = 1 }},
+		{"ack version", "ack", func(op *Operation) { op.Watch.Version = 1 }},
 		{"protocol", "notify", func(op *Operation) { op.Watch.ProtocolVersion = 0 }},
 		{"missing id", "ack", func(op *Operation) { op.Watch.NotifyID = 0 }},
 	} {
