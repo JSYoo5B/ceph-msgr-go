@@ -61,7 +61,7 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 				t.Fatal("public native request differs")
 			}
 			front, data := nativeAllocHintFixture(t, "sparse-read-native-reply-v6-"+tc.name, "front"), nativeAllocHintFixture(t, "sparse-read-native-reply-v6-"+tc.name, "data")
-			_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
+			_ = peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 			got := <-done
 			if tc.code < 0 {
 				var server *Error

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"reflect"
-	"strings"
-	"testing"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -44,9 +45,9 @@ func sparseReadCompoundPayload(offset uint64, data []byte) []byte {
 // lengths overrides each reply union's extent length (the returned bytes).
 func sparseReadCompoundMessage(input Request, profile control.OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
 	m := checksumCompoundMessage(input, profile, outputs, results, aggregate, false)
-	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+	first := replyOpsOffset(input.Object.Name)
 	for i := range input.Operations {
-		binary.LittleEndian.PutUint64(m.Front[first+i*38+6+8:], lengths[i])
+		binary.LittleEndian.PutUint64(m.Front[first+i*replyOpBytes+replyOpHeaderBytes+8:], lengths[i])
 	}
 	return m
 }
@@ -117,7 +118,7 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, kind := range []string{"success", "terminal", "early-error", "snapshot-success", "snapshot-terminal", "snapshot-early-error", "balance-success", "balance-early-error", "localize-snapshot-success", "localize-snapshot-early-error"} {
-			t.Run(profileNameForCacheTest(profile)+"/"+kind, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+kind, func(t *testing.T) {
 				c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 				r := sparseReadCompoundInput()
 				replica := uint64(0)
@@ -174,7 +175,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				}
 				m := sparseReadCompoundMessage(r, profile, outputs, lengths, codes, aggregate)
 				m.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, m); err != nil {
+				if err := peer.writeMessage(m); err != nil {
 					t.Fatal(err)
 				}
 				var got Reply
@@ -260,7 +261,7 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 			}
 			m := sparseReadCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
 			m.Transaction = sent.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			select {
 			case got := <-done:
 				var unknown *messenger.OutcomeUnknownError

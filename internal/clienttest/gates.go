@@ -3,7 +3,6 @@ package clienttest
 import (
 	"context"
 	"encoding/base64"
-	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -94,26 +93,6 @@ func (g *LoopGate) Pause(t *testing.T, ctx context.Context, wake func()) {
 
 // Unblock releases a paused Err call, and every later one; it is idempotent.
 func (g *LoopGate) Unblock() { g.once.Do(func() { close(g.Release) }) }
-
-// DetachedCleanupConn holds its first Close open until Release is closed:
-// it closes the underlying connection, closes Closing, then closes Cleaned
-// once Release is closed. Later Close calls return at once.
-type DetachedCleanupConn struct {
-	net.Conn
-	Closing, Cleaned, Release chan struct{}
-	closed                    atomic.Bool
-}
-
-func (c *DetachedCleanupConn) Close() error {
-	if c.closed.Swap(true) {
-		return nil
-	}
-	err := c.Conn.Close()
-	close(c.Closing)
-	<-c.Release
-	close(c.Cleaned)
-	return err
-}
 
 // ObserveWait reports the first evaluation of Done. Use it on a path
 // whose only Done call is the wait select, with one buffered slot per caller.

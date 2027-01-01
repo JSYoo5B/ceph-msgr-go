@@ -29,7 +29,7 @@ func checkErasureListing(t *testing.T, profile control.OSDProfile, scrub bool) {
 	r := pgListRequest()
 	r.PG.Erasure, r.PG.Shard, r.PG.Seed = true, 2, 3
 	op := Operation{Code: Opcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}
-	data := pgListData()
+	data := pgListData(1)
 	if scrub {
 		r.Namespace = ""
 		op = Operation{Code: Opcode(ceph.OSDOpScrubList)}
@@ -61,7 +61,7 @@ func checkErasureListing(t *testing.T, profile control.OSDProfile, scrub bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := osdMapsWrite(peer, msg); err != nil {
+		if err := peer.writeMessage(msg); err != nil {
 			t.Fatal(err)
 		}
 		if event, err := o.NextBackoff(ctx); err != nil || event.ID != uint64(seed) {
@@ -86,7 +86,7 @@ func checkErasureListing(t *testing.T, profile control.OSDProfile, scrub bool) {
 			req := Request{Object: Object{Pool: 7}, Placement: &Placement{PG: PG{Pool: 7, Seed: r.PG.Seed}}, MapEpoch: r.MapEpoch, Operations: []Operation{op}}
 			reply := replyV8ProfileMessage(req, [][]byte{data}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 			reply.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

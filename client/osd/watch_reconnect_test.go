@@ -15,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -23,7 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -56,36 +54,12 @@ func reconnectBudgetClient(t *testing.T, profile control.OSDProfile, budget uint
 				id = 1
 			}
 			dials.Add(1)
-			p := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
-			peers <- p
-			peertest.Run(t, server, func() error {
-				defer close(p.done)
-				defer cleanuptest.Close(p.conn)
-				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
-					if profile.RequestV9() {
-						return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
-					}
-					return p
-				}})
-				if err != nil {
-					return err
+			return startOSDPeer(t, client, server, peers, clienttest.Peer{ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
+				if profile.RequestV9() {
+					return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 				}
-				p.writer = writer
-				for {
-					f, err := reader.Read()
-					if err != nil {
-						return err
-					}
-					if f.Tag != transport.Message {
-						continue
-					}
-					m, err := transport.DecodeMessage(f)
-					if err != nil {
-						return err
-					}
-					p.requests <- m
-				}
-			})
+				return p
+			}})
 		} else {
 			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.ReplicatedPG() {
@@ -137,7 +111,7 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *Connection, p *osd
 	}
 	o.client.core.Mu.Unlock()
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchRegister, Generation: generation, TimeoutSeconds: 37}}
-	if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
+	if err := p.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -165,10 +139,10 @@ func reconnectReply(t *testing.T, p *osdTestPeer, req message.Message, w *WatchS
 	}
 	reply := watchSyntheticReply(t, req, op, nil)
 	if code < 0 {
-		binary.LittleEndian.PutUint32(reply.Front[38:42], uint32(code))
-		binary.LittleEndian.PutUint32(reply.Front[104:108], uint32(code))
+		binary.LittleEndian.PutUint32(reply.Front[replyCode:], uint32(code))
+		binary.LittleEndian.PutUint32(reply.Front[singleOpResult:], uint32(code))
 	}
-	if err := osdMapsWrite(p, reply); err != nil {
+	if err := p.writeMessage(reply); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -231,7 +205,7 @@ func TestOSDWatchReconnectFencesOldSessionAndPreservesAcceptedEvents(t *testing.
 	// Notifications may arrive on the new connection before RECONNECT's reply.
 	event := watchSyntheticEvent(cephosd.WatchEventNotify, watch.Cookie(), 92, []byte{0, 255}, nil)
 	event.Transaction = req.Transaction
-	if err := osdMapsWrite(nextPeer, event); err != nil {
+	if err := nextPeer.writeMessage(event); err != nil {
 		t.Fatal(err)
 	}
 	reconnectReply(t, nextPeer, req, pending, 0)
@@ -243,9 +217,22 @@ func TestOSDWatchReconnectFencesOldSessionAndPreservesAcceptedEvents(t *testing.
 	if err != nil || newEvent.NotifyID != 92 || newEvent.SessionGeneration != next.generation || newEvent.Source.ID != 1 || !bytes.Equal(newEvent.Payload, []byte{0, 255}) {
 		t.Fatal("new-source event identity lost", newEvent, err)
 	}
-	if _, err := got.watch.Acknowledge(ctx, 11, oldEvent, nil); err == nil {
-		t.Fatal("old-generation event acknowledged through new owner")
+	for name, event := range map[string]WatchEvent{
+		"old owner": oldEvent, "wrong source": newEvent, "wrong generation": newEvent, "wrong identity": newEvent,
+	} {
+		switch name {
+		case "wrong source":
+			event.Source = oldEvent.Source
+		case "wrong generation":
+			event.SessionGeneration = oldEvent.SessionGeneration
+		case "wrong identity":
+			event.GlobalID++
+		}
+		if reply, err := got.watch.Acknowledge(ctx, 11, event, nil); !errors.Is(err, cephosd.ErrRequest) || reply.Submission != (Submission{}) {
+			t.Fatal(name, "acknowledgement", reply.Submission, err)
+		}
 	}
+	nextPeer.requireNoRequest(t, next)
 	if w, r, e := old.ReconnectWatch(ctx, got.watch, watchTestRoute()); w != nil || r.Submission != (Submission{}) || !errors.Is(e, ErrWatchReconnect) {
 		t.Fatal("cookie returned to an already-used physical session", e)
 	}
@@ -321,7 +308,7 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := p.next(t)
 	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing}}
-	if err := osdMapsWrite(p, watchSyntheticReply(t, ping, op, nil)); err != nil {
+	if err := p.writeMessage(watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-pinged; err != nil {
@@ -470,7 +457,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				go func() { _, e := watch.Unwatch(ctx, 11); finished <- e }()
 				req := p.next(t)
 				op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchUnwatch}}
-				if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
+				if err := p.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 					t.Fatal(err)
 				}
 				if err := <-finished; err != nil {

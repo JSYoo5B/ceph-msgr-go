@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -60,14 +60,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			flags: cephosd.FlagAck | cephosd.FlagOnDisk | read | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-				if err != nil {
-					t.Fatal(err)
-				}
-				return osdOmapLiteral(t, string(p))
-			}
-			front, data := readFixture(tc.fixture, "front"), readFixture(tc.fixture, "data")
+			front, data := osdVectorSegment(t, tc.fixture, "front"), osdVectorSegment(t, tc.fixture, "data")
 			if len(data) != 0 {
 				t.Fatal("native OMAP comparison reply unexpectedly carries data")
 			}
@@ -78,7 +71,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object: Object{Pool: 7, Name: "omap-cmp-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			if tc.flags&write != 0 {
@@ -92,12 +85,12 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			if tc.matchNativeRequest {
-				if !bytes.Equal(request.Front, readFixture("omap-cmp-native-request-v6-all", "front")) || !bytes.Equal(request.Data, readFixture("omap-cmp-native-request-v6-all", "data")) {
+				if !bytes.Equal(request.Front, osdVectorSegment(t, "omap-cmp-native-request-v6-all", "front")) || !bytes.Equal(request.Data, osdVectorSegment(t, "omap-cmp-native-request-v6-all", "data")) {
 					t.Fatal("public OMAP comparison request differs from fresh native front/data")
 				}
 			}
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:

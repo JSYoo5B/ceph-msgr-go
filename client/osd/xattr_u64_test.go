@@ -5,10 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func publicU64XattrOperation(value uint64) Operation {
@@ -34,7 +35,7 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			cmp := publicU64XattrOperation(0xfedcba9876543210)
 			if tc.failok {
 				cmp.Flags = FailOK
@@ -62,9 +63,9 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			if !bytes.HasPrefix(sent.Data, append([]byte("attr"), cmp.Data...)) {
 				t.Fatal("public numeric bytes converted", sent.Data)
 			}
-			reply := osdXattrSyntheticReply(t, input.Operations, outputs, results, aggregate, flags)
+			reply := syntheticOSDReply(t, input.Operations, outputs, results, aggregate, flags)
 			reply.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

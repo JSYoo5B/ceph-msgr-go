@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -197,8 +198,8 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	if _, err := rename.Wait(ctx); !errors.As(err, &forwarded) || forwarded.DestinationMDS != 1 || !forwarded.MustResend {
 		t.Fatal("forward", err)
 	}
-	if _, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Flags: 1}); err == nil {
-		t.Fatal("replay flag admitted")
+	if _, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Flags: cephmds.RequestFlagReplay}); err == nil || err.Error() != "ceph: unsupported MDS request flags" {
+		t.Fatal("replay flag admitted", err)
 	}
 	// Session loss: a pending unsafe write keeps its first reply but the safe
 	// outcome becomes unknown; the request is never replayed.
@@ -275,8 +276,8 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	if got, err := mdsproto.DecodeCaps(peer.next(t), 0); err != nil || got.Op != cephmds.CapOpUpdate || got.Caps != 0x15 {
 		t.Fatal(got, err)
 	}
-	if err := s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpGrant}, 0); err == nil {
-		t.Fatal("server capability operation sent by client")
+	if err := s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 0x10000000001, CapID: 3, Caps: 0x15, Files: -1, Subdirs: -1}, 0); err == nil || !strings.Contains(err.Error(), "is not a client operation") {
+		t.Fatal("server capability operation sent by client", err)
 	}
 	if err := s.ReleaseCaps(ctx, []cephmds.CapItem{{Ino: 1, CapID: 3, MigrateSeq: 0, IssueSeq: 1}}, 12); err != nil {
 		t.Fatal(err)
@@ -386,8 +387,8 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal("MDS without CephFS Messenger features admitted", err)
 	}
 	options.EnableMDS = false
-	if _, err := control.Dial(ctx, options); err == nil {
-		t.Fatal("EnableCephFS without EnableMDS admitted")
+	if _, err := control.Dial(ctx, options); err == nil || err.Error() != "ceph: EnableCephFS requires EnableMDS" {
+		t.Fatal("EnableCephFS without EnableMDS admitted", err)
 	}
 
 	// The session-only profile refuses CephFS operations locally.
@@ -566,7 +567,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 		peer.next(t)
 		peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
-		got := <-pending
+		got := awaitSessionOpen(t, ctx, pending)
 		if got.err != nil {
 			t.Fatal(got.err)
 		}
@@ -601,8 +602,8 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 	if _, err := call.Wait(ctx); !errors.As(err, &forwarded) || forwarded.Arrival == 0 {
 		t.Fatal("forward", err)
 	}
-	if _, err := s0.ResubmitForwarded(ctx, call); err == nil {
-		t.Fatal("resubmitted on the forwarding session")
+	if _, err := s0.ResubmitForwarded(ctx, call); err == nil || err.Error() != "ceph: forwarded call does not belong to another session of this client" {
+		t.Fatal("resubmitted on the forwarding session", err)
 	}
 	resent, err := s1.ResubmitForwarded(ctx, call)
 	if err != nil {
@@ -617,8 +618,8 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 	if err != nil || resent.Transaction() != call.Transaction() || resentFrame.Transaction != originalFrame.Transaction || !reflect.DeepEqual(wireRequest, want) {
 		t.Fatal("forward resubmission must reset retry while preserving the original wire payload, TID and stamp", wireRequest, err)
 	}
-	if _, err := s1.ResubmitForwarded(ctx, call); err == nil {
-		t.Fatal("forwarded call resubmitted twice")
+	if _, err := s1.ResubmitForwarded(ctx, call); err == nil || err.Error() != "ceph: only a forwarded call can be resubmitted once" {
+		t.Fatal("forwarded call resubmitted twice", err)
 	}
 	p1.send(t, cephfsReply(request.Op, call.Transaction(), 0, true, nil))
 	if reply, err := resent.WaitSafe(ctx); err != nil || reply.Transaction != call.Transaction() {

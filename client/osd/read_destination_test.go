@@ -43,7 +43,7 @@ func TestReadReplyOwnershipAfterLateCompletion(t *testing.T) {
 			deliver := func(m message.Message, tid uint64) {
 				t.Helper()
 				m.Transaction = tid
-				if err := osdMapsWrite(peer, m); err != nil {
+				if err := peer.writeMessage(m); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -94,9 +94,9 @@ func TestCompoundReadRetainsPartialOutputOnError(t *testing.T) {
 	peer := nextOSDPeer(t, peers)
 	in, _ := payloadVector(t, "compound", 8)
 	done := clienttest.Go(func() (Reply, error) { return o.Request(ctx, in) })
-	m := osdXattrSyntheticReply(t, in.Operations, [][]byte{{1, 1}, nil}, []int32{2, -5}, -5, 0)
+	m := syntheticOSDReply(t, in.Operations, [][]byte{{1, 1}, nil}, []int32{2, -5}, -5, 0)
 	m.Transaction = peer.next(t).Transaction
-	if err := osdMapsWrite(peer, m); err != nil {
+	if err := peer.writeMessage(m); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -1,11 +1,11 @@
 package osd
 
 import (
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"os"
-	"testing"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -13,14 +13,7 @@ import (
 
 func nativeTruncateReply(t *testing.T, name string) osdproto.Reply {
 	t.Helper()
-	segment := func(s string) []byte {
-		p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + s + ".hex")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return osdOmapLiteral(t, string(p))
-	}
-	m, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{segment("header"), segment("front"), nil, segment("data")}})
+	m, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{osdVectorSegment(t, name, "header"), osdVectorSegment(t, name, "front"), nil, osdVectorSegment(t, name, "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -147,15 +147,15 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			if got := binary.LittleEndian.Uint64(m.Front[tail : tail+8]); got != tc.snap {
 				t.Fatalf("transmitted hobj.snap %x, want %x", got, tc.snap)
 			}
-			if input.OrderSnapshots != (binary.LittleEndian.Uint32(m.Front[8:12])&uint32(osdproto.FlagOrderSnap) != 0) {
+			if input.OrderSnapshots != (binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:])&uint32(osdproto.FlagOrderSnap) != 0) {
 				t.Fatal("ORDERSNAP flag differs from the request")
 			}
 			if seq := binary.LittleEndian.Uint64(m.Front[tail+8 : tail+16]); seq != input.SnapContext.Sequence {
 				t.Fatal("snap_seq differs", seq)
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
+			reply := syntheticOSDReply(t, []Operation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
 			reply.Transaction = m.Transaction
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error

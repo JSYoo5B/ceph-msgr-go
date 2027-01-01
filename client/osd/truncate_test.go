@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
@@ -34,7 +35,7 @@ func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = []Operation{write}
 			input.ModificationTime = Time{Seconds: 1700000000}
@@ -49,9 +50,9 @@ func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 			if !bytes.Contains(m.Front, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(nil, 17000), 1000), 280000), 1)) {
 				t.Fatal("request did not carry the truncate fields")
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{tc.echo}, [][]byte{nil}, []int32{0}, 0, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
+			reply := syntheticOSDReply(t, []Operation{tc.echo}, [][]byte{nil}, []int32{0}, 0, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 			reply.Transaction = m.Transaction
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			var unknown *messenger.OutcomeUnknownError
 			if tc.invalid {
