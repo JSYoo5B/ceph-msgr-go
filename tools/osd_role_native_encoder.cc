@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.6 headers
-// and ceph-common, commit 93037348b1a1afd7601232d52dd4748e7f9c75f5.
+// Development-only wrapper for the retained Tentacle v20.2.4 vectors
+// and the v20.2.6 reference SDK. See native_builder.py for source pins.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
@@ -434,7 +434,11 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
   using ceph::decode;
   OneServiceKey keys;
   keys.service = key(type, 0x31, length);
+#ifdef MSGR_RETAINED_TENTACLE
+  CryptoKey session = key(type, 0x52, length);
+#else
   CryptoKey session = key(type, 0x52, length, utime_t(1700000000, 5));
+#endif
   const utime_t expires(1700003600, 6);
   const std::string blob = sealed(ticket_info(session, string_caps("allow profile osd"), expires), keys.service);
   CephXTicketHandler handler(context, CEPH_ENTITY_TYPE_OSD);

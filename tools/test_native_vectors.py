@@ -99,7 +99,7 @@ class NativeVectorsTest(unittest.TestCase):
 
     def test_randomized_exchange_preserves_verdict_and_keys(self):
         suites = vectors.inventory()
-        for suite in ("mon_role", "mgr_acceptor"):
+        for suite in ("mon_role", "mgr_acceptor", "osd_role"):
             path = suites[suite, "20.2.4"]
             proof = json.loads(path.read_text())
             expected = vectors.stable_segments(proof, path.parent)
