@@ -80,8 +80,8 @@ func rollingWrite(t *testing.T, ctx context.Context, c *control.Client, name str
 // through a rolling upgrade. Service registration and CephFS reconnect are
 // explicit application actions on that same client.
 //
-//ceph:cluster ceph=19.2.8 upgrade_ceph=21.2.2 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1
-//ceph:cluster ceph=17.2.8 upgrade_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1
+//mixed:cluster ceph=19.2.8 upgrade_ceph=21.2.2 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1
+//mixed:cluster ceph=17.2.8 upgrade_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1
 //scenario:covers CLIENT to MON/MGR
 func TestCephRollingUpgradeIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_ROLLING_TO") == "" {

@@ -300,8 +300,8 @@ func rbdMirrorPeerWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSes
 // fixture finds the mirror daemon's session on the source OSD. v17.2.8 and
 // v18.2.7 do not have the command.
 //
-//ceph:cluster ceph=19.2.8 destination_ceph=20.2.6 osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
-//ceph:cluster ceph=20.2.6 destination_ceph=19.2.8 osd=1 osd_store=bluestore capabilities=rbd-mirror since=19 manual=1
+//mixed:cluster ceph=19.2.8 destination_ceph=20.2.6 osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
+//mixed:cluster ceph=20.2.6 destination_ceph=19.2.8 osd=1 osd_store=bluestore capabilities=rbd-mirror since=19 manual=1
 //ceph:cluster osd=1 osd_store=bluestore capabilities=rbd-mirror since=19
 //scenario:covers Service-induced paths
 func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {

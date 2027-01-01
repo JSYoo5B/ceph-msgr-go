@@ -141,8 +141,11 @@ even if it had passed. It links to the run that failed: run its failed job again
 `/ci run mixed on 21.2.2` chooses all automatic mixed cases whose MONs
 run that patch. Use `python3 .github/scripts/tests.py list mixed --release 21.2.2`
 to see their names. A selection with no matching pair fails. The comment
-planner uses the base branch's script, so it understands this keyword only
-after the planner change reaches that branch.
+planner uses the base branch's script to read declarations on the pull
+request. Older planners see the single-release cases and ignore
+`//mixed:cluster` lines. They can run the ordinary cases of shared tests
+without scheduling a pair for the wrong MON patch. The `mixed` keyword
+needs a base branch that understands the pair declarations.
 
 A change to a declaring file or a test in its shared `run=` adds the
 affected mixed cases beyond smoke. A fixture change adds all automatic

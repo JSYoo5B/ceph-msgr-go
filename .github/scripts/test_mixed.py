@@ -1,5 +1,6 @@
 """Cross-check the common planner, the release evidence and the PR selection."""
 
+import re
 import unittest
 from unittest import mock
 
@@ -12,6 +13,23 @@ class Mixed(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases, cls.others = tests.find_cases()
+
+    def test_base_comment_planner_can_only_see_single_release_cases(self):
+        # The comment planner reads the PR files with the base branch's
+        # grammar. It cannot resolve a mixed pin or filter by MON patch.
+        visible = {}
+        for path in {case.path for case in self.cases.values()}:
+            source = (tests.ROOT / path).read_text(encoding="utf-8")
+            visible[path] = re.findall(r"^//ceph:cluster((?: \w+=\S+)*)$", source, re.MULTILINE)
+            for words in visible[path]:
+                self.assertFalse(tests.mixed_patches(dict(word.split("=", 1) for word in words.split())), path)
+        for release in ("17.2.8", "20.2.6"):
+            selected = tests.select(["TestCephOSDEnforceSnapContextIntegration"], self.cases, self.others, release)
+            secure = [self.cases[name] for name in selected if self.cases[name].words.get("connection_mode") != "crc"]
+            self.assertTrue(secure)
+            for case in secure:
+                self.assertIn(" " + case.name.split(" ", 1)[1], visible[case.path])
+                self.assertFalse(case.mixed)
 
     def test_refuse_wrong_direction_gap_missing_pin_and_empty_selection(self):
         for patch in ("17.2.8", "21.2.2", "19.2.0", "20.2.6"):

@@ -62,7 +62,7 @@ func primaryAdmitted(t *testing.T, ctx context.Context, controlDir string) bool 
 //spec:live OSD daemon control and heartbeat
 //spec:live OSD daemon client operation traffic
 //spec:live OSD daemon peering and replication messages
-//ceph:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-primary
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-primary
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-primary
 //scenario:covers Messenger/CephX
 //scenario:covers CLIENT to OSD

@@ -166,7 +166,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // issues).
 //
 //spec:live MDS daemon object traffic
-//ceph:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon

@@ -58,7 +58,8 @@ The doc comment of a native test names the clusters it needs. One line is one ru
 func TestCephOSDNameIntegration(t *testing.T) {
 ```
 
-- `//ceph:cluster` runs this test on such a cluster.
+- `//ceph:cluster` runs this test on a single release.
+- `//mixed:cluster` declares [a pair of releases](#declaring-a-mixed-cluster).
 - `//ceph:suite` runs every test that such a cluster can serve. A test without a
   line of its own runs only there, or where `run=` names it. Its name chooses all
   of those cases. On a release that starts none of the clusters that name it, the
@@ -102,11 +103,12 @@ fixture accepts every line, and `TestEveryClusterHasATestOnItsFirstRelease` that
 
 ### Declaring a mixed cluster
 
-Give a cluster one MON patch and a second patch for its peers. For example,
+Use `//mixed:cluster` for one MON patch and a second patch for its peers.
+Reserve `//ceph:cluster` for a single release. For example,
 this line starts a replicated pool on Squid under Umbrella MONs.
 
 ```go
-//ceph:cluster ceph=21.2.2 osd_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
+//mixed:cluster ceph=21.2.2 osd_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8
 ```
 
 `peers_ceph` selects MGRs, OSDs and all MDSs. An explicit `mgr_ceph`,

@@ -4,6 +4,7 @@
 A native test names the cluster it needs in its doc comment. One line is one run:
 
   //ceph:cluster key_type=aes osd=1     run this test on such a cluster
+  //mixed:cluster ceph=19.2.8 peers_ceph=17.2.8   run on two pinned releases
   //ceph:suite ip_family=6              run every test that such a cluster can serve
   func TestCephNameIntegration(t *testing.T) {
 
@@ -258,6 +259,12 @@ def is_native(name):
     return re.fullmatch(r"Test(Ceph|RGWNative)\w*Integration", name) is not None
 
 
+# Comment workflows parse PR sources with the base branch's planner.
+# Keep mixed pairs out of the grammar of single-release planners.
+DIRECTIVE = re.compile(r"^//(?:ceph|mixed):", re.MULTILINE)
+DECLARATION = re.compile(r"^//(ceph|mixed):(cluster|suite)((?: \w+=\S+)*)$", re.MULTILINE)
+
+
 def find_cases():
     """({name: Case}, {test: Other})"""
     cases, others = {}, {}
@@ -268,15 +275,17 @@ def find_cases():
         if len(limits) != source.count("NeedsCeph(") or not all(map(is_native, limits)):
             raise ValueError(path + ": NeedsCeph must be the first statement of a native test")
         since = DAEMON_ROLES_SINCE if path.startswith("daemon/") or USES_DAEMON_ROLE.search(source) else 0
-        lines = len(re.findall("^//ceph:", source, re.MULTILINE))
+        lines = len(DIRECTIVE.findall(source))
         for doc, name in re.findall(r"((?:^//.*\n)*)^func (Test\w+)\(\w+ \*testing\.T\)", source, re.MULTILINE):
             needs = first_release(limits.get(name))
-            found = re.findall(r"^//ceph:(cluster|suite)((?: \w+=\S+)*)$", doc, re.MULTILINE)
-            if len(found) != len(re.findall("^//ceph:", doc, re.MULTILINE)) or found and not is_native(name):
-                raise ValueError("%s: %s has a wrong //ceph: line" % (path, name))
+            found = DECLARATION.findall(doc)
+            if len(found) != len(DIRECTIVE.findall(doc)) or found and not is_native(name):
+                raise ValueError("%s: %s has a wrong cluster or suite declaration" % (path, name))
             lines -= len(found)
-            for kind, words in found:
+            for namespace, kind, words in found:
                 case = Case(name, path, kind == "suite", words.split(), needs, since)
+                if bool(case.mixed) != (namespace == "mixed"):
+                    raise ValueError("%s: %s needs //%s:cluster" % (path, name, "mixed" if case.mixed else "ceph"))
                 if case.mixed and (case.suite or not case.runs_on(case.words["ceph"]) or case.needs > number(case.words["ceph"])):
                     raise ValueError("unsupported mixed cluster " + case.name)
                 if case.name in cases:
@@ -285,7 +294,7 @@ def find_cases():
             if is_native(name) and not found:
                 others[name] = Other(path, needs)
         if lines:
-            raise ValueError(path + ": a //ceph: line belongs to no native test")
+            raise ValueError(path + ": a cluster or suite declaration belongs to no native test")
     return cases, others
 
 

@@ -825,8 +825,8 @@ func TestCephRBDJournalLostAppendReplyIntegration(t *testing.T) {
 // covered: a dead or partitioned primary, a trimmed PG log, a second
 // resubmission, lock-owner loss after the change, and pools with several PGs.
 //
-//ceph:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
-//ceph:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
+//mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 rbd=1 capabilities=rbd-journal-primary-change
 //scenario:covers RBD underlying I/O
