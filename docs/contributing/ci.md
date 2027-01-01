@@ -308,7 +308,12 @@ using the longest observed time per case, four minutes for an unknown
 case and 20 for an unknown suite. The report shows the age of the
 oldest recorded run per patch and flags cases that have never run.
 Record reads retained results from every attempt of the same workflow run.
-It commits the last native attempt counted for that run in `attempts.json`
+It compares the plan with the run's jobs across all attempts. A reused job
+keeps its start and end times, so its first appearance identifies the upload.
+Each new execution needs its own results. If the latest result of a planned
+job is missing or incomplete, Record leaves the ledger and checkpoint unchanged.
+A recorded failure is a valid observation and keeps its retry priority.
+Record commits the last native attempt counted for that run in `attempts.json`
 alongside the ledger. Retrying Record alone recovers unpublished results.
 A partial native rerun adds only new observations. A late result increments
 the count and preserves any more recent outcome and date.

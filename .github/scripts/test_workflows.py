@@ -238,6 +238,11 @@ class Rules(unittest.TestCase):
         self.assertIn("name: attempt-${{ github.run_attempt }}-${{ fromJSON(inputs.job).artifact }}", action)
         record = jobs(WORKFLOWS["periodic.yml"])["record"]
         self.assertIn("pattern: attempt-*-*", record)
+        self.assertIn("actions: read", record)
+        self.assertIn("--paginate --slurp", record)
+        self.assertIn("jobs?filter=all", record)
+        self.assertIn("PLAN: ${{ needs.plan.outputs.jobs }}", record)
+        self.assertIn('--plan "$PLAN" --jobs "$RUNNER_TEMP/jobs.json"', record)
         self.assertIn('--run-id "$GITHUB_RUN_ID" --artifacts results', record)
         self.assertIn("git add periodic.json README.md attempts.json", record)
         self.assertIn("git diff --cached --quiet", record)

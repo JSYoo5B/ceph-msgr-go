@@ -16,9 +16,11 @@ def read(path, job, *, allow_failures=False):
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(data, dict) or any(data.get(key) != value for key, value in job.items()):
         raise ValueError(f"{path} does not match the planned job {job['title']}")
-    cases = job["cases"]
+    cases = data.get("cases")
     results = data.get("results")
-    if not cases or not isinstance(results, dict) or len(results) != len(cases) or set(results) != set(cases):
+    if not isinstance(cases, list) or not cases or not all(isinstance(name, str) and name for name in cases):
+        raise ValueError(f"{path} has no valid case list")
+    if not isinstance(results, dict) or len(results) != len(cases) or set(results) != set(cases):
         raise ValueError(f"{path} must have exactly one result for each planned case")
     try:
         datetime.datetime.strptime(data.get("finished", ""), "%Y-%m-%dT%H:%M:%SZ")
