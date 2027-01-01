@@ -42,6 +42,11 @@ def check(execute):
             raise RuntimeError("product has native source dependencies: " + name)
         if name == "os/exec":
             raise RuntimeError("product has a subprocess dependency: os/exec")
+        if name.startswith(PRODUCT_MODULE + "/internal/proto/"):
+            for dependency in package.get("Deps", []):
+                local = dependency.removeprefix(PRODUCT_MODULE + "/")
+                if local == "messenger" or local.startswith("messenger/"):
+                    raise RuntimeError(f"protocol codec {name} depends on {dependency}")
         if package.get("Standard"):
             continue
         module = package.get("Module", {})

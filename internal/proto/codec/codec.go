@@ -428,6 +428,8 @@ func PaxosPrefix(e interface {
 
 func EncodeUTime(e interface{ U32(uint32) }, t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
 
+// FrontDecoder admits a bounded daemon message in the inclusive version
+// range h.Compat through h.Version. Compat must not exceed h.Compat.
 func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, error) {
 	limit = Limit(limit)
 	typ, minVersion, maxVersion := h.Type, h.Compat, h.Version
@@ -435,9 +437,9 @@ func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, err
 		return nil, message.ErrFrame
 	}
 	if m.Version < minVersion || m.Version > maxVersion || m.CompatVersion > h.Compat || m.CompatVersion > m.Version {
-		return nil, wire.ErrVersion
+		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted versions %d..%d with compat <= %d", wire.ErrVersion, typ, m.Version, m.CompatVersion, minVersion, maxVersion, h.Compat)
 	}
-	if uint64(len(m.Front)) > uint64(limit) {
+	if m.FrameSize() > uint64(limit) {
 		return nil, wire.ErrLimit
 	}
 	return wire.NewDecoderLimit(m.Front, limit), nil

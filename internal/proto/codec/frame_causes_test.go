@@ -21,6 +21,9 @@ func TestFrontDecoderDataPolicy(t *testing.T) {
 		t.Fatal("undeclared data", err)
 	}
 	h.Data = true
+	if _, err := codec.FrontDecoder(m, h, uint32(m.FrameSize()-1)); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("data outside frame limit", err)
+	}
 	if _, err := codec.FrontDecoder(m, h, 0); err != nil {
 		t.Fatal("declared data", err)
 	}

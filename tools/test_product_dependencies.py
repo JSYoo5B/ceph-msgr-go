@@ -37,6 +37,16 @@ class ProductDependenciesTest(unittest.TestCase):
             "external_modules": [{"path": "github.com/klauspost/compress", "version": "v1.18.7"}],
         })
 
+    def test_codec_cannot_reach_messenger_through_a_helper(self):
+        graph = product_graph()
+        codec = graph[1]
+        codec["ImportPath"] = policy.PRODUCT_MODULE + "/internal/proto/mds"
+        codec["Deps"] = [policy.PRODUCT_MODULE + "/wire"]
+        self.check_graph(graph)
+        codec["Deps"].append(policy.PRODUCT_MODULE + "/messenger")
+        with self.assertRaisesRegex(RuntimeError, "protocol codec .* depends on .*messenger"):
+            self.check_graph(graph)
+
     def test_only_modules_actually_used_are_reported(self):
         self.assertEqual(self.check_graph(product_graph()[:2])["external_modules"], [])
 
