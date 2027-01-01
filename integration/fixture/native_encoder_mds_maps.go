@@ -50,6 +50,9 @@ func validateNativeMDSMapFixture(name string, fixture map[string]any, segments m
 			return fmt.Errorf("native proof has inconsistent %s %s digest", name, segment)
 		}
 	}
+	if err := checkDecoderClass(name, fixture, "decoded_map"); err != nil {
+		return err
+	}
 	decoded, ok := fixture["decoded_map"].(map[string]any)
 	if !ok {
 		return fmt.Errorf("native proof lacks %s independent map decoder receipt", name)

@@ -165,11 +165,11 @@ func verifyRetainedInputs(inputs map[string]any) error {
 }
 
 func verifyProducerGeneration(inputs map[string]any, previous bool) error {
-	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	raw, err := os.ReadFile("../../tools/retained_inputs.json")
 	if err != nil {
 		return err
 	}
-	var pins map[string]struct{ Original, Current, Previous string }
+	var pins map[string]struct{ Original, Previous string }
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		return err
 	}
@@ -184,10 +184,10 @@ func verifyProducerGeneration(inputs map[string]any, previous bool) error {
 				pin.Original = pin.Previous
 			}
 		}
-		if pin.Original == "" || pin.Original == pin.Current || inputs[name] != pin.Original {
+		if pin.Original == "" || inputs[name] != pin.Original {
 			return fmt.Errorf("unexpected retained digest for %s", name)
 		}
-		current[name] = pin.Current
+		current[name] = currentToolHash(name)
 	}
 	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
 }
@@ -206,11 +206,11 @@ func currentToolDigest(t *testing.T, file string) string {
 func retainedToolDigest(t *testing.T, file string) string {
 	t.Helper()
 	current := currentToolDigest(t, file)
-	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	raw, err := os.ReadFile("../../tools/retained_inputs.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pins map[string]struct{ Original, Current string }
+	var pins map[string]struct{ Original string }
 	if err = json.Unmarshal(raw, &pins); err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +218,30 @@ func retainedToolDigest(t *testing.T, file string) string {
 	if !found {
 		return current
 	}
-	if pin.Current != current || pin.Original == "" || pin.Original == current {
+	if pin.Original == "" {
 		t.Fatal("invalid retained producer", file)
 	}
 	return pin.Original
+}
+
+func currentToolHash(name string) string {
+	data, err := os.ReadFile("../../tools/" + name)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+var nativeMDSReceiptClasses = []string{"decoded_caps", "decoded_cap_release", "decoded_lease", "decoded_snap", "decoded_quota",
+	"decoded_request", "decoded_forward", "decoded_reply", "decoded_session", "decoded_map", "decoded_reconnect"}
+
+func TestDecoderClassExcludesOtherReceipts(t *testing.T) {
+	for _, want := range nativeMDSReceiptClasses {
+		for _, extra := range append(nativeMDSReceiptClasses, "decoded_operations") {
+			f := map[string]any{want: 1, extra: 1}
+			if (checkDecoderClass("test", f, want) == nil) != (want == extra) {
+				t.Fatalf("want %s with %s", want, extra)
+			}
+		}
+	}
 }

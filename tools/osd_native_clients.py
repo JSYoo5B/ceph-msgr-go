@@ -124,7 +124,7 @@ def prepared(root, directory):
     except ClientError:
         directory.mkdir(parents=True, exist_ok=True)
         subprocess.run(["docker", "run", "--rm", "--volume", "%s:/clients" % directory, "--volume", "%s:/clients-tools:ro" % (root / "tools"),
-                        "--env", "PYTHONDONTWRITEBYTECODE=1", "--entrypoint", "sh", pinned()[1], "-euc",
+                        "--env", "CEPH_MSGR_NATIVE_CEPH", "--env", "PYTHONDONTWRITEBYTECODE=1", "--entrypoint", "sh", pinned()[1], "-euc",
                         "python3 -u /clients-tools/osd_native_clients.py build --work /tmp/work --output /clients; "
                         "chown -R %d:%d /clients" % (os.getuid(), os.getgid())], check=True)
         verify(root, directory)

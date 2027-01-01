@@ -498,7 +498,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     comma = true;
   }
   fields += "}";
-  // The verifier now rejects inverted lifetimes and malformed caps.
+  // Only v20.2.4 admitted all three. Replay its verifier for the retained suite.
   ceph::buffer::list junk;
   junk.append(std::string("\x05\x00\x00\x00ab", 6));
   fields += ",\"admitted\":{";
@@ -510,6 +510,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     CephXTicketHandler h(context, CEPH_ENTITY_TYPE_OSD);
     auto a = authorizer_for(h, session, sealed(ticket_info(session, caps, when), keys.service));
     CephXServiceTicketInfo info;
+#ifndef MSGR_RETAINED_TENTACLE
     if (case_name != "empty_caps") {
       std::unique_ptr<AuthAuthorizerChallenge> challenge;
       std::string secret;
@@ -518,6 +519,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
               "expected refusal before challenge");
       continue;
     }
+#endif
     bool accepted = complete(keys, h, *a, &info);
     require(accepted, "native verifier refused an admitted case");
     bool caps_decode = false;

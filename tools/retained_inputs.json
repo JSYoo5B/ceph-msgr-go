@@ -1,0 +1,421 @@
+{
+  "control_maps_native_encoder.cc": {
+    "original": "bd39969c439b6a3a95e7952acb631ca7d4f81699448c7d87d4c5b7f0329b8d16"
+  },
+  "control_maps_native_encoder.py": {
+    "original": "038043a968956efedcf9a47bf3c854d5fb2d2030c0c4e4121fbdc00ab657ff0a"
+  },
+  "daemon_log_native_encoder.cc": {
+    "original": "cf362e3ab60ed8a09dcc3b10b46667b9581203a375e3be049b0bacb5f8cd787f"
+  },
+  "daemon_log_native_encoder.py": {
+    "original": "f854e2b9badb8c48596d30ba3895871e68a44f8ff20da8ee3256ca216fcdabcb"
+  },
+  "mds_caps_native_encoder.cc": {
+    "multirelease": "9f9c955d17fde7623a6510b39e123f16e60a9030a715a23cfde1dda124b90f5c",
+    "original": "1413693d2b9613f1247586f0a57adc700462a6c44c8bfa0b393fbd4aecb6e8c1",
+    "retained": "dd3c573b105383b19c9346d5490e9ae925327999bd8ed5d2bef2f7e3519c3641"
+  },
+  "mds_caps_native_encoder.py": {
+    "multirelease": "481a35ca4c35d2abfe534b298a0af6b13fa04e0a43f88e3d2333aa7286841699",
+    "original": "02fb058e37b7599928140099836bce6b205a980e159523648dfba196cecb87f9",
+    "retained": "aa1d0677e8497b80d9b84591a0f41c9038123514bc88a56d1dc1f393543987f2"
+  },
+  "mds_map_native_encoder.cc": {
+    "multirelease": "4e8bb41293a043d4b60a5fdb23bbaa125d0f07f89c416b8f537ad558e948c5f5",
+    "original": "4e8bb41293a043d4b60a5fdb23bbaa125d0f07f89c416b8f537ad558e948c5f5",
+    "retained": "fe8c13741a05aba8d8922cc56e7239f7201991edd5086d4dc9c763888d3029da"
+  },
+  "mds_map_native_encoder.py": {
+    "original": "0bae0af8d9ee4fd614001b2800bf27b6d08af38e1a5e7cef19e6c05d21190f16"
+  },
+  "mds_peer_native_encoder.cc": {
+    "original": "5be8c328fd0b87d966de52e8bb4518e8655464d20b81e7c70de84fab2fa1eace"
+  },
+  "mds_peer_native_encoder.py": {
+    "original": "789546a1569a6c402444eba48e0a56e564deb4f52f410d7a3807da5d19a62d60"
+  },
+  "mds_rank_native_encoder.cc": {
+    "original": "e9b12f178d352dfd21ec329101ed6450bb0ba2c58c617a48886b3b2374f1432e"
+  },
+  "mds_rank_native_encoder.py": {
+    "original": "f4446abb0fd51a6b5209bdcc3975fb86a4e85d895b0d247241887332e6b994b0"
+  },
+  "mds_reconnect_native_encoder.cc": {
+    "original": "b84ce974e022f98643a63be4d3d4cf66db0cd7e769e8d2d06b13c6501cf5dd89"
+  },
+  "mds_reconnect_native_encoder.py": {
+    "original": "0a8ef20aee347b58488a4817df416f37af1a4f73f1f864aac3e81bef2ee4bf45"
+  },
+  "mds_request_native_encoder.cc": {
+    "multirelease": "0c07df81c1d3489f20e92d56053aa0f3302c77abc1e01e28f363f6516c00bcd6",
+    "original": "c6e3bde1cf33ad7afd6f2bab6f810471487d157b9130dd5e017068a7c84a585d",
+    "retained": "74f8ce658eeace1b14f5d06a27ce49b4ad65df8fd6312b5dbbf13b3b28cbde28"
+  },
+  "mds_request_native_encoder.py": {
+    "multirelease": "f16e3a8dea9e7e8de5a23e2e493d50c07aef01696c2b7df6983b483c0dd9c39b",
+    "original": "f16e3a8dea9e7e8de5a23e2e493d50c07aef01696c2b7df6983b483c0dd9c39b",
+    "retained": "2ac9ee13172b841be0e5f080c1e0f48f0fea385515dd1e4f6e48c25eb3829710"
+  },
+  "mds_role_native_encoder.cc": {
+    "original": "b8635e4285f3ec0592d9c069366335163226ce3a3b23160edcccb9ccb2734ae1"
+  },
+  "mds_role_native_encoder.py": {
+    "original": "7fe5f88b541da66947451681acccc739c7d818fa67237073cf016d723a74f312"
+  },
+  "mds_role_osd_native_encoder.cc": {
+    "original": "375b2217f7bee40dbe4cf8bb09b62c7812240a2ffb16d82a96ad53a414a7790c"
+  },
+  "mds_role_osd_native_encoder.py": {
+    "original": "092d28a73ef45b7f86ca1db32f8fb1dffb6ba654279140894eee5170da2580bb"
+  },
+  "mds_server_native_encoder.cc": {
+    "original": "edbba5907becebfda157a8c938eac499d39f2d9b32ff25f5ed59bbe58e04df9c"
+  },
+  "mds_server_native_encoder.py": {
+    "original": "4e7901c053eb40cdb6e7f51119ffb22cc0a0419a2746dda3f9c8ab2599985403"
+  },
+  "mds_session_native_encoder.cc": {
+    "original": "499abfe87ae097d2cf7121f901d871b43a4e4ceb5c748791128876f298ffee0b",
+    "retained": "3b22d92eba1b5265b0a45fbc03f09845a0f70116705e08bfd6264ab6d444096a"
+  },
+  "mds_session_native_encoder.py": {
+    "original": "e3c0851cc764559430bde62ed0f87cd8c886cd9a207ce4ee30413e0cd2680735",
+    "retained": "27273d0ee4b76ea7c483a3d2bf37c12a4da5c67647df4397e93eb90b58535e18"
+  },
+  "mgr_acceptor_native_encoder.cc": {
+    "original": "d6803f8a9bf8c13ef2f6c703b35f1e90e8c9f6d286babc0bf1f188e4c88fc4e4",
+    "retained": "6d32e48479fe2555acf4e6bd4bccfe7cc59a6e1581b40132df2aa821c1af53dd"
+  },
+  "mgr_acceptor_native_encoder.py": {
+    "original": "5fe42ee952600e683250f8176145a51e7c7c4b538c6df13916dc86e1aec96b0e"
+  },
+  "mgr_daemon_native_encoder.cc": {
+    "original": "325a8316e0afe468383073b37216b0376943ba8b28cd5d4f6e25cf73648e97e5"
+  },
+  "mgr_daemon_native_encoder.py": {
+    "original": "e50430cabdb979b43b48699efec1f51348ae6bfb1b73aec86d5fdced984194a4",
+    "retained": "091fd820af08209549fbbb078c63e00463281fedc6c91bc7aed5eca2927f469f"
+  },
+  "mgr_messages_native_encoder.cc": {
+    "original": "3bee5391ff9664b325c83a53dc8aff577fdb249b9752d1c9f3dc9c82181e8d3c"
+  },
+  "mgr_messages_native_encoder.py": {
+    "original": "343353dd98f6cd20b1939f676cb66002b98357ec8b603d53ec4ea5eef70b37ef"
+  },
+  "mgr_osd_native_encoder.cc": {
+    "original": "443e9fbfd7f37f3e266d3f11ed4185edd1eac9f141f8a2dd29412704321ec06f"
+  },
+  "mgr_osd_native_encoder.py": {
+    "original": "dc7f1e1b87ab50a1db05da6f429aa67d448e0b318adfeb1e705778b1e79babea"
+  },
+  "mgr_report_native_encoder.cc": {
+    "original": "77143b434fe3a221272a724eeb379848a4452b34bab609fe77fe5257487e0113"
+  },
+  "mgr_report_native_encoder.py": {
+    "original": "dcff4918e3657b08c32bf3b830660ce1be8f23b2e9e8ef9792242eb0eb98b265",
+    "retained": "535b4278967573e3f1c0df63618c1016c95758a92e866e6aec1ce6f2513edd69"
+  },
+  "mgr_service_native_encoder.cc": {
+    "original": "fafe2dc05b5b53e611923579dc0c2efded746c169331d1e994ea5ba64c92c8a0"
+  },
+  "mgr_service_native_encoder.py": {
+    "original": "fd7ef55142206f411d0041c9a86e0f89b3f96f3d931050c060a21cac45325780"
+  },
+  "mon_ping_native_encoder.cc": {
+    "original": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231"
+  },
+  "mon_ping_native_encoder.py": {
+    "original": "8ce0b4aed51d3b938363bea66946766640869daa21fbf9db4b5d8770ec26e62c"
+  },
+  "mon_role_native_encoder.cc": {
+    "original": "e3b0f859a52392fb0715e456f3bf29471013decfae0d492d3fcc6819aa1c1ab8",
+    "retained": "01e7b99839ed223ef6f4e382fd546480686d43bdfc32b705227346f790797673"
+  },
+  "mon_role_native_encoder.py": {
+    "original": "3474d5262414f11452c8afeaab10a318717f40bcd086761e52fe42238fc9494b"
+  },
+  "mon_service_native_encoder.cc": {
+    "original": "a5c34b125cb7c20067f29947bcb9fc48eb5046e1cb71fc5ad7a16b6dff5bd8e5"
+  },
+  "mon_service_native_encoder.py": {
+    "original": "6fa4910b0a6eb115f6aa9372eea18330a998380daf82a4638d7a6760170a535b"
+  },
+  "mon_session_native_encoder.cc": {
+    "original": "ac5ea1423c91a1ef241f968869d73752f46455b39bf05793a0f14cfc96bcacb4"
+  },
+  "mon_session_native_encoder.py": {
+    "original": "73262c3a727f6136d2eef7b7ac03a1af616fba5c1f70ebf13345e585465a90ff"
+  },
+  "native_builder.py": {
+    "multirelease": "57fe67084e52200aa9930e2b8accf0df742afd457daf7fe7ca7dd5b5aa2bc682",
+    "original": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "osd_versions": "cabd4125163d386dcffb8b5121c988c9ac54a3d2357e5d6dc1eacd6d03fcd915",
+    "previous": "b331e89ae26aeba715e4837f647b4f245d3ff1a615d437ece0cf82672fbc9aef",
+    "release_selection": "8979ac725cd36df61561efad4c26aff755b29df056b9142c56633797afdc5a3f",
+    "retained": "b0a8d25bcb4e4c0b65127b63be47f08765cbfef92d28e1af12d10bc9c12a48c4"
+  },
+  "native_env.py": {
+    "multirelease": "9e8d89cdb95d7ccbe5fce9fbe8200fddb262a1dfdfef91aaef3597636b095532",
+    "original": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "retained": "79f486a75cefe08d81b6c50894631d97693f81c06dff033c5018611b167496b6"
+  },
+  "native_features.py": {
+    "original": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1",
+    "retained": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
+  },
+  "osd_alloc_hint_native_encoder.cc": {
+    "original": "bf30125b7e28f747d37dc43b6b0bffec11e3b3df1b5f1e85b5519dc2be377dbc"
+  },
+  "osd_alloc_hint_native_encoder.py": {
+    "original": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72"
+  },
+  "osd_backoff_native_encoder.cc": {
+    "original": "c9148944d1f3504161c1cceb5b5dcfb85b16e3f756b93939d7c58796b58e7924"
+  },
+  "osd_backoff_native_encoder.py": {
+    "original": "5aad000760258724df2003af8e3fdda962866f674d969e3c60b225a3809d85ba"
+  },
+  "osd_cache_op_native_encoder.cc": {
+    "original": "202d62756dd24f4a37b90825e7fcc4ae1debe572a64a8220c90fe1da0afb613e"
+  },
+  "osd_cache_op_native_encoder.py": {
+    "original": "c6754d8f57270934049d6361eb0a8f251f45b1c5ecaef9bb9f258ee1eac4d444"
+  },
+  "osd_call_native_encoder.cc": {
+    "original": "85ece5c2a016db6b2a8587b9821fda52d3c33feb560dae7019f9b7b666cda20c"
+  },
+  "osd_call_native_encoder.py": {
+    "original": "6d28501e593ccb3b6dcee47c9ef195ea52af3def8acb28ebddda85e4536e83c3"
+  },
+  "osd_checksum_compound_native_encoder.cc": {
+    "original": "c54c6262e436e6accc372c5185296e6055c8b357cd991392936ed19c33684e37"
+  },
+  "osd_checksum_compound_native_encoder.py": {
+    "original": "7110233a652147ceafa352896a1036c98ba755dd725e8dc725e99ad6f09b6ffe"
+  },
+  "osd_checksum_native_encoder.cc": {
+    "original": "1cc69cb218999103a733f5968bf7eb67c4d07f54376244ca9929a240b1855e4d"
+  },
+  "osd_checksum_native_encoder.py": {
+    "original": "f04ca6c19350196b6d879c3283e04640a6072937138f495034d067beebc9ae16"
+  },
+  "osd_copy_from_admitted_native_encoder.cc": {
+    "original": "67ca077dbe8573b072415038cf8a385479b198d978b8b98a2e30c73c2531d37f"
+  },
+  "osd_copy_from_admitted_native_encoder.py": {
+    "original": "7e8a5bca14d2fc3aae33ab0a5f73a2778a5d1fd6049d26eab4a90592c7e55752"
+  },
+  "osd_copy_from_native_encoder.cc": {
+    "original": "fbc2ddd7ffaa1a292ada2ea75e5f2af28dd1a8e49d29b9ebc2c065e61a5d808f"
+  },
+  "osd_copy_from_native_encoder.py": {
+    "original": "24184362dcb9f0aa58a8b36c6414051c197954fe959dea1f4768e25015255475"
+  },
+  "osd_enforce_snap_context_native_encoder.cc": {
+    "original": "0928ec4bdf9a87cb3e337b81e1fe9b0aa1934fabb1f9c50a8d3589c27c626737"
+  },
+  "osd_enforce_snap_context_native_encoder.py": {
+    "original": "870c72a7c2023678823d4033c0c3c043f86d8beb8a8d8dbd2aad1deec48ccb7f"
+  },
+  "osd_ignore_cache_native_encoder.cc": {
+    "original": "9538cf6a7933147e4f0982ea46b46d69d0750a61e186461073663b493dd3adef"
+  },
+  "osd_ignore_cache_native_encoder.py": {
+    "original": "158ecba303fdb05df16ef0efb836e9cb6a819c184d3898a3f524aa8d4dcc3dec"
+  },
+  "osd_inventory_native_encoder.cc": {
+    "original": "764464165987de1586eaaf3d9b2b5847be61ed4c301584fceec3c5ec2aa898ab"
+  },
+  "osd_inventory_native_encoder.py": {
+    "original": "0124051239f120979ed7175853cc320996190e8ca0edffaf4570793a84830b80"
+  },
+  "osd_mapext_native_encoder.cc": {
+    "original": "ecfe6624c5adeaef459c0846e28e4c4e3a152c780cc2d6d563226ba328c8de01"
+  },
+  "osd_mapext_native_encoder.py": {
+    "original": "76e4f959a100bc91c43618aa0d808b12b53e902d4348999ef5eb4c8a85234dcc"
+  },
+  "osd_mutation_native_encoder.cc": {
+    "original": "4dbcd6567f21d8795a4e99b7080e2ff441fbbca48286010298e2ff0a265ac8a4"
+  },
+  "osd_mutation_native_encoder.py": {
+    "original": "6722b4d2358c32bcd7205a44bdb0b372944dd71a70d43e2b017499234e586cef"
+  },
+  "osd_objecter_native_encoder.cc": {
+    "original": "719726cdfa299d40329ac7b5646255d255ae3238d0e5e078be06cdf3885d156c"
+  },
+  "osd_objecter_native_encoder.py": {
+    "original": "b5da5fa77e681f00af3396978252f21a2fa7dbb6805b98d4b015279ccbc28f8c"
+  },
+  "osd_omap_cmp_native_encoder.cc": {
+    "original": "aa6f2113170b754dc875f70641e093b8832b0d85b6e3b9e43abe50aad4aac7da"
+  },
+  "osd_omap_cmp_native_encoder.py": {
+    "original": "2f8448318342ddd1730869ed2506fb3894e3c8dd8a5ca3517e66b4a7f8b9efb3"
+  },
+  "osd_omap_native_encoder.cc": {
+    "original": "008d2898b09fe1f7a50c33523827b08e53f8ed09642c1091d14bfc33ea557eee"
+  },
+  "osd_omap_native_encoder.py": {
+    "original": "8a5bd9c6b1415c382e4b2f74e5547c12b8f7cbfac224e905a5cfbdf012390836"
+  },
+  "osd_omap_range_native_encoder.cc": {
+    "original": "9026dc78ad563f66a8f8d0bdf7fb0d053045b3768c702b6c7226f2d50ce7cabc"
+  },
+  "osd_omap_range_native_encoder.py": {
+    "original": "b71cd65c1ce5bc5a08db322d7dedd639744ac6b074befcfe3d5f634c7ee4f0b2"
+  },
+  "osd_omap_write_native_encoder.cc": {
+    "original": "a626980f70dc4e4e4739020d4fa1e970f6cbd57ba08e9d5ee06cf86fbbc00820"
+  },
+  "osd_omap_write_native_encoder.py": {
+    "original": "c47159c941afca962814a0fd6fde0d4f1e6d75f47efaa932f96d691ba5c27e50"
+  },
+  "osd_pg_list_native_encoder.cc": {
+    "original": "e2c6d5654a0fa47cd3f8e630fbb604ec661b0274e223c7941e6d789c4a729686"
+  },
+  "osd_pg_list_native_encoder.py": {
+    "original": "d7c5759f9a991f6279b4d63d30b6a9d06f473b44877e5f1175289dc1d0ae18b8"
+  },
+  "osd_pg_list_v8_native_encoder.cc": {
+    "original": "c342ca84555797ca88cf019726fd292b6045b9c682eb7edeabb042c2df99aca3"
+  },
+  "osd_pg_list_v8_native_encoder.py": {
+    "original": "0e52ba1e78af48d7ad27423ed2e415adf30333bbe6bea91f56e9bbc991c78dbe"
+  },
+  "osd_reply_v8_native_encoder.cc": {
+    "original": "dacb484744be3f2fbf76c827339081f9774de24108c2386b0590ccd4e21cea3e"
+  },
+  "osd_reply_v8_native_encoder.py": {
+    "original": "9f275dc418f681a8b51137cb79534b3a05206e1b64b34c123bb25d22d927aaab"
+  },
+  "osd_request_v8_native_encoder.cc": {
+    "original": "06603468cf9dfc7d78532ae242dd89e5e1c64c9b72eb1ef6e4d142742fa26683"
+  },
+  "osd_request_v8_native_encoder.py": {
+    "original": "277ddf711271a22ad945843824625cc8d96938f1e294fa04916a5849a58531eb"
+  },
+  "osd_request_v9_native_encoder.cc": {
+    "original": "19a258f0540e538c1fd8a064c490be91c61ca15813e805fb955f6f2c3e3a8b8f"
+  },
+  "osd_request_v9_native_encoder.py": {
+    "original": "9b578c32cfa81ebb00ba5264b2e7eb44c3d5b5a277c8e37eb5491f9fa4e7e93d"
+  },
+  "osd_role_native_encoder.cc": {
+    "original": "136f90e027619080125eb98b9b8b4d575a44e47bedf1344f87a9c3cae3b528d7",
+    "retained": "025b9ec530c01830c584f046f7e34757e8dfea25084b0064bff3dca6641d580a"
+  },
+  "osd_role_native_encoder.py": {
+    "original": "0398901726d024973e96e403f34cfd3330290a69239e39238814723752c3249e"
+  },
+  "osd_role_peer_native_encoder.cc": {
+    "original": "b14c9806d794fd2de3c5eddc211954ace88a7d87faa410e795c9184cb070defd"
+  },
+  "osd_role_peer_native_encoder.py": {
+    "original": "4ce5ae6980754257b21f497ae6d042031c753822a2a75c7f2d5c2c988348fb74",
+    "retained": "527a3c5429cb242e48aca99439d5413111718d9d4ee6cbf3115e428c346221b9"
+  },
+  "osd_role_peering_native_encoder.cc": {
+    "original": "31a5a3ffd7a576cf1ccaf064558124954e421505452380d68bc49c874e6802a1"
+  },
+  "osd_role_peering_native_encoder.py": {
+    "original": "204cdb553cc1e3dbd3f93a2ec28e5df47dc56121318754c4d86515a40de2f0b7"
+  },
+  "osd_role_recovery_native_encoder.cc": {
+    "original": "9863c89fc358fe0667a70404083cd6bc11ed17f253e77625b062a0186d3d5186"
+  },
+  "osd_role_recovery_native_encoder.py": {
+    "original": "0e3259fb4f0b35b88022b346c34696bb3c2693c5c474d7f2261e27222d0ab2ed"
+  },
+  "osd_role_scrub_native_encoder.cc": {
+    "original": "9b9198b2e024ba74d84b19595930636ed8eba02c3124bd7eb159d8438b0b653a"
+  },
+  "osd_role_scrub_native_encoder.py": {
+    "original": "0b1c706d6d9ecd562a512798a4635e1a2bc425004fac475948788a6584100faf"
+  },
+  "osd_set_chunk_native_encoder.cc": {
+    "original": "2d297d9d113b82a42bc19206aa2680d0f3d6663f500b13090ac9003a69957cb0"
+  },
+  "osd_set_chunk_native_encoder.py": {
+    "original": "f1d24384d0d67c8d5ccab488a4676753312f3f000c96dd605d6f9a6e1d50860f"
+  },
+  "osd_snap_native_encoder.cc": {
+    "original": "876bda8eb535a7b3ee5572d21439b00f0cd8317178d36f2abe825e052b7db501"
+  },
+  "osd_snap_native_encoder.py": {
+    "original": "ca5c7d80bf9be6b3b25a9cac263587ab98abcd6d3589aede9734c56bbfd9f6f2"
+  },
+  "osd_sparse_read_compound_native_encoder.cc": {
+    "original": "05026c67f23457b37ccfdddc5b2fa971728da8cde988aca2f412fae2ba4d5c92"
+  },
+  "osd_sparse_read_compound_native_encoder.py": {
+    "original": "eec7afb80b8ca7f82539fa167e2027c2fc879a0b788af52cdea2e8a1518955fb"
+  },
+  "osd_sparse_read_compound_replica_native_encoder.cc": {
+    "original": "4912fd8e3a8e2266078535537a083deb74c31018273eeba9e97acb54e321ab3d"
+  },
+  "osd_sparse_read_compound_replica_native_encoder.py": {
+    "original": "74eaeecbe5347ce65293b1ddb5be4402b084c9c1a91f380cfc47989734f33720"
+  },
+  "osd_sparse_read_compound_snapshot_native_encoder.cc": {
+    "original": "2cae429d8335843825b6e205c39a6086586404bd042f80daedc4547daa71821f"
+  },
+  "osd_sparse_read_compound_snapshot_native_encoder.py": {
+    "original": "4f7d7b4dbab92f67db05649ca57ef905a902950b19690cd628308aed58783b22"
+  },
+  "osd_sparse_read_native_encoder.cc": {
+    "original": "ac9799d238bb3ff0a3ff7eb2f39dc176f7adeea131e901e4f541bd38b9c22e7a"
+  },
+  "osd_sparse_read_native_encoder.py": {
+    "original": "bb1f03dc7fd133881dd9805e1d4e5948d96b8d54b44ce289de88947831c19e95"
+  },
+  "osd_tier_op_native_encoder.cc": {
+    "original": "853ab29772695a82fab2d072d1f8a8d6559552b1544c53a2f4a89d19697e88ec"
+  },
+  "osd_tier_op_native_encoder.py": {
+    "original": "5da04d37d6e7941a357b911885ccd160b4d03a8589b8b87de119586b158a67f2"
+  },
+  "osd_truncate_native_encoder.cc": {
+    "original": "c041ce331fc5bf34a136a3aeb933604855acf265cb6220b7ac31deefd3a669c5"
+  },
+  "osd_truncate_native_encoder.py": {
+    "original": "dd0cd4287cf0993c7be9c82eddc8603e6fb6ca840b47da34376829cd1af7ff88"
+  },
+  "osd_u64_xattr_native_encoder.cc": {
+    "original": "ebaf1ef814541a0ea3c6f5cffd79602ca4d360746fa83f3437de53e45890529c"
+  },
+  "osd_u64_xattr_native_encoder.py": {
+    "original": "9dc01b7905674af86b8eb7c580e0353583e20a3b0147e053f94e610f23c0d1d4"
+  },
+  "osd_versions_native_encoder.cc": {
+    "original": "827dbe71ca412a3b91841b97672108b2a9f1f4914155736f3fe75e3a1fd2758e"
+  },
+  "osd_versions_native_encoder.py": {
+    "original": "43fc4751639c9dfeb3ceae57338afc8d6f16cbb8a6e63e403f1eb999670538f8"
+  },
+  "osd_watch_notify_native_encoder.cc": {
+    "original": "2ab5f0b9fed8a72b30cc9a12ffb3c24100a5960c6f9f92d42ef1226b8e903c76"
+  },
+  "osd_watch_notify_native_encoder.py": {
+    "original": "592a8db62db5405bb4e7f67dd0f32446bbe1b6e4c65a35a9f1c9c893f31c85af"
+  },
+  "osd_watchers_native_encoder.cc": {
+    "original": "60bafd0b6ff1830139ba2cc2996a8d27ed2d39ad953440bb0583f2188a17d939"
+  },
+  "osd_watchers_native_encoder.py": {
+    "original": "a9d1354f3bf54c0b461b4f437359b3caea5f37a53b4d19e73d42430b3ea756ed"
+  },
+  "osd_writesame_native_encoder.cc": {
+    "original": "eff56bed221397cb52f6e2abb4d9802d36574b39db1a99f44de153cc2ebe3a8d"
+  },
+  "osd_writesame_native_encoder.py": {
+    "original": "f22215a53b5e7d93b8ec20a5eff5faecd4d793a747ee6056e683e3505b5d4554"
+  },
+  "osd_xattr_native_encoder.cc": {
+    "original": "28081998ef7cbe1a3f85f1f759d6e559c22ce5820a68f4d8e6b8936b645ed55e"
+  },
+  "osd_xattr_native_encoder.py": {
+    "original": "597188e46bdf7f5bb8d424151e0c01be2a997412eef22620e048dfcea0a0a033"
+  }
+}

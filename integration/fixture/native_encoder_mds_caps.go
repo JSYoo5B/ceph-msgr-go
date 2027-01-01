@@ -114,10 +114,9 @@ func validateCapsVersion(name string, fixture map[string]any, segments map[strin
 			return fmt.Errorf("native proof has inconsistent %s %s digest", name, segment)
 		}
 	}
-	for _, key := range nativeMDSReceiptClasses {
-		if _, present := fixture[key]; present != (key == want.receipt) {
-			return fmt.Errorf("native proof has a foreign %s decoder receipt class", name)
-		}
+
+	if err := checkDecoderClass(name, fixture, want.receipt); err != nil {
+		return err
 	}
 	receipt, ok := fixture[want.receipt].(map[string]any)
 	if !ok || !nativeReceiptHasKeys(receipt, keys...) {

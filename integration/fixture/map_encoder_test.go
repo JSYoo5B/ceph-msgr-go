@@ -20,11 +20,11 @@ func decodeMapReceipt(data []byte, p *map[string]any) error {
 	if err := decoder.Decode(p); err != nil {
 		return err
 	}
-	raw, err := os.ReadFile("../../tools/native_builder_digests.json")
+	raw, err := os.ReadFile("../../tools/retained_inputs.json")
 	if err != nil {
 		return err
 	}
-	var pins map[string]struct{ Current, Multirelease string }
+	var pins map[string]struct{ Multirelease string }
 	if err := json.Unmarshal(raw, &pins); err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func decodeMapReceipt(data []byte, p *map[string]any) error {
 		if pin.Multirelease == "" || inputs[name] != pin.Multirelease {
 			return fmt.Errorf("unexpected retained map input %s", name)
 		}
-		current[name] = pin.Current
+		current[name] = currentToolHash(name)
 	}
 	return verifyEncoderInputs("../../tools", map[string]any{"bootstrap_sources_sha256": current})
 }
