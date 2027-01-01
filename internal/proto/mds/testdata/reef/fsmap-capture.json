@@ -1,0 +1,18 @@
+{
+  "kind": "capture",
+  "suite": "fsmap",
+  "producer": "reef",
+  "ceph_release": "reef",
+  "ceph_commit": "6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad",
+  "image": "quay.io/ceph/ceph:v18.2.7@sha256:1b9158ce28975f95def6a0ad459fa19f1336506074267a4b47c1bd914a00fec0",
+  "fixtures": {},
+  "files": [
+    "fsmap-after.front.hex",
+    "fsmap-before.front.hex"
+  ],
+  "segments_sha256": {
+    "fsmap-after.front.hex": "57c1571ed6883d54a41caef6d10bae9f42914801e442674b60d5bc75456b71b2",
+    "fsmap-before.front.hex": "a50c2a6a969ccf3b90afe1a2019a0724773a41ab8b51cbdf100b284842d2a6c8"
+  },
+  "receipt_sha256": "cdf1869bf23c7bed545160f449d44a0913a20c90445addfdd645ec74ca46eccc"
+}

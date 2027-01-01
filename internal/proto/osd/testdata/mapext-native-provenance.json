@@ -251,5 +251,26 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five fresh native MAPEXT message vectors; native extent map and message decoders verified independently of Go",
-  "wrapper_sha256": "ecfe6624c5adeaef459c0846e28e4c4e3a152c780cc2d6d563226ba328c8de01"
+  "wrapper_sha256": "ecfe6624c5adeaef459c0846e28e4c4e3a152c780cc2d6d563226ba328c8de01",
+  "suite": "osd_mapext",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "mapext-native-reply-v6-eacces.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "mapext-native-reply-v6-eacces.front": "1db7f06edee34b1ac51d5ff993b582e9867328f6e3f4c1f0f4cc0120f0355146",
+    "mapext-native-reply-v6-eacces.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mapext-native-reply-v6-empty.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "mapext-native-reply-v6-empty.front": "99e156da518a74040597154f1206674ab08f4f4a49b34268433fa6f12ea684a3",
+    "mapext-native-reply-v6-empty.data": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+    "mapext-native-reply-v6-enoent.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "mapext-native-reply-v6-enoent.front": "926c4409172d905f9572bf65ce8999498fe5bef2d4e21ecd1ddf7e16fa2420fa",
+    "mapext-native-reply-v6-enoent.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mapext-native-reply-v6-populated.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "mapext-native-reply-v6-populated.front": "acdeed30071b818686866e468fc7ea14a6152e09dfe5315728412d8dbf70542b",
+    "mapext-native-reply-v6-populated.data": "36fc02b41d96f63fef41e7c30143eae16bfece424ce4725fb6eb96fdc3735d7a",
+    "mapext-native-request-v6-map.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "mapext-native-request-v6-map.front": "7956c0a8993791d78070f44d77fcdc00f502336b8909284cb4993654f39676f4",
+    "mapext-native-request-v6-map.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "6fbca9bc1bfd511e9916e41f39a6dfc3cfd20b8779083ad511d93a815ab7086f"
 }

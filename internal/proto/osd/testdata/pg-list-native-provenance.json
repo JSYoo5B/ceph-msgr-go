@@ -251,5 +251,111 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five fresh native PGNLS message vectors; native page and message decode verified independently of Go",
-  "wrapper_sha256": "e2c6d5654a0fa47cd3f8e630fbb604ec661b0274e223c7941e6d789c4a729686"
+  "wrapper_sha256": "e2c6d5654a0fa47cd3f8e630fbb604ec661b0274e223c7941e6d789c4a729686",
+  "suite": "osd_pg_list",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "pg-list-native-reply-v6-eacces.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-native-reply-v6-eacces.front": "ff9b071880c9ab7d074172648b51da99cff54acad6f276188cc0c83d579e73de",
+    "pg-list-native-reply-v6-eacces.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "pg-list-native-reply-v6-einval.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-native-reply-v6-einval.front": "e7b6fc87042487949cc93b66adc1ebcb0ff7eb6bc1513524e057e2ab598c4f7c",
+    "pg-list-native-reply-v6-einval.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "pg-list-native-reply-v6-empty-end.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-native-reply-v6-empty-end.front": "6f551cb84e0861eb98bcaf7f7085c87ee2e09e9ade7aab6290adf7fb668007e7",
+    "pg-list-native-reply-v6-empty-end.data": "9a62caae610ab9027f3e6d83035b7c861acc85ff13b530e48f49a87b0d46f7ff",
+    "pg-list-native-reply-v6-populated.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "pg-list-native-reply-v6-populated.front": "8fac52945559eb825f06b23812e1a8e5c4575e92659070d5fef1be4d01755c41",
+    "pg-list-native-reply-v6-populated.data": "646ef0cde5d1c003f546d8a8c8fc3edb4aea77dc0904f3070d80f448a4f161af",
+    "pg-list-native-request-v6-list.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "pg-list-native-request-v6-list.front": "085e4ab851fa609e0ecd531ec6383c81eecc1869db6c1a5828de0c4e8df18e57",
+    "pg-list-native-request-v6-list.data": "8d2b1a72e88f9f0906e35ed93d81fca52a354f80a3727728232dc001ebe91282"
+  },
+  "comparisons": {
+    "quincy": {
+      "ceph_release": "quincy",
+      "ceph_version": "ceph version 17.2.8 (f817ceb7f187defb1d021d6328fa833eb8e943b3) quincy (stable)",
+      "ceph_commit": "f817ceb7f187defb1d021d6328fa833eb8e943b3",
+      "image": "quay.io/ceph/ceph:v17.2.8@sha256:a0f373aaaf5a5ca5c4379c09da24c771b8266a09dc9e2181f90eacf423d7326f",
+      "source_archive_sha256": "3333f65ef192580c295d5d5a66c973aefec7a8334b0174142e7c17b78726a86a",
+      "wrapper_sha256": "835cc40c5c28275a0fdc5c5399c3232dbe035af92efce589d1f5d61d3d504b94",
+      "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
+      "launcher_sha256": "d7c5759f9a991f6279b4d63d30b6a9d06f473b44877e5f1175289dc1d0ae18b8",
+      "binary_sha256": "90739b54b1265526f6a02442ba51ca2a900f412f8965e973cb56d0357fd3dcdd",
+      "native_library_sha256": "b425ae0ac093ab86323e42367501c34f4a4600a3072b860f0bd40f8480a6d17a",
+      "vector_header_sha256": "291de895880acf674292d9e9d5bbbd3f62af0adbc38a63d371e3b5c4983110c5",
+      "bootstrap_sources_sha256": {
+        "native_builder.py": "68b4d0eab0439858399899e80fde09452416be61eca1b9a320baf3b60906197b",
+        "native_env.py": "79f486a75cefe08d81b6c50894631d97693f81c06dff033c5018611b167496b6",
+        "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+        "native_features.py": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
+      },
+      "pinned_submodules": {
+        "src/erasure-code/jerasure/gf-complete": {
+          "repository": "ceph/gf-complete",
+          "commit": "7e61b44404f0ed410c83cfd3947a52e88ae044e1",
+          "archive_sha256": "8ff04510527262fbc741d9d84b1c9c6066e1dd909b3d5d37dc33dde27b0bc749"
+        },
+        "src/erasure-code/jerasure/jerasure": {
+          "repository": "ceph/jerasure",
+          "commit": "96c76b89d661c163f65a014b8042c9354ccf7f31",
+          "archive_sha256": "d6c24102341e7ec40cc63925e3a8b53a39bff088c8c04f166991f69bd954457c"
+        },
+        "src/fmt": {
+          "repository": "ceph/fmt",
+          "commit": "427b53405442872decb69d9735db0fa64106ebe2",
+          "archive_sha256": "cd40e0c6890d5f4956b5841eee97eefb4e1af50159844d18b6db69d0a5d997c6"
+        },
+        "src/isa-l": {
+          "repository": "ceph/isa-l",
+          "commit": "bee5180a1517f8b5e70b02fcd66790c623536c5d",
+          "archive_sha256": "569dd67a430d33400a147177b4e8d970a353d5528bfafd57da08f1bcffa50c25"
+        },
+        "src/rocksdb": {
+          "repository": "ceph/rocksdb",
+          "commit": "c540de6f709b66efd41436694f72d6f7986a325b",
+          "archive_sha256": "4dc9694a4032607e00e3975935cf2a386b33b5088b22412f7d8f4051bfc5f912"
+        },
+        "src/xxHash": {
+          "repository": "ceph/xxHash",
+          "commit": "1f40c6511fa8dd9d2e337ca8c9bc18b3e87663c9",
+          "archive_sha256": "16bdc26489020fe26b1163a13e620dc7047d03c5670e45a9e5a00c9aee99b1dd"
+        },
+        "src/zstd": {
+          "repository": "facebook/zstd",
+          "commit": "b706286adbba780006a47ef92df0ad7a785666b6",
+          "archive_sha256": "c05687566bf68a5182d11a3e3498060f5b4d4243cf3c7e72c02d3cd4dadaeda7"
+        },
+        "src/dmclock": {
+          "repository": "ceph/dmclock",
+          "commit": "e4ccdcfa828c84b8ea775a928118f2b8012d0f42",
+          "archive_sha256": "eb3303fd919e51de76d6a25793881be38c6007eff21c49a248899a732c129925"
+        },
+        "src/spawn": {
+          "repository": "ceph/spawn",
+          "commit": "9ee6d12f35ab2fa48b469f13b4830a5e5cfde45e",
+          "archive_sha256": "408cf24b42d9b82261b7452b934833e7ffabec548daf7585178eca84eea5cda1"
+        }
+      },
+      "segments_sha256": {
+        "pg-list-native-reply-v6-eacces.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+        "pg-list-native-reply-v6-eacces.front": "ff9b071880c9ab7d074172648b51da99cff54acad6f276188cc0c83d579e73de",
+        "pg-list-native-reply-v6-eacces.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pg-list-native-reply-v6-einval.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+        "pg-list-native-reply-v6-einval.front": "e7b6fc87042487949cc93b66adc1ebcb0ff7eb6bc1513524e057e2ab598c4f7c",
+        "pg-list-native-reply-v6-einval.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pg-list-native-reply-v6-empty-end.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+        "pg-list-native-reply-v6-empty-end.front": "6f551cb84e0861eb98bcaf7f7085c87ee2e09e9ade7aab6290adf7fb668007e7",
+        "pg-list-native-reply-v6-empty-end.data": "9a62caae610ab9027f3e6d83035b7c861acc85ff13b530e48f49a87b0d46f7ff",
+        "pg-list-native-reply-v6-populated.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+        "pg-list-native-reply-v6-populated.front": "8fac52945559eb825f06b23812e1a8e5c4575e92659070d5fef1be4d01755c41",
+        "pg-list-native-reply-v6-populated.data": "646ef0cde5d1c003f546d8a8c8fc3edb4aea77dc0904f3070d80f448a4f161af",
+        "pg-list-native-request-v6-list.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+        "pg-list-native-request-v6-list.front": "085e4ab851fa609e0ecd531ec6383c81eecc1869db6c1a5828de0c4e8df18e57",
+        "pg-list-native-request-v6-list.data": "8d2b1a72e88f9f0906e35ed93d81fca52a354f80a3727728232dc001ebe91282"
+      }
+    }
+  },
+  "receipt_sha256": "91e41940bc8602c8c0087a80ca5489f1c04bfea60f1cc963f8fef58dfe82c950"
 }

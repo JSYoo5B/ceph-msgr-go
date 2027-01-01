@@ -272,5 +272,26 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five fresh native U64 CMPXATTR message vectors directly encoded and separately decoded; logical outputs are not live server execution",
-  "wrapper_sha256": "ebaf1ef814541a0ea3c6f5cffd79602ca4d360746fa83f3437de53e45890529c"
+  "wrapper_sha256": "ebaf1ef814541a0ea3c6f5cffd79602ca4d360746fa83f3437de53e45890529c",
+  "suite": "osd_u64_xattr",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "u64-xattr-native-reply-v6-false.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "u64-xattr-native-reply-v6-false.front": "c79d8d8a47ae3bf8a8cbdac54d56f39543d20ae5f428f0f2ee6ee9a993cfc4d9",
+    "u64-xattr-native-reply-v6-false.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "u64-xattr-native-reply-v6-invalid.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "u64-xattr-native-reply-v6-invalid.front": "e8410a976b70f5a9dd0764bd97daefbc1679270c9b6183888ff52ae3192f411b",
+    "u64-xattr-native-reply-v6-invalid.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "u64-xattr-native-reply-v6-true.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "u64-xattr-native-reply-v6-true.front": "dddf1ddcf56d6a4195ae7cdd14d5a2a81ee8291944d4dd9f14bdeed023af46e6",
+    "u64-xattr-native-reply-v6-true.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "u64-xattr-native-request-v6-read.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "u64-xattr-native-request-v6-read.front": "3f0277aababfb48ebb44a71c4e1fa12f3223c11ce6e97b3e9d8e0e4afc21e66c",
+    "u64-xattr-native-request-v6-read.data": "1a20cc163858e553a977b3e3a5293f9bfda220f0191da7703933d46b97207e1b",
+    "u64-xattr-native-request-v6-write.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "u64-xattr-native-request-v6-write.front": "f77da95b0a9f7a293355f1a63b5565d276b098680b2fae2b0fea7e7d6a43f17f",
+    "u64-xattr-native-request-v6-write.data": "3618758bbc9b744eedc885492b45c94675a38426579eb5cd5cfcfd30726722e6"
+  },
+  "receipt_sha256": "21906c9cf4c50a7273af2e89dbb8c5e62399927d1972b6c46a56697777c0bb9b"
 }

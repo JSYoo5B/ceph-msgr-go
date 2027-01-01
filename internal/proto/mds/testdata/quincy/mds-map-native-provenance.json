@@ -229,5 +229,25 @@
   "source_archive_sha256": "3333f65ef192580c295d5d5a66c973aefec7a8334b0174142e7c17b78726a86a",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/f817ceb7f187defb1d021d6328fa833eb8e943b3",
   "status": "five freshly constructed native FSMapUser/MDSMap messages canonically Message::encode encoded once and separately decoded; empty payloads required and decoded objects never re-encoded",
-  "wrapper_sha256": "fe8c13741a05aba8d8922cc56e7239f7201991edd5086d4dc9c763888d3029da"
+  "wrapper_sha256": "fe8c13741a05aba8d8922cc56e7239f7201991edd5086d4dc9c763888d3029da",
+  "suite": "mds_map",
+  "producer": "quincy",
+  "segments_sha256": {
+    "mds-map-native-fsmap-empty.header": "590486109fd95016aa80a54896f4454290aee5fb7e550ff6d23d7ac19d873012",
+    "mds-map-native-fsmap-empty.front": "8393bcfdde05f7a988659eb8bb68b9dd71177d80748534b9dc098703aacae728",
+    "mds-map-native-fsmap-empty.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-map-native-fsmap-multi.header": "590486109fd95016aa80a54896f4454290aee5fb7e550ff6d23d7ac19d873012",
+    "mds-map-native-fsmap-multi.front": "aa7982bc64e518987756a9e64743655017b7f6608d4231a9b6d5d7d0690c5a6a",
+    "mds-map-native-fsmap-multi.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-map-native-mdsmap-empty.header": "a67615ab92675920167adac73351915419312b4b05e75e6da0dadb47c0927b17",
+    "mds-map-native-mdsmap-empty.front": "0a16c630e1bf17075ea2217e72b51f02dec757414a0bc98fde442da6fc7e6d24",
+    "mds-map-native-mdsmap-empty.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-map-native-mdsmap-populated.header": "a67615ab92675920167adac73351915419312b4b05e75e6da0dadb47c0927b17",
+    "mds-map-native-mdsmap-populated.front": "2ea92c7f77ee12c0dc71450f7d0fbb73409ee11b151ca501f7050324fae99efd",
+    "mds-map-native-mdsmap-populated.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mds-map-native-mdsmap-unknown.header": "a67615ab92675920167adac73351915419312b4b05e75e6da0dadb47c0927b17",
+    "mds-map-native-mdsmap-unknown.front": "1fe506bb3ac903d283c18a060c65f3a7ca70c93406feae249f0b3dbdc6bd288f",
+    "mds-map-native-mdsmap-unknown.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "5073532498b237ba0adb72fc000fe9d85fb6734d5459cd0d7e79275526e97baa"
 }

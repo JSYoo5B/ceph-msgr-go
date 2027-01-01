@@ -1,0 +1,16 @@
+{
+  "kind": "capture",
+  "suite": "hello",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
+  "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+  "fixtures": {},
+  "files": [
+    "ceph-mon-hello-v20.2.4.bin"
+  ],
+  "segments_sha256": {
+    "ceph-mon-hello-v20.2.4.bin": "54b8b7f18a7ea701787094eb1e9a34b2b5d1c729e6c81dd754afe326681afe8a"
+  },
+  "receipt_sha256": "9803b5030957a247f765517d509c09903d0c6f040225231a0ee79663742679b2"
+}

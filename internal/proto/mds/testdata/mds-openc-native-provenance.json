@@ -23,5 +23,14 @@
       "extra_sha256": "697295475a3854e8c85f8afa2e3539e5d7d60190cecb644e2d04d832d5e789b3",
       "native_dump": {"created_ino": 1, "delegated_inos": "[0x1~0xa]"}
     }
-  }
+  },
+  "kind": "decoder",
+  "suite": "mds_openc",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "mds-openc-native-empty.extra": "15cc20e68e73692f95f371dab7910dd335345a094df8130114300c42222772d3",
+    "mds-openc-native-range.extra": "697295475a3854e8c85f8afa2e3539e5d7d60190cecb644e2d04d832d5e789b3"
+  },
+  "receipt_sha256": "9f77d262519a59f89fd58913227f9d74a3c0169e31a7b7ff1c58cbb33ca90381"
 }

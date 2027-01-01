@@ -376,5 +376,26 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_omap_cmp",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "omap-cmp-native-reply-v6-canceled.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-cmp-native-reply-v6-canceled.front": "bd55d77e4ea63a11ef8aa1f14165e37dcdef719d295fd4dac94e52446809fa3c",
+    "omap-cmp-native-reply-v6-canceled.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-cmp-native-reply-v6-enoent.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-cmp-native-reply-v6-enoent.front": "c3d5aad5c2ea98f848f25d105fcce50a508dcd45566669344c98a1a7f5ac0996",
+    "omap-cmp-native-reply-v6-enoent.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-cmp-native-reply-v6-failok.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-cmp-native-reply-v6-failok.front": "d242d0fbf6166e2c724cddca0a113592cece5e9c7195bf30dc17302afa656f2c",
+    "omap-cmp-native-reply-v6-failok.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-cmp-native-reply-v6-success.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-cmp-native-reply-v6-success.front": "7827aa596d80fcd8686819cfd58ce5534c1493a388bc7837efc1c278f1423aca",
+    "omap-cmp-native-reply-v6-success.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-cmp-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "omap-cmp-native-request-v6-all.front": "88884b0c0f183bed33ed16b8f9369531a52e6abb6a3587b3e1d96f8fb790c2e3",
+    "omap-cmp-native-request-v6-all.data": "4f7ee1c2ee799015faed90ceb1f0bc79e184d68c477086fced162ce2075ac5a6"
+  },
+  "receipt_sha256": "bfbd7f662d6edcdddf7cd19897265fb74b1aa3c2cb1ab49d5939783c42d0a75a"
 }

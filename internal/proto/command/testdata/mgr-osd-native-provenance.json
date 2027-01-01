@@ -107,5 +107,28 @@
     "src/osd/OSD.cc": "f7757409b54b01a1cf216d2e368d60ba457f24e9e6b0a1f23d6f6234ed24cd4a",
     "src/osdc/Objecter.cc": "ef60c3e95571be0dfb7ff83e7cbc6ae7d7f1119f4f2ee26443bfbd44475f057d"
   },
-  "wrapper_sha256": "443e9fbfd7f37f3e266d3f11ed4185edd1eac9f141f8a2dd29412704321ec06f"
+  "wrapper_sha256": "443e9fbfd7f37f3e266d3f11ed4185edd1eac9f141f8a2dd29412704321ec06f",
+  "suite": "mgr_osd",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "ident": "dcab5f6816005e48805818759a25624efc61e35787ac4c6c0d09d13eb8081eeb",
+    "messages/reply1.header": "d3667217955aee26cfc42948b6d31cb632ddfc9363770cd74a345371e67ef0ab",
+    "messages/reply1.front": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+    "messages/reply1.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "messages/reply1.data": "e0ee8bb50685e05fa0f47ed04203ae953fdfd055f5bd2892ea186504254f8c3a",
+    "messages/reply2.header": "e736663d9568cdf38445077f20f56a499f2d5203ddaa62b6eb328c739f927a10",
+    "messages/reply2.front": "5b3abb5a12e78128b9eab8a8b4fae81a1e28f4ee828f637885870e2ca9f38103",
+    "messages/reply2.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "messages/reply2.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "messages/request1.header": "772088b67d3edea7f52a5fbb1aa71b75564e0922d92c53a71ec2bd0b519b2adc",
+    "messages/request1.front": "df5acf019a06648bf8c4e10568055d26456f4e761782c58355a761606b27a777",
+    "messages/request1.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "messages/request1.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "messages/request2.header": "a666b9778df7339ad96f11d25272872f1b6067ca16a6873f8cb4d5fb4a2e5159",
+    "messages/request2.front": "2827000a7a075bad442c2487fedbcd657866050a18fa347c8b424d68240bfd04",
+    "messages/request2.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "messages/request2.data": "c96c6d5be8d08a12e7b5cdc1b207fa6b2430974c86803d8891675e76fd992c20"
+  },
+  "receipt_sha256": "705faac8a5e9778894ecf3fc748cccb9c8921e3b4b59ebb7e7ed8f52263b2d84"
 }

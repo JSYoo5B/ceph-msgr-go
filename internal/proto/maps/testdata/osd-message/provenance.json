@@ -29,5 +29,22 @@
       "native_validated_envelope_sha256": "44bc5987d6cba03f00aaf385593162cfdcdc41cc212bd337e1602ea9ab1a8e9f",
       "native_summary": "osd_map(10..12 src has 10..12)"
     }
-  }
+  },
+  "kind": "decoder",
+  "files": [
+    "full.hex",
+    "incremental-11.hex",
+    "incremental-12.hex"
+  ],
+  "suite": "map_message",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "v1.front": "9d39c80189b9a2c9a12a9a3b58f4707ca7bb955453bf44229d5d79fbae4f2280",
+    "v4.front": "fc37edc716c903e39aa6f37f0525dc932d5ff1111e8edb52da6db88a0d4a3896",
+    "full.hex": "0778f5846907e27108f4c4eac88cca6294554bfbc2630ef6350776835e996215",
+    "incremental-11.hex": "cb037f9c9d3f534d72a44464f2a807f2d6fe3589866fe739af4f1b9dbd4c9aad",
+    "incremental-12.hex": "80462f91bbe9ccc86b5b28d57352760a9222e3bdafe7a0287fd003fa3aa17353"
+  },
+  "receipt_sha256": "81be7ea9785fe3aa19eaf9a3d484867880580c77d07df4f82f3ed89778043455"
 }

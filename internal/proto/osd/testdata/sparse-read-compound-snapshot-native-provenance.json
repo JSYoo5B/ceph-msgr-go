@@ -563,5 +563,35 @@
     "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480"
   },
   "status": "native canonical encoder and separate fresh decoder verified; offline envelope projection, not live ProtocolV2 execution",
-  "wrapper_sha256": "2cae429d8335843825b6e205c39a6086586404bd042f80daedc4547daa71821f"
+  "wrapper_sha256": "2cae429d8335843825b6e205c39a6086586404bd042f80daedc4547daa71821f",
+  "suite": "osd_sparse_read_compound_snapshot",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "sparse-read-compound-snapshot-native-v6-fadvise-each.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "sparse-read-compound-snapshot-native-v6-fadvise-each.front": "dd3d2a0b6f194d7c659e7ad5fe1123029ab662d394591ae78dd77c94f6bccc35",
+    "sparse-read-compound-snapshot-native-v6-fadvise-each.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v6-fadvise-each.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v6-librbd-mixed.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "sparse-read-compound-snapshot-native-v6-librbd-mixed.front": "7cc114a09c4740a9f43b8e687abc7e7228145cf1d2815bc6406533c2e606cb8e",
+    "sparse-read-compound-snapshot-native-v6-librbd-mixed.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v6-librbd-mixed.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v8-fadvise-each.header": "6bb8413a3e8842e59cc27727d99dfd8cddf5c7b4de8236a39075b6d0b564efcd",
+    "sparse-read-compound-snapshot-native-v8-fadvise-each.front": "faa5d63320c9b0da4e113e1073612941fc0afd2e938f84a197c077138833f275",
+    "sparse-read-compound-snapshot-native-v8-fadvise-each.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v8-fadvise-each.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v8-librbd-mixed.header": "6bb8413a3e8842e59cc27727d99dfd8cddf5c7b4de8236a39075b6d0b564efcd",
+    "sparse-read-compound-snapshot-native-v8-librbd-mixed.front": "10af0f4e417523fe64c2b111f978f9934a824520fd666b672a92b72b73fbed78",
+    "sparse-read-compound-snapshot-native-v8-librbd-mixed.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v8-librbd-mixed.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v9-fadvise-each.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "sparse-read-compound-snapshot-native-v9-fadvise-each.front": "6c224c7b78114cfa8e6ca8ba61a832915b4f96d304c57dca84268331e0a5af4f",
+    "sparse-read-compound-snapshot-native-v9-fadvise-each.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v9-fadvise-each.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v9-librbd-mixed.header": "4a27f31d4c62002d83b05948aaa2c99edc0e3efa7f0421e5025fc35054803215",
+    "sparse-read-compound-snapshot-native-v9-librbd-mixed.front": "c80d0ea008af8d83a67d43fbc94e1dea0c6ebd07eb2b49de39e35228be08f5c0",
+    "sparse-read-compound-snapshot-native-v9-librbd-mixed.middle": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sparse-read-compound-snapshot-native-v9-librbd-mixed.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "69d5e326a66731b1101c7e58c109c8afc3ab3f41d448bc099c126da3c466f5c0"
 }

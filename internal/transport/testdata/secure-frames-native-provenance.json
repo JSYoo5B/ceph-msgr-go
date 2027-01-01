@@ -1,0 +1,75 @@
+{
+  "binary_sha256": "482ad50f496393702caa93b75fc49f6c3c5dded87feef475e1a938e761a35d03",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "68b4d0eab0439858399899e80fde09452416be61eca1b9a320baf3b60906197b",
+    "native_env.py": "79f486a75cefe08d81b6c50894631d97693f81c06dff033c5018611b167496b6",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "e239ebeaadb62c8522724d6199ba99de4fc085bce12745b51041cebec87febb0"
+  },
+  "build_architecture": "x86_64",
+  "build_driver_sha256": "2ffeacda7b4b718a7407e0fffdb083d47a1f20e7154a81d1e86b49d53adc8f81",
+  "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
+  "ceph_release": "tentacle",
+  "ceph_version": "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)",
+  "fixtures": {
+    "1": "d52f2aaf0f4fbeef17dd5df5c727eb3e3abc748736f46bbf85cb2911c893155db3b8405ee0c79a7d82c1b4a9bbb1307ae8d9904a98a2da890a744cd7e6f127f93f3973c543f61cfaaf807a40ada1ac21703292734b9498f85b8d6e876385529f",
+    "3": "d52d2aaf0f4fbeef3ddd5df5cf27c03e3abc7c8736f46bbf85cb2911f6dd8ef8b3b8405ee0c79a7d82c1b4a9bbb1307ae8d9904a98a2da890a744cd7e6f127f93f3973c543f61cfaaf807a40ada1ac215337794913b367f1bef4b9f622aada915b5535cfc79fd5de902cbd79d794a5b250376bcfb6026395dffc3390c3342e754ae35221830a68209b3fe5cb28eb3eade2309a45e0b2580c8f6fde72eef788be531baba8f43fe867766167850319d43ef7a05c790353e6f55f6fac455b0880e28bb958ff7fea9938c0e46a882b5535c6f62f9e85c4d6452fc270268fb58a701c"
+  },
+  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
+  "header_proof_scope": "FrameAssembler::assemble_frame with synthetic segments and a fixed connection secret",
+  "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
+  "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
+  "native_library_sha256": "431b018e6ed920910ff68faab1ee221c2bda9611e324f8726478524bcf75e702",
+  "pinned_submodules": {
+    "src/BLAKE3": {
+      "archive_sha256": "88930a1b7f3f910eda85219d29197611ee8ef468b9617285233af885eab86533",
+      "commit": "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210",
+      "repository": "BLAKE3-team/BLAKE3"
+    },
+    "src/erasure-code/jerasure/gf-complete": {
+      "archive_sha256": "8ff04510527262fbc741d9d84b1c9c6066e1dd909b3d5d37dc33dde27b0bc749",
+      "commit": "7e61b44404f0ed410c83cfd3947a52e88ae044e1",
+      "repository": "ceph/gf-complete"
+    },
+    "src/erasure-code/jerasure/jerasure": {
+      "archive_sha256": "d6c24102341e7ec40cc63925e3a8b53a39bff088c8c04f166991f69bd954457c",
+      "commit": "96c76b89d661c163f65a014b8042c9354ccf7f31",
+      "repository": "ceph/jerasure"
+    },
+    "src/fmt": {
+      "archive_sha256": "f94052c10b611fd374194ca6e0dc4d159459c0b370abfe9002c13058863b7039",
+      "commit": "0c9fce2ffefecfdce794e1859584e25877b7b592",
+      "repository": "ceph/fmt"
+    },
+    "src/isa-l": {
+      "archive_sha256": "569dd67a430d33400a147177b4e8d970a353d5528bfafd57da08f1bcffa50c25",
+      "commit": "bee5180a1517f8b5e70b02fcd66790c623536c5d",
+      "repository": "ceph/isa-l"
+    },
+    "src/rocksdb": {
+      "archive_sha256": "9ba915ce46e788e797aaae93d79f84e14ed32bb25965009b3f689194e0b3e8db",
+      "commit": "9fa4990159853479a222244574ca41202e4c95c1",
+      "repository": "ceph/rocksdb"
+    },
+    "src/xxHash": {
+      "archive_sha256": "716fbe4fc85ecd36488afbbc635b59b5ab6aba5ed3b69d4a32a46eae5a453d38",
+      "commit": "bbb27a5efb85b92a0486cf361a8635715a53f6ba",
+      "repository": "ceph/xxHash"
+    },
+    "src/zstd": {
+      "archive_sha256": "c05687566bf68a5182d11a3e3498060f5b4d4243cf3c7e72c02d3cd4dadaeda7",
+      "commit": "b706286adbba780006a47ef92df0ad7a785666b6",
+      "repository": "facebook/zstd"
+    }
+  },
+  "producer": "20.2.4",
+  "segments_sha256": {
+    "1": "63a3c202c329db3ebc745b8d80f5cd3285b5949ce5a5d32cd4bd8318707945bb",
+    "3": "dd5c408986cc077d5efaadbc78287ea88028e2ff84b977c53882e24b05797b78"
+  },
+  "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
+  "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
+  "suite": "secure_frames",
+  "wrapper_sha256": "edc7c61847b5b3268d8cbb8fa1889139fb036d7cf3a12e1c0c817ce26ee8cf1d",
+  "receipt_sha256": "77d8325fb3ac65383e211e5af4358ad5fb4c7965d0df049c1a141d2a640a1f00"
+}

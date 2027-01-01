@@ -337,5 +337,26 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_call",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "call-native-reply-v6-eopnotsupp.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "call-native-reply-v6-eopnotsupp.front": "29b611eb3fc7333d0862bfbc1ce2fea4f046c6e6ee10c31d21227cc35aa0330b",
+    "call-native-reply-v6-eopnotsupp.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "call-native-reply-v6-eoverflow.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "call-native-reply-v6-eoverflow.front": "ff66c18599bd76f4b7225cf43e6bc909101a7af8dd94b49d3f9f0f0fcf721341",
+    "call-native-reply-v6-eoverflow.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "call-native-reply-v6-positive.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "call-native-reply-v6-positive.front": "544ac655b92f12b8f4e14155784cd585f2a0f32299dc57b831bede992dbf3c6b",
+    "call-native-reply-v6-positive.data": "41bd8d0aa7ea592c46e4e09230172678c97a951b72da9a6efa9cebbf31edd8d8",
+    "call-native-reply-v6-read-output.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "call-native-reply-v6-read-output.front": "57cda140864fffb1474a1850cef98ffb7cbc97514f362b56edc1aad59845744f",
+    "call-native-reply-v6-read-output.data": "42459f55c5dd72ff7494f1aecb2128d0c6fc264680fa32ee781cd06762c1bbf0",
+    "call-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "call-native-request-v6-all.front": "bdb4575b2a97b655989b2a9dc14f0d8d7c0ae95b2ef27fdb7940c6f678a5d625",
+    "call-native-request-v6-all.data": "a02d1f7e083dd16f7be9e840c3ec4bae6c6790fc7aadd0be49525f9cc4f44c9f"
+  },
+  "receipt_sha256": "4464521b53bccacb909650807be142fe303f4b7f98b0a14c1350ca3122fb6142"
 }
