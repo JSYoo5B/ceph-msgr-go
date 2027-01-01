@@ -34,7 +34,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 			t.Error("owned pools were not removed")
 		}
 	})
-	pool := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 1, "size": 1, "min_size": 1, "hashpspool": false})
+	pool := createReplicatedPool(t, ctx, replicatedPoolSpec{slot: 1, pgs: 1, size: 1, minSize: 1})
 	if pool.PoolID <= 0 {
 		t.Fatal("owned single-replica pool", pool)
 	}

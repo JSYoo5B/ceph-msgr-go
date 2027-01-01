@@ -228,14 +228,26 @@ type ownedPools struct {
 	request func(osdFixtureOracle, ...osd.Operation) osd.Request
 }
 
+type replicatedPoolSpec struct {
+	slot, pgs, size, minSize int
+}
+
+func createReplicatedPool(t *testing.T, ctx context.Context, spec replicatedPoolSpec) poolReceipt {
+	t.Helper()
+	return nativePool(t, ctx, "create", map[string]any{
+		"slot": spec.slot, "pg_num": spec.pgs, "size": spec.size, "min_size": spec.minSize,
+		"hashpspool": isReplicatedPGFixtureProfile(),
+	})
+}
+
 // createOwnedPools builds disposable pools in the fixture's own shape and
 // removes them on cleanup. Its pools never alias the fixture data pool.
 func createOwnedPools(t *testing.T, ctx context.Context, base osdFixtureOracle, slots ...int) ownedPools {
 	t.Helper()
-	pg, hash := 1, false
+	pg := 1
 	request := osdObjectRequest
 	if isReplicatedPGFixtureProfile() {
-		pg, hash, request = 8, true, replicatedPGRequest
+		pg, request = 8, replicatedPGRequest
 	}
 	pools := ownedPools{ids: map[int]int64{}, request: request}
 	t.Cleanup(func() {
@@ -248,7 +260,7 @@ func createOwnedPools(t *testing.T, ctx context.Context, base osdFixtureOracle, 
 		}
 	})
 	for _, slot := range slots {
-		r := nativePool(t, ctx, "create", map[string]any{"slot": slot, "pg_num": pg, "size": base.Replicas, "min_size": base.MinSize, "hashpspool": hash})
+		r := createReplicatedPool(t, ctx, replicatedPoolSpec{slot: slot, pgs: pg, size: base.Replicas, minSize: base.MinSize})
 		if r.Pool == "" || r.PoolID == base.Pool || r.PoolID <= 0 {
 			t.Fatal("owned pool identity differs", r)
 		}

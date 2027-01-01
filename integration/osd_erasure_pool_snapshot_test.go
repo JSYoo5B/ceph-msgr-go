@@ -23,16 +23,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	c, _, _, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		if r := nativePool(t, cleanup, "cleanup", nil); !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-	})
-	if created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 1, "hashpspool": false, "erasure": true}); created.PoolType != 3 {
-		t.Fatal("pool is not erasure-coded", created.PoolType)
-	}
+	createErasurePool(t, ctx, erasurePoolSpec{width: erasureK2M1, overwrites: true, pgs: 1, slot: 1}, t.Cleanup)
 	const object = "ec-pool-snap-object"
 	original := bytes.Repeat([]byte{0, 0xff, 'e', 'c', 's'}, 2000)
 	poolSeed(t, ctx, 1, object, "", original, []nativeXattrEntry{{Name: []byte("ec-snap-attr"), Value: []byte{1, 2}}})

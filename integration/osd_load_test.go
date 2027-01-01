@@ -303,7 +303,7 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 			t.Error("owned pools were not removed")
 		}
 	})
-	pool := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 32, "size": 3, "min_size": 2, "hashpspool": isReplicatedPGFixtureProfile()})
+	pool := createReplicatedPool(t, ctx, replicatedPoolSpec{slot: 1, pgs: 32, size: 3, minSize: 2})
 	if pool.PoolID <= 0 {
 		t.Fatal("owned load pool", pool)
 	}
