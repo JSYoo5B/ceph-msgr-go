@@ -232,6 +232,7 @@ class Rules(unittest.TestCase):
         for step in reads:
             self.assertIn("artifact-ids: ${{ steps.upload.outputs.artifact-id }}", step)
             self.assertIn("digest-mismatch: error", step)
+            self.assertIn("skip-decompress: true", step)
             self.assertIn("merge-multiple: true", step)
             self.assertIn("path: ${{ runner.temp }}/saved", step)
         self.assertNotIn("if:", reads[0])
@@ -246,19 +247,23 @@ class Rules(unittest.TestCase):
             self.assertEqual(steps[steps.index(first) + 2], retry)
             script = wait.split("run: |\n", 1)[1]
             with tempfile.TemporaryDirectory() as directory:
-                for extracted in (False, True):
-                    if extracted:
-                        Path(directory, "saved").mkdir()
-                    # A failed digest check leaves extracted files. Never
-                    # let another download overwrite them and pass.
+                saved = Path(directory, "saved")
+                for state in ("missing", "empty", "downloaded"):
+                    if state == "empty":
+                        saved.mkdir()
+                    if state == "downloaded":
+                        saved.mkdir(exist_ok=True)
+                        (saved / ".partial").touch()
                     result = subprocess.run(["bash", "-e", "-c", 'sleep() { echo "$1"; }\n' + script],
                                             env={"RUNNER_TEMP": directory}, capture_output=True, text=True)
-                    self.assertEqual(result.returncode == 0, not extracted)
-                    self.assertEqual(str(delay) in result.stdout.splitlines(), not extracted)
+                    self.assertEqual(result.returncode == 0, state != "downloaded", state)
+                    self.assertEqual(str(delay) in result.stdout.splitlines(), state != "downloaded")
+                self.assertTrue((saved / ".partial").exists())
         # The last read and the content check must both fail the job on error.
         self.assertEqual(steps[-2], reads[-1])
         self.assertNotIn("if:", steps[-1])
-        self.assertIn('native_results.py "$JOB" "$RUNNER_TEMP/saved/results.json"', steps[-1])
+        self.assertIn("DIGEST: ${{ steps.upload.outputs.artifact-digest }}", steps[-1])
+        self.assertIn('native_results.py "$JOB" "$RUNNER_TEMP/saved" "$DIGEST"', steps[-1])
 
     def test_attempts_preserve_diagnostics_and_only_new_results_are_counted(self):
         action = (ROOT / ".github/actions/run-tests/action.yml").read_text()
