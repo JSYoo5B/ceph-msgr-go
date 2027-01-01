@@ -1008,23 +1008,23 @@ func (c *fixtureCluster) finishMDSCephFS(ctx context.Context) error {
 	defer stop()
 	receipt := mdsCephFSCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt))
 	nativeName, pushName := "mds-cephfs-native-"+s.token, "mds-cephfs-push-native-"+s.token
 	// A journal pause left on a still-mapped armed incarnation is lifted
 	// first: until then every journaled operation, including the session
 	// open of a native readback mount, would wait on it.
 	restore, cancel := context.WithTimeout(ctx, mdsRestoreBound)
 	c.finishMDSCephFSJournalPause(restore, &receipt, fail)
+	cancel()
 	// The recall overrides are restored next: they are independent of any
 	// session and must not outlive the acceptance.
+	restore, cancel = context.WithTimeout(ctx, mdsRestoreBound)
 	c.finishMDSCephFSPushConfig(restore, &receipt, fail)
 	cancel()
 	if x.baselineReady {

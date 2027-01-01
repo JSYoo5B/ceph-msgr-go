@@ -1937,15 +1937,13 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 	if receipt.Runtime == nil {
 		receipt.Runtime = []*mdsCephFSRanksRuntime{}
 	}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt))
 	if x.baselineReady {
 
 		c.waitRanksTopology(ctx, &receipt, fail)

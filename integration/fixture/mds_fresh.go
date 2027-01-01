@@ -539,20 +539,20 @@ const (
 	mdsRestoreBound    = 90 * time.Second
 	mdsCheckBound      = 45 * time.Second
 	mdsIdentityBound   = 4 * identityRemoveBound
-	mdsMetadataBound   = mdsRestoreBound + 3*30*time.Second + 2*mdsCheckBound
+	mdsMetadataBound   = 2*mdsRestoreBound + 3*30*time.Second + 2*mdsCheckBound
 	// Runtime, OSD drop and blocklist repair each have their own window.
 	// Resolve the owned OSD before its restart wait.
 	mdsDataRestartBound = mdsCheckBound + mdsCephFSDataOSDRestartWait
 	mdsDataBound        = 3*mdsRestoreBound + mdsDataRestartBound + mdsReaderBound + mdsCheckBound
 	mdsReaderBound      = mdsCephFSDataReaderTimeout + 15*time.Second
 	mdsPinBound         = 3 * 30 * time.Second // read, restore, verify
-	mdsRankBound        = time.Minute + mdsRestoreBound + 2*mdsCheckBound
+	mdsRankBound        = time.Minute + 2*mdsRestoreBound + 2*mdsCheckBound
 )
 
 func (p profile) mdsFinishBudget() time.Duration {
 	budget := mdsFreshFinishBase
 	if p.mdsSessions {
-		budget += 2*mdsRestoreBound + 2*mdsCheckBound + identityRemoveBound
+		budget += 4*mdsRestoreBound + 2*mdsCheckBound + identityRemoveBound
 	}
 	if p.mdsCephFS {
 		budget += mdsMetadataBound + mdsIdentityBound
@@ -596,8 +596,8 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 	s.cleanupAttempted = true
 	receipt := freshCleanup{Source: c.profile.release().Commit, Token: s.token, FSID: c.profile.fsid, FSName: s.name, FSCID: s.oracle.FSCID, MetadataPool: s.oracle.MetadataPool, DataPools: s.oracle.DataPools, Attempted: true, RemovePending: true}
 	if err := writeMDSFreshJSON(s.out, "mds-fresh-cleanup.json", receipt); err != nil {
+		// Keep the failure and still remove resources this scope owns.
 		s.cleanupErr = err
-		return err
 	}
 	// Owned session mutations, blocklist entries and their identity are
 	// reconciled while the MDS still exists. Their failure is reported but does
@@ -618,7 +618,7 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 
 	fsErr := c.removeFreshFilesystem(ctx, &receipt)
 	identityErr := c.removeFreshIdentities(ctx, &receipt)
-	removeErr := errors.Join(sessionsErr, fsErr, identityErr)
+	removeErr := errors.Join(s.cleanupErr, sessionsErr, fsErr, identityErr)
 	receipt.Completed = removeErr == nil
 	if removeErr != nil {
 		receipt.Error = removeErr.Error()

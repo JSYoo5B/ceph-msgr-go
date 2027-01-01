@@ -1073,13 +1073,13 @@ func (c *fixtureCluster) finishMDSSessions(ctx context.Context) error {
 		return nil
 	}
 	parent := ctx
-	ctx, stop := context.WithTimeout(parent, mdsRestoreBound+2*mdsCheckBound)
+	var errs []error
+	ctx, stop := context.WithTimeout(parent, 3*mdsRestoreBound+2*mdsCheckBound)
 	defer stop()
 	receipt := mdsSessionsCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, BaselineMap: x.baseline.Map, RemovedBlocklist: []mdsSessionsBlock{}, UnownedBlocklist: []mdsSessionsBlock{}}
 	if err := writeMDSFreshJSON(x.out, "mds-sessions-cleanup.json", receipt); err != nil {
-		return err
+		errs = append(errs, err)
 	}
-	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
@@ -1090,10 +1090,14 @@ func (c *fixtureCluster) finishMDSSessions(ctx context.Context) error {
 		// refuse outside edits; a confirmed restore is a no-op.
 		var err error
 		if x.deferStale != nil {
-			err = x.deferStale.Restore(ctx)
+			call, cancel := context.WithTimeout(ctx, mdsRestoreBound)
+			err = x.deferStale.Restore(call)
+			cancel()
 		}
 		if x.timeouts != nil {
-			err = errors.Join(err, x.timeouts.Restore(ctx))
+			call, cancel := context.WithTimeout(ctx, mdsRestoreBound)
+			err = errors.Join(err, x.timeouts.Restore(call))
+			cancel()
 		}
 		fail(err)
 	}

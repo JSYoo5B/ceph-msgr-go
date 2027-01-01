@@ -1871,21 +1871,22 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 	defer stop()
 	receipt := mdsCephFSCompletionCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Runtime: x.runtime, Central: x.central,
 		Restarts: x.restarts, ResidualSessions: []mdsSessionsNative{}, mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-completion-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-completion-cleanup.json", receipt))
 	if !x.baselineReady {
 		receipt.ConfigRestored, receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.BlocklistRestored = true, true, true, true
 		receipt.NamespaceNote = "preparation ended before any owned mutation was possible"
 	} else {
-		gid := c.restoreCompletionSettings(ctx, &receipt, fail)
-		sessions, _, err := c.mdsCephFSCompletionSessions(ctx)
+		settings, cancel := context.WithTimeout(ctx, time.Minute+mdsRestoreBound)
+		gid := c.restoreCompletionSettings(settings, &receipt, fail)
+		cancel()
+		checks, stopChecks := context.WithTimeout(ctx, 2*mdsCheckBound)
+		sessions, _, err := c.mdsCephFSCompletionSessions(checks)
 		fail(err)
 		goPresent := false
 		for _, session := range sessions {
@@ -1907,7 +1908,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 			receipt.NamespaceNote = "daemon settings were not restored; native readback skipped"
 		default:
 			path, _ := x.plan.path("dir")
-			_, native, err := c.mdsCephFSCompletionRunNative(ctx, "stat", path)
+			_, native, err := c.mdsCephFSCompletionRunNative(checks, "stat", path)
 			fail(err)
 			if err == nil {
 				receipt.Namespace, receipt.NamespaceChecked, receipt.NamespaceRestored = &native, true, !native.Stat.Exists
@@ -1916,6 +1917,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 				}
 			}
 		}
+		stopChecks()
 		blocks, err := c.mdsSessionsBlocklist(ctx)
 		fail(err)
 		if err == nil {
