@@ -144,7 +144,7 @@ Daemon roles have their own entry points.
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
-`min_mon_release >= 18`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
+`min_mon_release >= 17`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries
@@ -168,6 +168,21 @@ go doc github.com/JSYoo5B/ceph-msgr-go/daemon/presence
 
 For role-specific limits and native observations, read the package docs
 for `daemon/mon`, `daemon/mgr`, `daemon/osd` and `daemon/mds`.
+
+### Client upgrades
+
+`min_mon_release` describes the MONs. While older OSDs can still serve a
+pool, choose request v8 as described in [OSD request profiles](SPEC.md#osd-request-profiles).
+To change that choice or opt in to CephFS CHARMAP, call `control.Dial`
+again. A map update leaves those options unchanged.
+
+After MGR failover, use `WaitMgrReady` and reopen any service registration
+that ended. For an MDS rank replacement, open the new connection and pass
+the lost session and retained state to `ReconnectSession`. Check
+`PeerSupported()` on that connection and the new OPEN's CephFS features.
+If the replacement lacks SERVER_REEF, an fscrypt resend or pending flush
+fails the whole batch with `ceph.ErrRelease` before transmission. Resolve
+any uncertain outcome before retrying.
 
 ## Verified platforms and profiles
 
