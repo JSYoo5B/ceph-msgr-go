@@ -212,6 +212,9 @@ func admitProfile(p profile, getenv func(string) string) (profile, error) {
 			}
 		}
 	}
+	if err := p.checkUpgrade(); err != nil {
+		return profile{}, err
+	}
 	oldest, err := p.checkReleases()
 	if err != nil {
 		return profile{}, err
@@ -786,6 +789,9 @@ func (p profile) testEnvironment(controlDir, proxy string) map[string]string {
 	if p.rbdBase {
 		result["CEPH_MSGR_RBD_BASE_IDENTITY"] = p.rbdBaseIdentity
 		result["CEPH_MSGR_RBD_BASE_KEY_FILE"] = filepath.Join(controlDir, "rbd-base.key")
+	}
+	if p.rolling() {
+		result["CEPH_MSGR_ROLLING_TO"] = p.input(upgradeCeph)
 	}
 	return result
 }

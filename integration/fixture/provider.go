@@ -25,6 +25,7 @@ import (
 // The provider owns daemons and topology; the adapter owns only the native
 // oracle/test client and the IPC directory. No daemon entrypoint is replaced.
 type fixtureCluster struct {
+	upgrade   *rollingUpgrade
 	fullFSMap fullFSMapScope
 	testcontainers.Container
 	cluster    *ceph.Container
@@ -170,6 +171,9 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 		<-c.leaseDone
 	}
 	restoreErr := c.restoreFeatures(ctx)
+	if c.upgrade != nil && c.upgrade.replacement != nil {
+		restoreErr = errors.Join(restoreErr, removeOwned(ctx, func(call context.Context) error { return c.upgrade.replacement.Terminate(call) }))
+	}
 	var clientErr, clusterErr error
 	if c.Container != nil {
 		clientErr = removeOwned(ctx, func(call context.Context) error { return c.Container.Terminate(call, opts...) })
@@ -296,7 +300,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 		// AUTH ticket when it resumes.
 		auth = 120 * time.Second
 	}
-	if p.admits(capOSDLongTickets) || p.admits(capPeeringFaults) {
+	if p.rolling() || p.admits(capOSDLongTickets) || p.admits(capPeeringFaults) {
 		// Placement and peering restarts can spend tens of seconds in native
 		// controls. A 12 s ticket leaves only 3 s at renewal, less than one
 		// 10 s MON setup attempt. Give both reclaim and OSD service proofs
@@ -399,7 +403,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	opts := []testcontainers.ContainerCustomizer{ceph.WithStartupTimeout(fixtureStartupTimeout), ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CephxCipher(p.keyType), ServiceCipher: ceph.CephxCipher(p.serviceCipher), MonTicketTTL: authTTL, ServiceTicketTTL: ttl}), ceph.WithConfigFile(cfgPath)}
 	boot := p.roleRelease(osdCeph)
 	delayedManagers := p.mgrCount == "2" && p.roleRelease(mgrCeph) != boot
-	if boot != p.release() {
+	if boot != p.release() || p.rolling() {
 		opts = append(opts, ceph.WithMonitorStorage(ceph.MonitorStorage{}.WithVolume()))
 	}
 	if mds := p.roleRelease(mdsCeph); mds != boot {
@@ -430,6 +434,9 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		}
 		clusterConfig = clusterConfig.WithOSDCount(topology.daemons).WithPoolDefaults(topology.poolSize, topology.poolMinSize)
 		storage := ceph.OSDStorage{}.WithObjectStore(ceph.OSDObjectStore(p.osdStore))
+		if p.rolling() {
+			storage = storage.WithVolume()
+		}
 		if size := fixtureOSDBlockSize(p); size != 0 {
 			storage = storage.WithBlockSize(size)
 		}
@@ -548,6 +555,9 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	}
 	var clients []byte
 	for _, entry := range all {
+		if p.rolling() && entry.name == "test" {
+			entry.caps.MDS = "allow r fsname=" + rollingFS
+		}
 		client, e := cluster.CreateClient(ctx, entry.name, entry.caps)
 		if e != nil {
 			return c, e
@@ -635,6 +645,11 @@ func (c *fixtureCluster) startControls(ctx context.Context, p profile, out strin
 	}
 	if p.osd {
 		if err = c.prepareOSD(ctx, out); err != nil {
+			return err
+		}
+	}
+	if p.rolling() {
+		if err = c.startRollingFS(ctx); err != nil {
 			return err
 		}
 	}
