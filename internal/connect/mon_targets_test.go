@@ -43,8 +43,26 @@ func TestMonitorTargetsPreferHealthyAdmittedTarget(t *testing.T) {
 func TestMonitorTargetsDeferFailedEndpointAcrossNonces(t *testing.T) {
 	const failed, other = "192.0.2.1:3300", "192.0.2.2:3300"
 	learned := ceph.Address{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort(failed), Nonce: 7}
-	targets, errs := MonTargets([]string{failed, other}, []ceph.Address{learned}, MonPreference{FailedEndpoint: failed})
+	targets, errs := MonTargets([]string{failed, other}, []ceph.Address{learned}, MonPreference{Failed: MonTarget{Endpoint: failed}})
 	if len(errs) != 0 || len(targets) != 3 || targets[0].Endpoint != other || targets[1].Endpoint != failed || targets[2].Address != learned {
+		t.Fatal(targets, errs)
+	}
+}
+
+func TestMonitorTargetsDeferResolvedIPv6Endpoint(t *testing.T) {
+	const seed = "[2001:0db8:0:0::1]:3300"
+	_, peer, err := SeedAddress(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	learned := peer
+	learned.Nonce = 7
+	other := peer
+	other.Endpoint = netip.MustParseAddrPort("[2001:db8::1]:3301")
+	pref := MonPreference{Failed: MonTarget{Endpoint: seed, Address: peer}}
+	targets, errs := MonTargets([]string{seed, "mon-b.example:3300"}, []ceph.Address{learned, other}, pref)
+	if len(errs) != 0 || len(targets) != 4 || targets[0].Endpoint != "mon-b.example:3300" ||
+		targets[1].Address != other || targets[2].Endpoint != seed || targets[3].Address != learned {
 		t.Fatal(targets, errs)
 	}
 }

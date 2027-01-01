@@ -112,8 +112,8 @@ type MonTarget struct {
 
 // MonPreference puts the healthy admitted target first or a failed endpoint last.
 type MonPreference struct {
-	Admitted       *MonTarget
-	FailedEndpoint string
+	Admitted *MonTarget
+	Failed   MonTarget // Original dial string and peer address returned by DialPeer.
 }
 
 // MonTargets returns the seeds, then the learned MonMap addresses. When the
@@ -123,8 +123,9 @@ type MonPreference struct {
 // setup timeout on an unreachable earlier seed while the rotating keys behind
 // the reclaim proof age (native Tentacle refuses a reclaim whose rotating AUTH
 // secret expired with -13). The other targets keep their order as fallbacks.
-// After daemon session loss, defer every target at that endpoint, including
-// learned addresses whose nonces differ from the seed.
+// After daemon session loss, defer the dial string and every target at the
+// resolved socket endpoint. A learned address can have a different nonce
+// or spelling. Keep each candidate's full identity for the next handshake.
 // Every attempt presents the same GlobalID and current AUTH ticket.
 func MonTargets(seeds []string, learned []ceph.Address, preference MonPreference) ([]MonTarget, []error) {
 	var failures []error
@@ -154,7 +155,10 @@ func MonTargets(seeds []string, learned []ceph.Address, preference MonPreference
 		switch {
 		case preference.Admitted != nil && t == *preference.Admitted:
 			return -1
-		case t.Endpoint == preference.FailedEndpoint:
+		case t.Endpoint == preference.Failed.Endpoint:
+			return 1
+		case t.Address.Endpoint.IsValid() && t.Address.Endpoint == preference.Failed.Address.Endpoint &&
+			t.Address.ScopeID == preference.Failed.Address.ScopeID:
 			return 1
 		}
 		return 0

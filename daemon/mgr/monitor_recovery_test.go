@@ -506,3 +506,65 @@ func TestDaemonMonitorRefusalRecovery(t *testing.T) {
 		})
 	}
 }
+
+// resolvedMonitorConn supplies the numeric peer address a TCP dial would
+// return for a hostname seed. The fake MON otherwise uses net.Pipe.
+type resolvedMonitorConn struct {
+	net.Conn
+	peer netip.AddrPort
+}
+
+func (c resolvedMonitorConn) RemoteAddr() net.Addr { return net.TCPAddrFromAddrPort(c.peer) }
+
+func TestDaemonReconnectDefersSeedAndLearnedAddress(t *testing.T) {
+	const first, second = "192.0.2.1:3300", "192.0.2.2:3300"
+	for _, seed := range []string{first, "mon-a.example:3300"} {
+		t.Run(seed, func(t *testing.T) {
+			f := daemontest.NewFakeMon(t)
+			opts := mgrOptions(f)
+			opts.Monitors = []string{seed}
+			dial := opts.DialContext
+			var calls atomic.Int32
+			opts.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+				switch calls.Add(1) {
+				case 1:
+					if endpoint != seed {
+						t.Errorf("initial dial to %s, want %s", endpoint, seed)
+					}
+					conn, err := dial(ctx, network, endpoint)
+					if err != nil {
+						return nil, err
+					}
+					return resolvedMonitorConn{conn, netip.MustParseAddrPort(first)}, nil
+				case 2:
+					if endpoint != second {
+						t.Errorf("first reconnect to %s, want %s", endpoint, second)
+					}
+				}
+				return dial(ctx, network, endpoint)
+			}
+			d, err := Dial(daemontest.Bounded(t), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanuptest.Close(d)
+			mon := f.Next(t)
+			learned := []ceph.Address{
+				{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort(first), Nonce: 7},
+				{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort(second)},
+				{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3300")},
+			}
+			if err := mon.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.Fsid, learned, 2, 0)}); err != nil {
+				t.Fatal(err)
+			}
+			waitDaemon(t, d, func(s State) bool { return s.Monitor.MapEpoch == 2 })
+			if err := mon.Conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s := waitDaemon(t, d, func(s State) bool { return s.Monitor.Ready && s.Monitor.Generation > 1 })
+			if calls.Load() != 2 || s.Identity.GlobalID != 4242 {
+				t.Fatal("did not reclaim identity on the first reconnect", calls.Load(), s.Identity)
+			}
+		})
+	}
+}

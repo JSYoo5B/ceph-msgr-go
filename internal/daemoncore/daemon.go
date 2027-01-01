@@ -168,7 +168,7 @@ type Daemon struct {
 
 	mon           *messenger.Session
 	monReady      bool
-	monEndpoint   string
+	monTarget     connect.MonTarget
 	monGeneration uint64
 	sessions      map[*messenger.Session]struct{}
 	pending       []daemonAuthRequest
@@ -449,9 +449,9 @@ func (d *Daemon) Context() context.Context { return d.ctx }
 func (d *Daemon) targets() []connect.MonTarget {
 	d.mu.Lock()
 	learned := append([]ceph.Address(nil), d.monMap.Addresses...)
-	previous := d.monEndpoint
+	previous := d.monTarget
 	d.mu.Unlock()
-	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonPreference{FailedEndpoint: previous})
+	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonPreference{Failed: previous})
 	return targets
 }
 
@@ -539,7 +539,8 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	generation = d.monGeneration
 	admission.Session, admission.Generation = s, generation
 	old := d.mon
-	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.Endpoint, nil
+	d.mon, d.monReady, d.pending = s, false, nil
+	d.monTarget = connect.MonTarget{Endpoint: target.Endpoint, Address: address}
 	d.monInbound, d.monFeatures = delivery.Queue, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: daemon MON session replaced"))
 	d.startLocked(s)
