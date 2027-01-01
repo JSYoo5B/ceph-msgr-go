@@ -55,7 +55,7 @@ func (p *osdScript) serve(c net.Conn, reported ceph.Address) error {
 		}
 		result := ceph.Result{Data: []byte("output")}
 		if seq == 2 {
-			result = ceph.Result{Code: -13, Message: "denied"}
+			result = ceph.Result{Code: -cephEACCES, Message: "denied"}
 		}
 		reply, err := command.CommandReplyFor(m.Type, m.Transaction, result, 4096)
 		if err != nil {
@@ -141,7 +141,7 @@ func TestMGROSDSessionCarriesCommands(t *testing.T) {
 	}
 	got, err = s.PGCommand(ctx, pg, query)
 	var denied *ceph.CommandError
-	if !errors.As(err, &denied) || denied.Code != -13 || got.Code != -13 || got.Message != "denied" || got.Submission.Transaction != 2 || got.Submission.PG == nil || *got.Submission.PG != pg {
+	if !errors.As(err, &denied) || denied.Code != -cephEACCES || got.Code != -cephEACCES || got.Message != "denied" || got.Submission.Transaction != 2 || got.Submission.PG == nil || *got.Submission.PG != pg {
 		t.Fatal(got, err)
 	}
 	got, err = s.Command(ctx, local)
