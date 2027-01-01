@@ -6,16 +6,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The pending-append cells extend the held-request cells of
@@ -392,9 +393,6 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(s.mode)
 	separate := erasure || multi
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	headerRoute := s.route(t, s.header)
 	watchRequest := s.request(headerRoute)
@@ -630,7 +628,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		if route.Primary != h.Primary && (!multi || i != 1 || route.Primary != h.Multi.SecondPrimary) && (!three || i != 2 || route.Primary != h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
-		req := s.request(route, classOp("journal", "append", osd.CallWrite, inputs[i]))
+		req := s.request(route, rbdJournalClassOp("journal", "append", osd.CallWrite, inputs[i]))
 		req.MapEpoch = c.NamedEpoch
 		req.ModificationTime = s.now()
 		return route, req
@@ -809,7 +807,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 			s.native(t, "observe-answered")
 			s.judge(t, "observe-answered")
-			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
+			s.send(t, nil, s.gid, "lock_unlock", s.header, rbdJournalClassOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 			s.unlocked()
 			s.done("unlock")
 			reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)

@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -25,6 +18,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const (
@@ -129,26 +128,9 @@ type nativeRBDWrite struct {
 }
 
 type nativeRBDWriteResult struct {
-	Source    string             `json:"source_commit"`
-	Token     string             `json:"token"`
-	RequestID int64              `json:"request_id"`
-	Action    string             `json:"action"`
-	Plan      nativeRBDWritePlan `json:"plan"`
-	Native    *nativeRBDWrite    `json:"native"`
-	Process   *struct {
-		Stdout, Stderr []byte
-		ExitCode       int
-		TimedOut       bool
-	} `json:"native_process"`
-	Mutation *struct {
-		Kind      string `json:"kind"`
-		RequestID int64  `json:"request_id"`
-		ReadOnly  bool   `json:"read_only"`
-		State     string `json:"state"`
-	} `json:"mutation"`
-	Complete  bool   `json:"complete"`
-	Error     string `json:"error"`
-	ElapsedMS int64  `json:"elapsed_ms"`
+	rbdReceipt
+	Plan   nativeRBDWritePlan `json:"plan"`
+	Native *nativeRBDWrite    `json:"native"`
 }
 
 type nativeRBDWriteState struct {
@@ -615,30 +597,9 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	if err := readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
-	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	oracle := readRBDOracle(t, dir, false)
+	token, identity := oracle.Token, oracle.ClientIdentity
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -669,13 +630,8 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	var plan nativeRBDWritePlan
 	native := func(t *testing.T, action string) nativeRBDWriteResult {
 		t.Helper()
-		receipt := filepath.Join(dir, "rbd-write-"+action+".json")
-		if err := os.Remove(receipt); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if err := testcluster.RequestControl(ctx, dir, "rbd-write", "rbd-write-completed", token, action); err != nil {
-			t.Fatal("native RBD write", action, err)
-		}
+		receipt := clearRBDReceipt(t, dir, "write", action)
+		requestRBDAction(t, ctx, dir, "write", token, action)
 		var result nativeRBDWriteResult
 		if err := readMDSFreshJSON(receipt, &result); err != nil {
 			t.Fatal(err)
@@ -685,14 +641,12 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	checkNative := func(t *testing.T, action string, result nativeRBDWriteResult) *nativeRBDWrite {
 		t.Helper()
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-write-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != strings.HasPrefix(action, "observe-") ||
-			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil ||
+		if !result.matches("write", token, action, strings.HasPrefix(action, "observe-"), 0) || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != oracle.Pool.ID ||
 			(plan.Image != "" && !reflect.DeepEqual(result.Plan, plan)) {
 			t.Fatal("native RBD write receipt differs", action, result.Error)
 		}
-		evidence.NativeActions = append(evidence.NativeActions, rbdNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID, ElapsedMS: result.ElapsedMS, StderrBytes: len(result.Process.Stderr)})
+		evidence.NativeActions = append(evidence.NativeActions, result.evidence(n.NativeGlobalID))
 		return n
 	}
 	setupResult := native(t, "setup")
@@ -730,35 +684,9 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	snapshot := setup.Snapshots[0]
 	evidence.Image, evidence.SnapshotID = plan.Image, snapshot.ID
 
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		p, err := recoveryObjectPlacement(ctx, c, plan.Pool, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != oracle.Pool.ID || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
-	request := func(r rbdRoute, ops ...osd.Operation) osd.Request {
-		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
-	}
+	router := newRBDRouter(t, ctx, c, map[int64]string{oracle.Pool.ID: plan.Pool})
+	defer router.close()
+	route := router.inPool(oracle.Pool.ID)
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdWriteRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
@@ -807,15 +735,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	// a successful mutation also carries ONDISK and a user version.
 	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
 		t.Helper()
-		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
-			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
-			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
-		}
-	}
-	now := func() osd.Time {
-		t := time.Now()
-		return osd.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
+		checkRBDReply(t, gid, r, reply, code, mutation)
 	}
 	// call sends one CALL alone in its request. Write-mode methods carry a
 	// modification time as librados would, and no SnapContext: librbd sends
@@ -824,9 +744,9 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		t.Helper()
 		r, o := route(t, object)
 		op := osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
-		req := request(r, op)
+		req := rbdRequest(r, op)
 		if mode == osd.CallWrite {
-			req.ModificationTime = now()
+			req.ModificationTime = rbdNow()
 		}
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
@@ -844,7 +764,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	}
 	listWatchers := func(t *testing.T, label string, r rbdRoute, o *osd.Connection) []cephosd.Watcher {
 		t.Helper()
-		req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
+		req := rbdRequest(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err != nil {
@@ -922,7 +842,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		listSnaps := func(t *testing.T, label string, i int, into map[string]any) {
 			t.Helper()
 			r, o := route(t, objectNames[i])
-			req := request(r, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
+			req := rbdRequest(r, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
 			reply, err := o.Request(ctx, req)
 			record(fmt.Sprintf("%s_%d", label, i), r, req, reply, err)
 			m := models[uint64(i)]
@@ -973,10 +893,10 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 				chunk := data[consumed : consumed+length]
 				consumed += length
 				r, o := route(t, objectNames[number])
-				req := request(r,
+				req := rbdRequest(r,
 					osd.Operation{Code: osd.SetAllocHint, Flags: osd.FailOK, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
 					osd.Operation{Code: osd.Write, Offset: offset, Length: length, Data: chunk})
-				req.SnapContext, req.ModificationTime = osd.SnapContext{Sequence: snapc.Sequence, Snapshots: slices.Clone(snapc.Snapshots)}, now()
+				req.SnapContext, req.ModificationTime = osd.SnapContext{Sequence: snapc.Sequence, Snapshots: slices.Clone(snapc.Snapshots)}, rbdNow()
 				reply, err := o.Request(ctx, req)
 				label := fmt.Sprintf("go_write_%d_%d", number, offset)
 				record(label, r, req, reply, err)
@@ -1011,7 +931,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		for _, label := range []string{"head", "snapshot"} {
 			for i, name := range objectNames {
 				r, o := route(t, name)
-				req := request(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
+				req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
 				image := expectedHead
 				if label == "snapshot" {
 					req.ReadSnapshot, image = snapc.Sequence, setupViews["image_snap"]
@@ -1128,7 +1048,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		}
 		// librbd's ManagedLock takes the lock with its header watch handle in
 		// the cookie; the Go watch handle is its cookie.
-		watchRequest := request(r)
+		watchRequest := rbdRequest(r)
 		watchRequest.Operations = nil
 		w, reply, err := o.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 		record("lock_watch_register", r, watchRequest, reply, err)
@@ -1142,7 +1062,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 			defer stop()
 			if lockSent && !unlocked {
 				// A compensating unlock, never a repeated lock.
-				req := request(r, osd.Operation{Code: osd.Call, Data: rbdLockUnlockInput(cookie), Class: osd.ClassInput{Class: "lock", Method: "unlock", Mode: osd.CallWrite, MaxOutputBytes: 64}})
+				req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: rbdLockUnlockInput(cookie), Class: osd.ClassInput{Class: "lock", Method: "unlock", Mode: osd.CallWrite, MaxOutputBytes: 64}})
 				reply, err := o.Request(cleanup, req)
 				record("lock_unlock_cleanup", r, req, reply, err)
 				t.Log("cleanup unlock after a failure:", err)
@@ -1294,7 +1214,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		}
 		// Go notifies as librbd's ImageWatcher::notify_header_update does:
 		// NotifyMessage(HeaderUpdatePayload) with librbd's 5 s timeout.
-		notifyRequest := request(r)
+		notifyRequest := rbdRequest(r)
 		notifyRequest.Operations = nil
 		notifyStarted := time.Now()
 		n, reply, err := o.NotifyObject(ctx, notifyRequest, rbdHeaderUpdateNotify, osd.WatchOptions{TimeoutSeconds: 5})

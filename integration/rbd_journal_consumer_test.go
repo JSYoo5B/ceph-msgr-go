@@ -8,15 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDJournalConsumerIntegration has the Go client consume an image
@@ -276,15 +277,12 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	r, x := s.record, s.record.Consumer
 	ctx := s.ctx
 	x.Phases, x.Reads, x.GoEntries = map[string]*rbdJournalConsumerPhase{}, map[string][]rbdJournalTrimRead{}, map[string][]rbdJournalPosition{}
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	headerRoute := s.route(t, s.journalHeader)
 	conn := s.connect(t, headerRoute)
 	call := func(t *testing.T, label, method string, mode osd.CallMode, input []byte) (osd.Reply, rbdLockOwnerLossAttempt) {
 		t.Helper()
 		route := s.route(t, s.journalHeader)
-		req := s.request(route, classOp("journal", method, mode, input))
+		req := s.request(route, rbdJournalClassOp("journal", method, mode, input))
 		if mode == osd.CallWrite {
 			req.ModificationTime = s.now()
 		}
@@ -414,7 +412,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 			input  []byte
 		}{{rbdJournalExecMinimum, "get_minimum_set", nil}, {rbdJournalExecActive, "get_active_set", nil}, {rbdJournalExecClients, "client_list", rbdJournalClientListInput()}, {rbdJournalExecImage, "get_client", rbdString("")},
 			{rbdJournalExecGo, "get_client", rbdString(s.plan.GoClient)}, {rbdJournalExecOracle, "get_client", rbdString(s.plan.OracleClient)}} {
-			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
+			req := s.request(route, rbdJournalClassOp("journal", c.method, osd.CallRead, c.input))
 			reply, err := conn.Request(ctx, req)
 			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
 			s.keep(label, route, req, reply, err)

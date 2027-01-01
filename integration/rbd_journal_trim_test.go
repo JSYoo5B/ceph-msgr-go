@@ -7,16 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // TestCephRBDJournalTrimIntegration fills an object set of an image journal
@@ -277,9 +278,6 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 	r, ol, x := s.record, s.record.OwnerLoss, s.record.Trim
 	ctx := s.ctx
 	x.SoftMax, x.Reads = s.softMax, map[string][]rbdJournalTrimRead{}
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	object := func(n uint64) string { return s.prefix + strconv.FormatUint(n, 10) }
 	tag := s.entry.Tag
 	// The journal objects as the subject builds them, from the bytes native
@@ -323,7 +321,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 			}
 			label := fmt.Sprintf("journal_append_%d_object_%d", i, n)
 			route := s.route(t, object(n))
-			req := s.request(route, classOp("journal", "append", osd.CallWrite, append(rbdLE64(s.softMax), rbdJournalBL(data)...)))
+			req := s.request(route, rbdJournalClassOp("journal", "append", osd.CallWrite, append(rbdLE64(s.softMax), rbdJournalBL(data)...)))
 			req.ModificationTime = s.now()
 			reply, err := s.conn.Request(ctx, req)
 			s.keep(label, route, req, reply, err)
@@ -339,7 +337,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 				t.Fatalf("Go %s: not applied and not the one known overflow of object set 0; nothing is sent again: %+v", label, outcome)
 			}
 			// JournalRecorder closes the full set and moves to the next one.
-			reply = s.send(t, s.conn, s.gid, "journal_set_active_set_1", s.journalHeader, classOp("journal", "set_active_set", osd.CallWrite, rbdLE64(1)))
+			reply = s.send(t, s.conn, s.gid, "journal_set_active_set_1", s.journalHeader, rbdJournalClassOp("journal", "set_active_set", osd.CallWrite, rbdLE64(1)))
 			attempt := rbdLockOwnerLossOutcome("journal_set_active_set_1", reply, nil)
 			x.ActiveSet = &attempt
 			notify(t, "journal_notify_active_set")
@@ -382,7 +380,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		committed = append(committed, rbdJournalEntry{Object: e.Object, Tag: e.Tag, EntryID: e.EntryTID})
 	}
 	x.CommitPositions = rbdJournalCommitPosition(s.imagePositions, committed, s.splay)
-	reply := s.send(t, s.conn, s.gid, "client_commit_image", s.journalHeader, classOp("journal", "client_commit", osd.CallWrite, append(rbdString(""), rbdJournalPositionsEncode(x.CommitPositions)...)))
+	reply := s.send(t, s.conn, s.gid, "client_commit_image", s.journalHeader, rbdJournalClassOp("journal", "client_commit", osd.CallWrite, append(rbdString(""), rbdJournalPositionsEncode(x.CommitPositions)...)))
 	attempt := rbdLockOwnerLossOutcome("client_commit_image", reply, nil)
 	x.Commit = &attempt
 	notify(t, "journal_notify_commit")
@@ -398,7 +396,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 			method string
 			input  []byte
 		}{{rbdJournalExecMinimum, "get_minimum_set", nil}, {rbdJournalExecActive, "get_active_set", nil}, {rbdJournalExecClients, "client_list", rbdJournalClientListInput()}, {rbdJournalExecImage, "get_client", rbdString("")}, {rbdJournalExecOracle, "get_client", rbdString(s.plan.OracleClient)}} {
-			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
+			req := s.request(route, rbdJournalClassOp("journal", c.method, osd.CallRead, c.input))
 			reply, err := o.Request(ctx, req)
 			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
 			s.keep(label, route, req, reply, err)

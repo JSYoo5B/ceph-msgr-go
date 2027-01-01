@@ -5,10 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +12,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The held-request journal cells run the lost-append-reply setup on three
@@ -534,9 +535,6 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 	r, e, h := s.record, s.entry, s.record.Held
 	ctx := s.ctx
 	gid := s.gid
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	headerRoute := s.route(t, s.header)
 	watchRequest := s.request(headerRoute)
 	watchRequest.Operations = nil
@@ -624,7 +622,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		appendConn = s.connect(t, targetRoute)
 	}
 	h.AppendConnection = s.dialOf(appendConn)
-	appendRequest := s.request(targetRoute, classOp("journal", "append", osd.CallWrite, s.appendInput))
+	appendRequest := s.request(targetRoute, rbdJournalClassOp("journal", "append", osd.CallWrite, s.appendInput))
 	if mode == rbdJournalVariantHeldPrimaryChange {
 		// Leave room to change the acting primary before advancing the map
 		// to the request's epoch.
@@ -694,7 +692,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 		s.native(t, "observe-answered")
 		s.judge(t, "observe-answered")
-		s.send(t, nil, gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
+		s.send(t, nil, gid, "lock_unlock", s.header, rbdJournalClassOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 		s.unlocked()
 		s.done("unlock")
 		reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)
@@ -841,9 +839,6 @@ func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest osd
 	t.Helper()
 	r, h := s.record, s.record.Held
 	ctx := s.ctx
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	before := int(s.dials.Load())
 	r.DialsBeforeClose = &before
 	// The connection to a killed OSD may report its loss on close.
@@ -862,7 +857,7 @@ func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest osd
 		t.Fatal("subject image header watch reconnect on the new primary", err)
 	}
 	s.done("watch_reconnected")
-	got := s.send(t, nil, s.gid, "lock_get_info_after", s.header, classOp("lock", "get_info", osd.CallRead, rbdLockGetInfoInput()))
+	got := s.send(t, nil, s.gid, "lock_get_info_after", s.header, rbdJournalClassOp("lock", "get_info", osd.CallRead, rbdLockGetInfoInput()))
 	info, err := decodeRBDLockInfo(got.Operations[0].Data)
 	if err != nil || len(info.Lockers) != 1 || info.Lockers[0].NameNumber != int64(s.gid) || info.Lockers[0].Cookie != r.LockCookie {
 		t.Fatal("the subject lost the image's exclusive lock", info, err)
@@ -874,7 +869,7 @@ func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest osd
 			h.WatcherAddress = fmt.Sprintf("%s/%d", watcher.Address.Endpoint, watcher.Address.Nonce)
 		}
 	}
-	s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
+	s.send(t, nil, s.gid, "lock_unlock", s.header, rbdJournalClassOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 	s.unlocked()
 	s.done("unlock")
 	reply, err = w2.Unwatch(ctx, headerRoute.Epoch)

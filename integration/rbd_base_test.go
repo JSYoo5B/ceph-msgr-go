@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,6 +17,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const (
@@ -130,6 +129,7 @@ type nativeRBD struct {
 }
 
 type nativeRBDOracle struct {
+	nativeRBDGroupOracle
 	Source string        `json:"source_commit"`
 	Token  string        `json:"token"`
 	FSID   string        `json:"fsid"`
@@ -513,18 +513,12 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD base fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	if err := readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle); err != nil {
-		t.Fatal(err)
-	}
+	oracle := readRBDOracle(t, dir, false)
 	plan, native := oracle.Plan, oracle.Native
-	token := oracle.Token
-	identity := os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || plan.Pool != "ceph-msgr-rbd-"+token || plan.Image != "ceph-msgr-image-"+token ||
-		oracle.Pool.Name != plan.Pool || oracle.Pool.Flags&1 != 0 || native.PoolID != oracle.Pool.ID || native.Action != "setup" || native.Token != token ||
-		identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+plan.Pool ||
+	token, identity := oracle.Token, oracle.ClientIdentity
+	if plan.Image != "ceph-msgr-image-"+token || native.PoolID != oracle.Pool.ID || native.Action != "setup" || native.Token != token ||
 		len(native.Snapshots) != 1 || len(native.ClassCalls) != rbdBaseExecCount || plan.Order != 16 || plan.Features != 1 {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
+		t.Fatal("native RBD base setup differs", oracle.Pool, identity)
 	}
 	snapshot := native.Snapshots[0]
 	views := map[string][]byte{}
@@ -534,21 +528,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	if len(views) != 4 || uint64(len(views["image_head"])) != plan.Size || uint64(len(views["image_snap"])) != plan.Size {
 		t.Fatal("native RBD binary views missing")
 	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	want, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != want {
-		t.Fatal("RBD base credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -571,35 +551,9 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			t.Error("RBD base evidence", err)
 		}
 	}()
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		p, err := recoveryObjectPlacement(ctx, c, plan.Pool, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != oracle.Pool.ID || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
-	request := func(r rbdRoute, ops ...osd.Operation) osd.Request {
-		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
-	}
+	router := newRBDRouter(t, ctx, c, map[int64]string{oracle.Pool.ID: plan.Pool})
+	defer router.close()
+	route := router.inPool(oracle.Pool.ID)
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
@@ -626,16 +580,13 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	// checkReply asserts request identity, the raw-hash PG echo and the epoch.
 	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
 		t.Helper()
-		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != c.Snapshot().GlobalID || reply.Submission.MapEpoch != r.Epoch ||
-			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 {
-			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch)
-		}
+		checkRBDReply(t, c.Snapshot().GlobalID, r, reply, code, false)
 	}
 	call := func(t *testing.T, label, object, method string, input []byte) ([]byte, osd.Reply) {
 		t.Helper()
 		r, o := route(t, object)
 		op := osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: "rbd", Method: method, Mode: osd.CallRead, MaxOutputBytes: 4096}}
-		req := request(r, op)
+		req := rbdRequest(r, op)
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err != nil {
@@ -757,7 +708,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				view = native.Objects[i].Snap
 			}
 			r, o := route(t, name)
-			req := request(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
+			req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
 			req.ReadSnapshot = snap
 			reply, err := o.Request(ctx, req)
 			record(fmt.Sprintf("read_%s_%d", label, i), r, req, reply, err)
@@ -821,7 +772,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			spans := append([]cephosd.Extent{{Offset: 0, Length: objectSize}}, holes...)
 			for j, span := range spans {
 				op := osd.Operation{Code: osd.SparseRead, Offset: span.Offset, Length: span.Length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 1 << 20}}
-				req := request(r, op)
+				req := rbdRequest(r, op)
 				reply, err := o.Request(ctx, req)
 				record(fmt.Sprintf("sparse_read_%d_%d", i, j), r, req, reply, err)
 				if err != nil {
@@ -869,7 +820,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				continue
 			}
 			r, o := route(t, name)
-			req := request(r, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
+			req := rbdRequest(r, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
 			reply, err := o.Request(ctx, req)
 			record(fmt.Sprintf("list_snaps_%d", i), r, req, reply, err)
 			if err != nil {
@@ -911,7 +862,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		r, o := route(t, header)
 		listWatchers := func(t *testing.T, label string) []cephosd.Watcher {
 			t.Helper()
-			req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
+			req := rbdRequest(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
 			reply, err := o.Request(ctx, req)
 			record(label, r, req, reply, err)
 			if err != nil {
@@ -923,7 +874,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		if watchers := listWatchers(t, "list_watchers_closed"); len(watchers) != 0 {
 			t.Fatal("header has watchers while no client has the image open", watchers)
 		}
-		watchRequest := request(r)
+		watchRequest := rbdRequest(r)
 		watchRequest.Operations = nil
 		w, reply, err := o.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 60})
 		record("watch_register", r, watchRequest, reply, err)

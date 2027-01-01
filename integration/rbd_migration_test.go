@@ -9,12 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -23,6 +17,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Test-only RBD migration encodings, restating the pinned
@@ -397,28 +396,10 @@ type nativeRBDMigration struct {
 }
 
 type nativeRBDMigrationResult struct {
-	Source    string                 `json:"source_commit"`
-	Token     string                 `json:"token"`
-	RequestID int64                  `json:"request_id"`
-	Action    string                 `json:"action"`
-	Plan      nativeRBDMigrationPlan `json:"plan"`
-	KnownIDs  map[string]string      `json:"known_ids"`
-	Native    *nativeRBDMigration    `json:"native"`
-	Process   *struct {
-		Stdout, Stderr []byte
-		ExitCode       int
-		TimedOut       bool
-	} `json:"native_process"`
-	Mutation *struct {
-		Kind      string `json:"kind"`
-		RequestID int64  `json:"request_id"`
-		Target    string `json:"target"`
-		ReadOnly  bool   `json:"read_only"`
-		State     string `json:"state"`
-	} `json:"mutation"`
-	Complete  bool   `json:"complete"`
-	Error     string `json:"error"`
-	ElapsedMS int64  `json:"elapsed_ms"`
+	rbdReceipt
+	Plan     nativeRBDMigrationPlan `json:"plan"`
+	KnownIDs map[string]string      `json:"known_ids"`
+	Native   *nativeRBDMigration    `json:"native"`
 }
 
 // rbdMigrationImageState is what the Go reads of one image established in
@@ -543,36 +524,9 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	var groupOracle nativeRBDGroupOracle
-	if err := errors.Join(readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle), readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &groupOracle)); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	second := groupOracle.SecondPool
-	if second == nil || second.Name != "ceph-msgr-rbd2-"+token || second.ID == oracle.Pool.ID || second.Flags&1 != 0 {
-		t.Fatal("native RBD oracle lacks the second owned pool", second)
-	}
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" ||
-		oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool+", profile rbd pool="+second.Name {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity, oracle.Caps)
-	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	oracle := readRBDOracle(t, dir, true)
+	token, identity, second := oracle.Token, oracle.ClientIdentity, oracle.SecondPool
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -608,23 +562,15 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 	var plan nativeRBDMigrationPlan
 	native := func(t *testing.T, action string, stderr ...string) *nativeRBDMigration {
 		t.Helper()
-		receipt := filepath.Join(dir, "rbd-migration-"+action+".json")
-		if err := os.Remove(receipt); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		begun := time.Now()
-		if err := testcluster.RequestControl(ctx, dir, "rbd-migration", "rbd-migration-completed", token, action); err != nil {
-			t.Fatal("native RBD migration", action, err)
-		}
+		receipt := clearRBDReceipt(t, dir, "migration", action)
+		begun := requestRBDAction(t, ctx, dir, "migration", token, action)
 		evidence.Timings["native_"+action] = time.Since(begun).String()
 		var result nativeRBDMigrationResult
 		if err := readMDSFreshJSON(receipt, &result); err != nil {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-migration-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly || result.Mutation.RequestID != result.RequestID ||
-			result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil || n.Action != action || n.RequestID != result.RequestID ||
+		if !result.matches("migration", token, action, false, 0) || n == nil || n.Action != action || n.RequestID != result.RequestID ||
 			n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != poolID || n.SecondPoolID != secondID || plan.Pool != "" && !reflect.DeepEqual(result.Plan, plan) {
 			t.Fatal("native RBD migration receipt differs", action, result.Error)
 		}
@@ -634,8 +580,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 		if plan.Pool == "" {
 			plan = result.Plan
 		}
-		evidence.NativeActions = append(evidence.NativeActions, rbdGroupNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID,
-			ElapsedMS: result.ElapsedMS, StderrLines: strings.Count(string(result.Process.Stderr), "\n")})
+		evidence.NativeActions = append(evidence.NativeActions, result.groupEvidence(n.NativeGlobalID))
 		return n
 	}
 	setup := native(t, "setup")
@@ -678,39 +623,9 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 		t.Fatal("native RBD migration writes differ from the plan")
 	}
 
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		name, owned := poolNames[pool]
-		if !owned {
-			t.Fatal("RBD migration object is outside the owned pools", pool, object)
-		}
-		p, err := recoveryObjectPlacement(ctx, c, name, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != pool || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
-	osdRequest := func(r rbdRoute, ops ...osd.Operation) osd.Request {
-		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
-	}
+	router := newRBDRouter(t, ctx, c, poolNames)
+	defer router.close()
+	route := router.route
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
@@ -737,10 +652,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 	}
 	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
 		t.Helper()
-		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
-			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 {
-			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch)
-		}
+		checkRBDReply(t, gid, r, reply, code, false)
 	}
 	// call sends one read-mode CALL alone in its request and requires the
 	// native result code n.Code; on success the output must equal native
@@ -751,7 +663,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 			t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
 		}
 		r, o := route(t, pool, object)
-		req := osdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
+		req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if n.Code != 0 {
@@ -914,7 +826,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 				for j, object := range view.Objects {
 					objectName := fmt.Sprintf("rbd_data.%s.%016x", v.ImageID, j)
 					r, o := route(t, pool, objectName)
-					req := osdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
+					req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
 					req.ReadSnapshot = view.SnapID
 					reply, err := o.Request(ctx, req)
 					record(fmt.Sprintf("%s_read_%s_%d", label, view.Label, j), r, req, reply, err)
@@ -1089,7 +1001,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 	watch := func(t *testing.T, label string, pool int64, header string, allowed []uint32, run func()) []rbdGroupNotification {
 		t.Helper()
 		wr, wo := route(t, pool, header)
-		req := osdRequest(wr)
+		req := rbdRequest(wr)
 		req.Operations = nil
 		w, reply, err := wo.WatchObject(ctx, req, osd.WatchOptions{TimeoutSeconds: 30})
 		record(label+"_watch_register", wr, req, reply, err)
