@@ -319,8 +319,10 @@ oldest recorded run per patch and flags cases that have never run.
 Record reads retained results from every attempt of the same workflow run.
 It compares the plan with the run's jobs across all attempts. A reused job
 keeps its start and end times, so its first appearance identifies the upload.
-Each new execution needs its own results. If the latest result of a planned
-job is missing or incomplete, Record leaves the ledger and checkpoint unchanged.
+Record also lists the run's artifacts independently of the download. If the
+latest result of a planned job or any retained, unrecorded result is missing
+or incomplete, Record leaves the ledger and checkpoint unchanged. A later
+pass cannot replace a missing report from an earlier upload.
 A recorded failure is a valid observation and keeps its retry priority.
 Record commits the last native attempt counted for that run in `attempts.json`
 alongside the ledger. Retrying Record alone recovers unpublished results.

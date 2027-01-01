@@ -274,6 +274,8 @@ class Rules(unittest.TestCase):
         self.assertIn("actions: read", record)
         self.assertIn("--paginate --slurp", record)
         self.assertIn("jobs?filter=all", record)
+        self.assertIn('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?', record)
+        self.assertIn('--uploads "$RUNNER_TEMP/uploads.json"', record)
         self.assertIn("PLAN: ${{ needs.plan.outputs.jobs }}", record)
         self.assertIn('--plan "$PLAN" --jobs "$RUNNER_TEMP/jobs.json"', record)
         self.assertIn('--run-id "$GITHUB_RUN_ID" --artifacts results', record)
