@@ -343,10 +343,9 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	fresh := func(label, name string, between func()) uint64 {
 		t.Helper()
 		old := registered(within(label+"-registered", 2*time.Minute, func(d nativeMgrDump) bool { return d.Available && d.ActiveName != name && registered(d, name) != 0 }), name)
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", name); err != nil {
+		if err := testcluster.StopManager(ctx, controlDir, name, stopped); err != nil {
 			t.Fatal("stop MGR", name, err)
 		}
-		stopped[name] = true
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
 		within(label+"-gone", 2*time.Minute, func(d nativeMgrDump) bool { return registered(d, name) == 0 })
 		between()

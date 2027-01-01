@@ -75,16 +75,22 @@ type StockManagers struct {
 	Stopped map[string]bool
 }
 
+// StopManager records a stock MGR for cleanup and requests its stop.
+// The fixture can act on a published request after the caller stops waiting.
+func StopManager(ctx context.Context, dir, name string, stopped map[string]bool) error {
+	stopped[name] = true
+	return ControlDaemon(ctx, dir, "stop", "mgr", name)
+}
+
 // Stop stops every stock daemon and fails the active last. Arrange Restart
 // before calling Stop so a partial stop is also cleaned up.
 func (m *StockManagers) Stop(t testing.TB, ctx context.Context, dir string, admin MonCommander) {
 	t.Helper()
 	m.Stopped = make(map[string]bool)
 	for _, name := range m.Names {
-		if err := ControlDaemon(ctx, dir, "stop", "mgr", name); err != nil {
+		if err := StopManager(ctx, dir, name, m.Stopped); err != nil {
 			t.Fatal("stop stock MGR", name, err)
 		}
-		m.Stopped[name] = true
 	}
 	for i := range m.Names {
 		name := m.Names[(i+1)%len(m.Names)]

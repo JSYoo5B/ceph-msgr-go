@@ -587,16 +587,14 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 		other := waitMgrDump(t, ctx, controlDir, "listener-restart-standby", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveGID == before.ActiveGID && len(d.Standbys) > 0
 		}).Standbys[0].Name
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", other); err != nil {
+		if err := testcluster.StopManager(ctx, controlDir, other, stopped); err != nil {
 			t.Fatal("stop standby MGR", other, err)
 		}
-		stopped[other] = true
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": other})
 		waitMgrDump(t, ctx, controlDir, "listener-restart-alone", func(d nativeMgrDump) bool { return len(d.Standbys) == 0 })
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", before.ActiveName); err != nil {
+		if err := testcluster.StopManager(ctx, controlDir, before.ActiveName, stopped); err != nil {
 			t.Fatal("stop active MGR", before.ActiveName, err)
 		}
-		stopped[before.ActiveName] = true
 		since := time.Now().Truncate(time.Millisecond)
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", before.ActiveName); err != nil {
 			t.Fatal("start active MGR", before.ActiveName, err)
