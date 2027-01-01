@@ -41,7 +41,7 @@ func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
 		}
 		result, err = call(ctx, ceph.Command{JSON: []byte(`{"prefix":"deny"}`)})
 		var serverError *ceph.CommandError
-		if result.Code != -13 || !errors.As(err, &serverError) || serverError.Code != -13 {
+		if result.Code != -cephEACCES || !errors.As(err, &serverError) || serverError.Code != -cephEACCES {
 			t.Fatal("server code lost", result, err)
 		}
 	}
@@ -148,5 +148,27 @@ func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 	c.core.Mu.Unlock()
 	if id != 100 {
 		t.Fatal("stale manager")
+	}
+}
+
+func TestMDSConnectionLimitBeforeDial(t *testing.T) {
+	for _, limit := range []int{-1, 0, 1, 1024, 1025} {
+		opts := mockOptions(t, 20, [16]byte{1})
+		opts.EnableMDS = true
+		opts.MaxMDSConnections = limit
+		err := normalizeOptions(&opts)
+		if limit < 0 || limit > 1024 {
+			if err == nil || err.Error() != "ceph: MaxMDSConnections must be between 1 and 1024" {
+				t.Fatalf("limit %d: %v", limit, err)
+			}
+			continue
+		}
+		want := limit
+		if limit == 0 {
+			want = 16
+		}
+		if err != nil || opts.MaxMDSConnections != want {
+			t.Fatalf("limit %d normalized to %d: %v", limit, opts.MaxMDSConnections, err)
+		}
 	}
 }

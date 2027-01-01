@@ -124,7 +124,7 @@ func TestLogWatchSourceGuardsAndCursorOverflow(t *testing.T) {
 	}
 	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-info", 0)
-	bad := message.Message{Type: 52, Version: 2, CompatVersion: 2, Front: []byte{0}}
+	bad := message.Message{Type: ceph.LogMessage, Version: 2, CompatVersion: 2, Front: []byte{0}}
 	if err := c.handleLog(new(messenger.Session), bad); err != nil {
 		t.Fatal("retired source was decoded before identity guard", err)
 	}

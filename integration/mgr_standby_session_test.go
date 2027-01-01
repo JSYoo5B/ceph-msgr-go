@@ -14,16 +14,15 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestCephMgrStandbySessionIntegration registers two scoped standbys.
 // A native config show must read back the option sent in the open before
 // and after stock failover. The first session carries two report periods.
-// The standby missing hostname must lose each connection even if configure
-// arrives first. See Ceph v20.2.4 src/mgr/DaemonServer.cc, src/mgr/Mgr.cc
-// and src/mon/MgrMonitor.cc.
+// The standby missing hostname must lose three consecutive sessions while
+// the configured standby remains live. Disconnects alone cannot distinguish
+// missing metadata from a transient delay loading it.
 //
 //spec:live MGR daemon messages
 //ceph:cluster osd=1 capabilities=mgr-daemon-control
@@ -62,6 +61,9 @@ func TestCephMgrStandbySessionIntegration(t *testing.T) {
 		}
 		select {
 		case <-refused.Done():
+			if !standbyControlAlive(ctx.Err(), s.Err(), refused.Err()) {
+				t.Fatal("missing isolated disconnect", ctx.Err(), s.Err(), refused.Err())
+			}
 			t.Logf("standby without hostname attempt %d ended: %v", i+1, refused.Err())
 		case <-time.After(10 * time.Second):
 			t.Fatal("standby without hostname stayed connected")
@@ -123,18 +125,15 @@ func registerStandby(t *testing.T, ctx context.Context, admin *control.Client, s
 	name := fmt.Sprintf("gostandby%d", time.Now().UnixNano())
 	entity := "mgr." + name
 	base := integrationOptions(t)
-	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
-	if err != nil {
-		t.Fatal("scoped MGR credential", err)
-	}
+	base.Monitors = []string{seed}
+	opts, remove := scopedManagerOptions(t, ctx, admin, base, entity, ttl)
+	t.Cleanup(remove)
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
-		defer adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "mgr fail", "who": name})
 	})
-	base.Monitors = []string{seed}
-	d, err := mgr.Dial(ctx, mgr.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode, ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: base.DialContext})
+	d, err := mgr.Dial(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,4 +218,8 @@ func observeStandbyOpen(t *testing.T, ctx context.Context, admin *control.Client
 	}
 	t.Fatal("stock MGR never accepted standby open")
 	return nil
+}
+
+func standbyControlAlive(ctxErr, controlErr, ended error) bool {
+	return ctxErr == nil && controlErr == nil && ended != nil
 }

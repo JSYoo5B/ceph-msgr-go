@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -27,7 +28,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 				code := int32(0)
 				m.Data = []byte(adminDescriptionsExample)
 				if denied.Load() {
-					code, m.Data = -13, []byte("raw admin refusal\n")
+					code, m.Data = -cephEACCES, []byte("raw admin refusal\n")
 				}
 				e.U32(uint32(code))
 				e.String("admin status")
@@ -57,7 +58,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 				}
 				if reject {
 					var server *ceph.CommandError
-					if !errors.As(err, &server) || server.Code != -13 || response.Code != -13 || !bytes.Equal(response.Data, []byte("raw admin refusal\n")) {
+					if !errors.As(err, &server) || server.Code != -cephEACCES || response.Code != -cephEACCES || !bytes.Equal(response.Data, []byte("raw admin refusal\n")) {
 						t.Fatal("admin refusal was decoded or lost raw output", response, err)
 					}
 					continue

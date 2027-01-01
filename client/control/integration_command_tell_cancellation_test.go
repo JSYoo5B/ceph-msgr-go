@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -25,14 +26,9 @@ import (
 // two ordinary command channels the cell also covers.
 const sentTellCancellationSelector = "^TestCephSentTellCancellationIntegration$"
 
-// sentTellVersionCommand is the read-only daemon-local command of the cell.
+// sentVersionCommand is the read-only version command of the cell.
 // Padding makes its one local write recognizable without decoding a frame.
-func sentTellVersionCommand(padding int) ceph.Command {
-	return ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}` + strings.Repeat(" ", padding))}
-}
-
-// sentMonVersionCommand is the read-only ordinary MON command of the cell.
-func sentMonVersionCommand(padding int) ceph.Command {
+func sentVersionCommand(padding int) ceph.Command {
 	return ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}` + strings.Repeat(" ", padding))}
 }
 
@@ -72,7 +68,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 	}
 	options := controltest.NativeOptions(t)
 	observer, ctx := fixtureClient(t, 3*time.Minute)
-	if _, err := observer.MgrTell(ctx, sentTellVersionCommand(0)); err != nil {
+	if _, err := observer.MgrTell(ctx, sentVersionCommand(0)); err != nil {
 		t.Fatal("read the current active MGR", err)
 	}
 	client.Of(observer).Mu.Lock()
@@ -92,7 +88,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 		marker  string
 		call    func(context.Context, *control.Client, ceph.Command) (ceph.Result, error)
 	}{
-		{"MonCommand", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentMonVersionCommand, "version",
+		{"MonCommand", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentVersionCommand, "version",
 			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonCommand(ctx, command)
 			}},
@@ -100,19 +96,19 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrCommand(ctx, command)
 			}},
-		{"MonTell", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentTellVersionCommand, "version",
+		{"MonTell", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentVersionCommand, "version",
 			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonTell(ctx, command)
 			}},
-		{"MonTellTo", func(role string) bool { return role == "mon."+monitor }, sentTellVersionCommand, "version",
+		{"MonTellTo", func(role string) bool { return role == "mon."+monitor }, sentVersionCommand, "version",
 			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonTellTo(ctx, monitor, command)
 			}},
-		{"MgrTell", func(role string) bool { return role == "mgr."+manager }, sentTellVersionCommand, "version",
+		{"MgrTell", func(role string) bool { return role == "mgr."+manager }, sentVersionCommand, "version",
 			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrTell(ctx, command)
 			}},
-		{"MgrTellTo", func(role string) bool { return role == "mgr."+manager }, sentTellVersionCommand, "version",
+		{"MgrTellTo", func(role string) bool { return role == "mgr."+manager }, sentVersionCommand, "version",
 			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrTellTo(ctx, manager, command)
 			}},

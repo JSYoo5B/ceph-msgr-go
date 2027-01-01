@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -11,10 +17,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"path/filepath"
-	"testing"
-	"time"
 )
 
 // TestCephManagerAvailabilityIntegration checks the initial unavailable map
@@ -104,7 +106,15 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	}
 	closedWaits := make(chan error, 4)
 	for i := 0; i < cap(closedWaits); i++ {
-		go func() { closedWaits <- closing.WaitMgrReady(ctx) }()
+		waiting := &readyWaitContext{Context: ctx, entered: make(chan struct{})}
+		go func() { closedWaits <- closing.WaitMgrReady(waiting) }()
+		select {
+		case <-waiting.entered:
+		case err := <-closedWaits:
+			t.Fatal("waiter exited before Close", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 	}
 	if err := closing.Close(); err != nil {
 		t.Fatal(err)
@@ -185,4 +195,15 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 		t.Fatal("MGR preparation after delayed startup", err)
 	}
 	t.Log("MON stayed available and renewed tickets; command and preparation waits canceled locally, ended at Close or completed after discovery")
+}
+
+type readyWaitContext struct {
+	context.Context
+	once    sync.Once
+	entered chan struct{}
+}
+
+func (c *readyWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.entered) })
+	return c.Context.Done()
 }

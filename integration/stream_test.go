@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -129,7 +130,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	if !mgr {
 		result, err := observer.MonCommand(ctx, command("config-key get", mutation))
 		var missing *ceph.CommandError
-		if !errors.As(err, &missing) || missing.Code != -2 || result.Code != -2 {
+		if !errors.As(err, &missing) || missing.Code != -cephENOENT || result.Code != -cephENOENT {
 			t.Fatal("incomplete frame already applied the mutation", err)
 		}
 	}
@@ -197,7 +198,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 				break
 			}
 			var missing *ceph.CommandError
-			if !errors.As(err, &missing) || missing.Code != -2 {
+			if !errors.As(err, &missing) || missing.Code != -cephENOENT {
 				t.Fatal("independent canceled mutation query", err)
 			}
 			select {

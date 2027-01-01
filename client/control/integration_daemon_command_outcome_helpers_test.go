@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -192,14 +191,12 @@ func nativeDaemonCommandSummary(receipt nativeDaemonCommandReceipt) string {
 // mutation that returned), so it is not repeated until it agrees.
 func requireNativeDaemonCommand(t *testing.T, ctx context.Context, control, token, phase string, target nativeDaemonCommandTarget, daemon nativeDaemonIncarnation, want nativeMonTellState) nativeDaemonCommandReceipt {
 	t.Helper()
-	receipt, err := observeNativeDaemonCommand(ctx, control, token, phase, target)
-	if err != nil {
-		t.Fatal("native daemon command observation", phase, err)
-	}
-	if !nativeDaemonCommandMatches(receipt, target, daemon, want) {
-		t.Fatalf("native daemon command %s does not show the wanted state on the target daemon; %s", phase, nativeDaemonCommandSummary(receipt))
-	}
-	return receipt
+	return observeMutation(t, ctx, phase, nil,
+		func() (nativeDaemonCommandReceipt, error) {
+			return observeNativeDaemonCommand(ctx, control, token, phase, target)
+		},
+		func(r nativeDaemonCommandReceipt) bool { return nativeDaemonCommandMatches(r, target, daemon, want) },
+		nil, nativeDaemonCommandSummary)
 }
 
 // awaitNativeDaemonCommand repeats one read-only observation until the
@@ -212,25 +209,14 @@ func requireNativeDaemonCommand(t *testing.T, ctx context.Context, control, toke
 // immediately.
 func awaitNativeDaemonCommand(t *testing.T, ctx context.Context, control, token, phase string, target nativeDaemonCommandTarget, daemon nativeDaemonIncarnation, want, previous nativeMonTellState, finished <-chan error) nativeDaemonCommandReceipt {
 	t.Helper()
-	for {
-		receipt, err := observeNativeDaemonCommand(ctx, control, token, phase, target)
-		if err != nil {
-			t.Fatal("native daemon command observation", phase, err)
-		}
-		if nativeDaemonCommandMatches(receipt, target, daemon, want) {
-			return receipt
-		}
-		if !nativeDaemonCommandBetween(receipt, target, daemon, previous, want) {
-			t.Fatalf("native daemon command %s shows a state outside the change from the previous to the wanted one on the target daemon; %s", phase, nativeDaemonCommandSummary(receipt))
-		}
-		select {
-		case err := <-finished:
-			t.Fatal("original caller ended before the native state was observed", phase, err)
-		case <-ctx.Done():
-			t.Fatalf("native daemon command %s did not reach the wanted state: %v; %s", phase, ctx.Err(), nativeDaemonCommandSummary(receipt))
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
+	return observeMutation(t, ctx, phase, finished,
+		func() (nativeDaemonCommandReceipt, error) {
+			return observeNativeDaemonCommand(ctx, control, token, phase, target)
+		},
+		func(r nativeDaemonCommandReceipt) bool { return nativeDaemonCommandMatches(r, target, daemon, want) },
+		func(r nativeDaemonCommandReceipt) bool {
+			return nativeDaemonCommandBetween(r, target, daemon, previous, want)
+		}, nativeDaemonCommandSummary)
 }
 
 // nativeDaemonCommandBetween reports whether a readable receipt of the target,
@@ -242,10 +228,7 @@ func nativeDaemonCommandBetween(receipt nativeDaemonCommandReceipt, target nativ
 	if !stable || !ok || receipt.Target != target || daemon.daemon != target.daemon() || bracket != daemon {
 		return false
 	}
-	override := func(of nativeMonTellState) bool {
-		return sameMonTellState(nativeMonTellState{override: state.override}, nativeMonTellState{override: of.override})
-	}
-	return (state.value == previous.value || state.value == want.value) && (override(previous) || override(want))
+	return state.between(previous, want)
 }
 
 // Test-only local submission metadata. Write counts are local net.Conn facts,

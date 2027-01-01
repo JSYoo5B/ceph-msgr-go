@@ -54,7 +54,7 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 		var rejection *ceph.AuthenticationError
 		var unknown *messenger.OutcomeUnknownError
 		denied := bytes.Contains(command.JSON, []byte("deny"))
-		if result.Message != "named status" || !bytes.Equal(result.Data, input) || errors.As(err, &rejection) || errors.As(err, &unknown) || denied && (!errors.As(err, &server) || result.Code != -13) || !denied && (err != nil || result.Code != 0) {
+		if result.Message != "named status" || !bytes.Equal(result.Data, input) || errors.As(err, &rejection) || errors.As(err, &unknown) || denied && (!errors.As(err, &server) || result.Code != -cephEACCES) || !denied && (err != nil || result.Code != 0) {
 			t.Fatal("named tell lost raw output or command-error classification", result, err)
 		}
 		p := namedTestTarget(t, f)
@@ -66,11 +66,11 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 		case <-f.ctx.Done():
 			t.Fatal(f.ctx.Err())
 		}
-		get := p.next(t, f.ctx, 5)
+		get := p.next(t, f.ctx, ceph.MonGetMapMessage)
 		if get.Version != 1 || get.CompatVersion != 1 || len(get.Front) != 0 || len(get.Middle) != 0 || len(get.Data) != 0 || get.Transaction != 0 {
 			t.Fatal("directed MON map request is not an empty MMonGetMap", get)
 		}
-		request := p.next(t, f.ctx, 97)
+		request := p.next(t, f.ctx, ceph.TellCommandMessage)
 		want := append([]byte(nil), []byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}...)
 		want = binary.LittleEndian.AppendUint32(want, 1)
 		want = namedTestString(want, string(command.JSON))

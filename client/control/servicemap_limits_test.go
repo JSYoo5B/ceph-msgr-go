@@ -16,6 +16,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+const serviceMapOverhead = 512
+
 // serviceMapLimitsMessage independently assembles an MServiceMap holding one
 // service "svc" with one daemon "d" (GID 4242) whose metadata is one "pad"
 // value of the given length, or claimed metadata entries without content
@@ -66,11 +68,11 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 	// The budget counts the raw map plus 512 bytes: find the largest admitted
 	// padding, so that one more byte is the first refused size.
 	admitted := 0
-	for pad := 0; len(serviceMapLimitsMessage(1, pad, 0).Front)+512 <= budget; pad++ {
+	for pad := 0; len(serviceMapLimitsMessage(1, pad, 0).Front)+serviceMapOverhead <= budget; pad++ {
 		admitted = pad
 	}
 	atBudget, overBudget := serviceMapLimitsMessage(2, admitted, 0), serviceMapLimitsMessage(3, admitted+1, 0)
-	if len(atBudget.Front)+512 != budget || len(overBudget.Front)+512 != budget+1 {
+	if len(atBudget.Front)+serviceMapOverhead != budget || len(overBudget.Front)+serviceMapOverhead != budget+1 {
 		t.Fatal("synthetic maps do not bracket the budget", len(atBudget.Front), len(overBudget.Front))
 	}
 	watch, err := c.WatchServiceMap(ctx, ServiceMapOptions{MaxBufferedBytes: budget})
@@ -87,7 +89,7 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 	logTestBarrier(t, ctx, c)
 
 	got, err := watch.Next(ctx)
-	if err != nil || got.Epoch != 2 || len(got.Raw)+512 != budget || !bytes.Equal(got.Raw, atBudget.Front) {
+	if err != nil || got.Epoch != 2 || len(got.Raw)+serviceMapOverhead != budget || !bytes.Equal(got.Raw, atBudget.Front) {
 		t.Fatal("map at the budget was not retained and drained before the overflow", got.Epoch, len(got.Raw), err)
 	}
 	if d := got.Services["svc"].Daemons["d"]; d.GID != 4242 || len(d.Metadata["pad"]) != admitted {

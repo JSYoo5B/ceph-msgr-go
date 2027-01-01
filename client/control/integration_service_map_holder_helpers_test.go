@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -16,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -156,16 +153,8 @@ func observeNativeServiceHolder(ctx context.Context, control, token, phase strin
 	if err := testcluster.RequestControl(ctx, control, "observe-service-holder", "service-holder-observed", token, phase); err != nil {
 		return receipt, err
 	}
-	file, err := os.Open(filepath.Join(control, "native-service-holder-"+token+"."+phase+".json"))
-	if err != nil {
-		return receipt, err
-	}
-	defer cleanuptest.Close(file)
-	data, err := io.ReadAll(io.LimitReader(file, (256<<10)+1))
-	if err != nil || len(data) > 256<<10 {
-		return receipt, errors.New("native ServiceMap holder receipt exceeds its bound")
-	}
-	if err = json.Unmarshal(data, &receipt); err != nil {
+	path := filepath.Join(control, "native-service-holder-"+token+"."+phase+".json")
+	if err := readNativeReceiptFile(path, 256<<10, errors.New("native ServiceMap holder receipt exceeds its bound"), &receipt); err != nil {
 		return receipt, err
 	}
 	if receipt.RequestID <= 0 || receipt.Token != token || receipt.Phase != phase ||

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -181,13 +180,7 @@ func nativeMgrTellSummary(receipt nativeMgrTellReceipt) string {
 	views := receipt.Views
 	bracket, stable := nativeMgrTellBracket(views)
 	effective, _ := parseMonTellEffective(views.ConfigGet.Data)
-	override := "absent"
-	if entry := views.ConfigDiff.Entry; entry != nil && entry.OverridePresent {
-		override = "present"
-		if entry.Override != nil {
-			override += "=" + *entry.Override
-		}
-	}
+	override := overrideSummary(views.ConfigDiff.Entry)
 	mutation := receipt.Mutation.summary()
 	return fmt.Sprintf("phase=%s request=%d target=mgr.%s active=%s gid=%d epochs=%d..%d bracketed=%t get_ok=%t get=%q effective=%d diff_ok=%t diff_valid=%t diff_keys=%v diff_entries=%d override=%s mutation=%s",
 		receipt.Phase, receipt.RequestID, receipt.Target, bracket.name, bracket.gid, views.ManagerBefore.Epoch, views.ManagerAfter.Epoch, stable,
@@ -200,14 +193,12 @@ func nativeMgrTellSummary(receipt nativeMgrTellReceipt) string {
 // mutation that returned), so it is not repeated until it agrees.
 func requireNativeMgrTell(t *testing.T, ctx context.Context, control, token, phase string, daemon nativeMgrTellDaemon, want nativeMonTellState) nativeMgrTellReceipt {
 	t.Helper()
-	receipt, err := observeNativeMgrTell(ctx, control, token, phase, daemon.name)
-	if err != nil {
-		t.Fatal("native MGR Tell observation", phase, err)
-	}
-	if !nativeMgrTellMatches(receipt, daemon, want) {
-		t.Fatalf("native MGR Tell %s does not show the wanted state on the named daemon; %s", phase, nativeMgrTellSummary(receipt))
-	}
-	return receipt
+	return observeMutation(t, ctx, phase, nil,
+		func() (nativeMgrTellReceipt, error) {
+			return observeNativeMgrTell(ctx, control, token, phase, daemon.name)
+		},
+		func(r nativeMgrTellReceipt) bool { return nativeMgrTellMatches(r, daemon, want) },
+		nil, nativeMgrTellSummary)
 }
 
 // awaitNativeMgrTell repeats one read-only observation until the bracketed
@@ -219,25 +210,12 @@ func requireNativeMgrTell(t *testing.T, ctx context.Context, control, token, pha
 // or the end of the original caller fails immediately.
 func awaitNativeMgrTell(t *testing.T, ctx context.Context, control, token, phase string, daemon nativeMgrTellDaemon, want, previous nativeMonTellState, finished <-chan error) nativeMgrTellReceipt {
 	t.Helper()
-	for {
-		receipt, err := observeNativeMgrTell(ctx, control, token, phase, daemon.name)
-		if err != nil {
-			t.Fatal("native MGR Tell observation", phase, err)
-		}
-		if nativeMgrTellMatches(receipt, daemon, want) {
-			return receipt
-		}
-		if !nativeMgrTellBetween(receipt, daemon, previous, want) {
-			t.Fatalf("native MGR Tell %s shows a state outside the change from the previous to the wanted one on the receiving daemon; %s", phase, nativeMgrTellSummary(receipt))
-		}
-		select {
-		case err := <-finished:
-			t.Fatal("original caller ended before the native state was observed", phase, err)
-		case <-ctx.Done():
-			t.Fatalf("native MGR Tell %s did not reach the wanted state: %v; %s", phase, ctx.Err(), nativeMgrTellSummary(receipt))
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
+	return observeMutation(t, ctx, phase, finished,
+		func() (nativeMgrTellReceipt, error) {
+			return observeNativeMgrTell(ctx, control, token, phase, daemon.name)
+		},
+		func(r nativeMgrTellReceipt) bool { return nativeMgrTellMatches(r, daemon, want) },
+		func(r nativeMgrTellReceipt) bool { return nativeMgrTellBetween(r, daemon, previous, want) }, nativeMgrTellSummary)
 }
 
 // nativeMgrTellBetween reports whether a bracketed, readable receipt of the
@@ -249,10 +227,7 @@ func nativeMgrTellBetween(receipt nativeMgrTellReceipt, daemon nativeMgrTellDaem
 	if !stable || !ok || receipt.Target != daemon.name || bracket != daemon {
 		return false
 	}
-	override := func(of nativeMonTellState) bool {
-		return sameMonTellState(nativeMonTellState{override: state.override}, nativeMonTellState{override: of.override})
-	}
-	return (state.value == previous.value || state.value == want.value) && (override(previous) || override(want))
+	return state.between(previous, want)
 }
 
 // Test-only local submission metadata. Write counts are local net.Conn facts,

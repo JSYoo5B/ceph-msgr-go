@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
@@ -167,7 +165,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 }
 
 // stockMgrAddress is the msgr2 entry of a native MgrMap address vector.
-func stockMgrAddress(t *testing.T, d wipeMgrDump) ceph.Address {
+func stockMgrAddress(t *testing.T, d nativeManagerDump) ceph.Address {
 	t.Helper()
 	for _, a := range d.ActiveAddrs.Addrvec {
 		if a.Type != "v2" {
@@ -188,7 +186,7 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) ceph.Address {
 // (SERVER_IDENT must carry both), with authorizer. Success means the MGR
 // decrypted the ticket and proved it with the ticket's session key (the
 // authorizer reply); no MGR message is sent.
-func stockPresent(ctx context.Context, admin *control.Client, d wipeMgrDump, address ceph.Address, authorizer *cephx.Authorizer) error {
+func stockPresent(ctx context.Context, admin *control.Client, d nativeManagerDump, address ceph.Address, authorizer *cephx.Authorizer) error {
 	open, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
 	transport, err := client.Of(admin).Open(open, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(d.ActiveGID), Auth: policy.ServiceAuth{Authorizer: authorizer}})
@@ -263,7 +261,7 @@ func TestCephMgrTicketPrincipalsIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, controlDir, "principals-admission"); !admitted {
+	if _, admitted := managerDump(t, ctx, controlDir, "principals-admission"); !admitted {
 		t.Skip("failing over the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := controltest.NativeOptions(t)
@@ -335,7 +333,7 @@ func goCell(t *testing.T, ctx context.Context, admin *control.Client, base contr
 		for !waitFor() {
 			if !time.Now().Before(retained.ticket.Expires.Add(-time.Second)) {
 				t.Fatalf("%s: inconclusive, the rings %v and %v did not both hold secret ID %d within the ticket's validity",
-					label, wipeIDs(order[0].daemon.State().RotatingKeys), wipeIDs(order[1].daemon.State().RotatingKeys), id)
+					label, rotatingKeyIDs(order[0].daemon.State().RotatingKeys), rotatingKeyIDs(order[1].daemon.State().RotatingKeys), id)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -360,7 +358,7 @@ func goCell(t *testing.T, ctx context.Context, admin *control.Client, base contr
 				t.Fatalf("%s: %s admitted %+v, want secret ID %d, global ID %d", label, target.name, admitted, id, retained.auth.GlobalID)
 			}
 			t.Logf("%s: %s (GID %d) admitted the retained ticket: secret ID %d, client global ID %d, %v of validity left; held IDs %v",
-				label, target.name, admitted.MgrGlobalID, id, admitted.GlobalID, retained.ticket.Expires.Sub(at).Round(time.Millisecond), wipeIDs(target.daemon.State().RotatingKeys))
+				label, target.name, admitted.MgrGlobalID, id, admitted.GlobalID, retained.ticket.Expires.Sub(at).Round(time.Millisecond), rotatingKeyIDs(target.daemon.State().RotatingKeys))
 		}
 		for _, target := range order {
 			var authorizer *cephx.AuthorizerError
@@ -368,7 +366,7 @@ func goCell(t *testing.T, ctx context.Context, admin *control.Client, base contr
 			if admitted, refusal, clientErr := principalPresent(t, ctx, admin, target, label+" corrupted "+target.name, retained.corrupted(t)); refusal == nil {
 				t.Fatalf("%s: %s admitted the corrupted ticket: %+v", label, target.name, admitted)
 			} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizer) || authorizer.Reason != cephx.RefusedTicket ||
-				!errors.As(clientErr, &rejection) || rejection.Code != -13 {
+				!errors.As(clientErr, &rejection) || rejection.Code != -cephEACCES {
 				t.Fatalf("%s: %s did not refuse the corrupted ticket for its blob: %+v, client %v", label, target.name, refusal, clientErr)
 			} else {
 				t.Logf("%s: %s refused the corrupted copy at %s: %s; the client saw method %d code %d", label, target.name, refusal.Stage, refusal.Reason, rejection.Method, rejection.Code)
@@ -402,31 +400,13 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 		}
 	}()
 	entity := "mgr." + name
-	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
-	if err != nil {
-		t.Fatal("scoped MGR credential", entity, err)
-	}
-	stops = append(stops, func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
-	})
-	var localMu sync.Mutex
-	var local netip.Addr
+	key, removeKey := testcluster.ManagerKey(t, ctx, admin, base.ConnectionMode, entity)
+	stops = append(stops, removeKey)
+	var local testcluster.ManagerHost
 	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
-		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-			conn, err := base.DialContext(ctx, network, endpoint)
-			if err == nil {
-				if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-					localMu.Lock()
-					local = tcp.AddrPort().Addr().Unmap()
-					localMu.Unlock()
-				}
-			}
-			return conn, err
-		},
+		DialContext: local.Capture(base.DialContext),
 	})
 	if err != nil {
 		t.Fatal(entity, err)
@@ -441,14 +421,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	localMu.Lock()
-	host := local
-	localMu.Unlock()
-	var nonce [4]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		t.Fatal(err)
-	}
-	advertised := ceph.Address{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}
+	advertised := local.Advertise(t, bound)
 	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: bound, Addresses: []ceph.Address{advertised}, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
 		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
@@ -466,7 +439,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 }
 
 func stockCell(t *testing.T, ctx context.Context, controlDir string, admin *control.Client, fixtureTTL time.Duration) {
-	start := wipeDumpUntil(t, ctx, controlDir, "principals-stock-start", func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.Standbys) == 1 })
+	start := waitManagerDump(t, ctx, controlDir, "principals-stock-start", func(d nativeManagerDump) bool { return d.Available && d.ActiveGID != 0 && len(d.Standbys) == 1 })
 	names := []string{start.ActiveName, start.Standbys[0].Name}
 	probe := make([]byte, 32)
 	if _, err := rand.Read(probe); err != nil {
@@ -478,7 +451,7 @@ func stockCell(t *testing.T, ctx context.Context, controlDir string, admin *cont
 			Entity string `json:"entity"`
 			Key    string `json:"key"`
 		}
-		if err := json.Unmarshal(wipeCommand(t, ctx, admin, map[string]any{"prefix": "auth get", "entity": "mgr." + name, "format": "json"}), &entries); err != nil || len(entries) != 1 || entries[0].Entity != "mgr."+name {
+		if err := json.Unmarshal(managerAdminCommand(t, ctx, admin, map[string]any{"prefix": "auth get", "entity": "mgr." + name, "format": "json"}), &entries); err != nil || len(entries) != 1 || entries[0].Entity != "mgr."+name {
 			t.Fatal("native stock MGR principal", name, err)
 		}
 		key, err := ceph.ParseKey(entries[0].Key)
@@ -532,19 +505,19 @@ func stockCell(t *testing.T, ctx context.Context, controlDir string, admin *cont
 	var seen []uint64
 	for cohort := 1; cohort <= 2; cohort++ {
 		label := fmt.Sprintf("stock cohort %d", cohort)
-		before := wipeDumpUntil(t, ctx, controlDir, fmt.Sprintf("principals-stock-%d-before", cohort), func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.Standbys) == 1 })
+		before := waitManagerDump(t, ctx, controlDir, fmt.Sprintf("principals-stock-%d-before", cohort), func(d nativeManagerDump) bool { return d.Available && d.ActiveGID != 0 && len(d.Standbys) == 1 })
 		// A first cohort needs a ticket issued under the raised TTL; a
 		// second one, the next secret ID.
 		retained := retainPrincipalTicket(t, ctx, admin, label, seen, 90*time.Second, 6*time.Minute)
 		id := retained.ticket.SecretID
 		seen = append(seen, id)
 		first, second := retained.authorizer(t), retained.authorizer(t)
-		interval := func(phase string, d wipeMgrDump, authorizer *cephx.Authorizer) {
+		interval := func(phase string, d nativeManagerDump, authorizer *cephx.Authorizer) {
 			t.Helper()
 			address := stockMgrAddress(t, d)
 			err := stockPresent(ctx, admin, d, address, authorizer)
 			at := time.Now()
-			after, _ := wipeDump(t, ctx, controlDir, fmt.Sprintf("principals-stock-%d-%s-bracket", cohort, phase))
+			after, _ := managerDump(t, ctx, controlDir, fmt.Sprintf("principals-stock-%d-%s-bracket", cohort, phase))
 			if after.ActiveGID != d.ActiveGID || after.ActiveName != d.ActiveName || !slices.Equal(after.ActiveAddrs.Addrvec, d.ActiveAddrs.Addrvec) {
 				t.Fatalf("%s %s: inconclusive, the active MGR changed during the presentation: %+v -> %+v", label, phase, d, after)
 			}
@@ -566,8 +539,8 @@ func stockCell(t *testing.T, ctx context.Context, controlDir string, admin *cont
 			}
 		}
 		interval("active", before, first)
-		wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": before.ActiveName})
-		promoted := wipeDumpUntil(t, ctx, controlDir, fmt.Sprintf("principals-stock-%d-promoted", cohort), func(d wipeMgrDump) bool {
+		managerAdminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": before.ActiveName})
+		promoted := waitManagerDump(t, ctx, controlDir, fmt.Sprintf("principals-stock-%d-promoted", cohort), func(d nativeManagerDump) bool {
 			return d.Available && d.ActiveGID != before.ActiveGID && d.ActiveName != before.ActiveName && len(d.ActiveAddrs.Addrvec) > 0
 		})
 		t.Logf("%s: mgr fail %s: native epoch %d -> %d, active %s/%d -> %s/%d", label, before.ActiveName, before.Epoch, promoted.Epoch, before.ActiveName, before.ActiveGID, promoted.ActiveName, promoted.ActiveGID)
@@ -586,7 +559,7 @@ func stockCell(t *testing.T, ctx context.Context, controlDir string, admin *cont
 		}
 		time.Sleep(time.Second)
 	}
-	back := wipeDumpUntil(t, ctx, controlDir, "principals-stock-restored", func(d wipeMgrDump) bool { return d.Available && len(d.Standbys) == 1 })
+	back := waitManagerDump(t, ctx, controlDir, "principals-stock-restored", func(d nativeManagerDump) bool { return d.Available && len(d.Standbys) == 1 })
 	t.Logf("restored: auth_service_ticket_ttl %v on every MON; mgr.%s/%d active with mgr.%s standby at native epoch %d", fixtureTTL, back.ActiveName, back.ActiveGID, back.Standbys[0].Name, back.Epoch)
 }
 

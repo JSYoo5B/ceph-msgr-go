@@ -8,15 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -59,7 +60,7 @@ func requireNativeMonValue(t *testing.T, ctx context.Context, control, token, ph
 		if receipt.Result.Code == 0 && bytes.Equal(receipt.Result.Data, expected) {
 			return receipt
 		}
-		if receipt.Result.Code != -2 {
+		if receipt.Result.Code != -cephENOENT {
 			t.Fatalf("native MON %s: unexpected signed code=%d, data bytes=%d, status=%q", phase, receipt.Result.Code, len(receipt.Result.Data), receipt.Result.Status)
 		}
 		select {
