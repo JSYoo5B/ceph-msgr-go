@@ -90,7 +90,9 @@ type RankMetrics struct {
 }
 
 // Scrub carries an inter-rank scrub operation. Fragments holds the encoded
-// fragset including its count, or nil for an empty set.
+// fragset including its count, or nil for an empty set. Flags is preserved.
+// Bit 4 marks a dirty remote dirfrag and requires an Umbrella peer. Setting
+// it selects header 2/2. Other operations use 1/1 on send.
 type Scrub struct {
 	TID       uint64
 	Op        int32

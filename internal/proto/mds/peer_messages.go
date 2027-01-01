@@ -91,8 +91,7 @@ const MaxPeerEntries uint32 = 1 << 20
 // peerPriority is CEPH_MSG_PRIO_DEFAULT, the priority of every message here.
 const peerPriority uint16 = 127
 
-// peerHeaders holds each message's admitted header version and compat as
-// they appear on the wire.
+// peerHeaders holds the default header pair for each type. Scrub also admits 2/2.
 var peerHeaders = map[uint16][2]uint16{
 	ceph.MDSPeerRequestMessage:    {1, 1},
 	ceph.MDSLockMessage:           {1, 1},
@@ -127,7 +126,11 @@ func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []by
 	if err := codec.CheckFrame(m, codec.Header{Type: typ}, limit); err != nil {
 		return nil, nil, err
 	}
-	if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
+	if typ == ceph.MDSScrubMessage {
+		if m.Version != m.CompatVersion || (m.Version != 1 && m.Version != 2) {
+			return nil, nil, fmt.Errorf("%w: header %d/%d, admitted 1/1 or 2/2", cephmds.ErrPeerMessageVersion, m.Version, m.CompatVersion)
+		}
+	} else if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
 		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d, admitted %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion, h[0], h[1])
 	}
 	front := bytes.Clone(m.Front)

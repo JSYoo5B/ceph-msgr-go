@@ -794,8 +794,34 @@ func TestRankMetricsCompatibility(t *testing.T) {
 }
 
 func TestScrubHeader(t *testing.T) {
-	m := message.Message{Type: ceph.MDSScrubMessage, Version: 2, CompatVersion: 2}
-	if _, known, err := DecodePeerMessage(m, 0); !known || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
-		t.Fatal(known, err)
+	const dirty = 1 << 4
+	for _, flags := range []uint32{0, 15, dirty, dirty | 15} {
+		want := cephmds.PeerMessage{Scrub: &cephmds.Scrub{TID: 71, Op: 1, Tag: "dir", Flags: flags}}
+		m, err := EncodePeerMessage(want, 0)
+		version := uint16(1)
+		if flags&dirty != 0 {
+			version = 2
+		}
+		if err != nil || m.Version != version || m.CompatVersion != version {
+			t.Fatalf("flags %#x: header %d/%d, %v", flags, m.Version, m.CompatVersion, err)
+		}
+		for _, v := range []uint16{1, 2} {
+			m.Version, m.CompatVersion = v, v
+			got, known, err := DecodePeerMessage(m, 0)
+			if !known {
+				t.Fatal("unknown scrub")
+			}
+			if v < version {
+				if !errors.Is(err, cephmds.ErrPeerMessageContent) || !errors.Is(err, message.ErrFrame) || got.Scrub != nil {
+					t.Fatalf("dirty flag under 1/1: %+v %v", got.Scrub, err)
+				}
+			} else if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("version %d, flags %#x: %+v %v", v, flags, got.Scrub, err)
+			}
+		}
+		m.CompatVersion = 1
+		if _, _, err := DecodePeerMessage(m, 0); !errors.Is(err, cephmds.ErrPeerMessageVersion) {
+			t.Fatalf("2/1 scrub: %v", err)
+		}
 	}
 }

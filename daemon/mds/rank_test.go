@@ -28,6 +28,7 @@ func TestRankServiceDelivery(t *testing.T) {
 		{RankPing: &m.RankPing{Sequence: 37}},
 		{RankMetrics: &m.RankMetrics{Rank: 1, Sequence: 37}},
 		{Scrub: &m.Scrub{Tag: "scrub"}},
+		{Scrub: &m.Scrub{Op: 1, Tag: "dirty", Flags: 1 << 4}},
 		{ScrubStats: &m.ScrubStats{Epoch: 9}},
 		{QuiesceListing: &m.QuiesceListing{Epoch: 9, Version: 22}},
 		{QuiesceAck: &m.QuiesceAck{Epoch: 9, Version: 22}},

@@ -756,8 +756,13 @@ accepts pg_stat_t 31/22 in MPGStats and reports the version and v30
 fields. It skips last_degraded (src/osd/osd_types.cc).
 Raw MPGStats sends preserve the entire compatible structure.
 
-MDS peers exchange MMDSScrub 1/1. A 2/2 header (dirty remote dirfrag
-flag in src/messages/MMDSScrub.h) is rejected and ends the peer session.
+MDS peers accept MMDSScrub 1/1 and 2/2. Umbrella sends 2/2 for every
+operation. Both layouts carry the same fields (v20.2.6 and v21.2.2
+src/messages/MMDSScrub.h). The Go sender uses 1/1 for shared operations
+and 2/2 only for a dirty remote dirfrag (flag bit 4). The consumer must
+target an Umbrella rank for that flag. A 1/1 frame with the flag is
+malformed. The lossless link validates before acknowledging delivery and
+cannot skip an invalid sequence, so a malformed frame ends the session.
 MMDSMetrics keeps header 1/1. Its metrics_message_t grows from 1/1 to
 3/1 (src/mds/MDSPerfMetricTypes.h). The receiver reads the sequence,
 rank and client map for versions 1 through 3 with compat 1 and skips

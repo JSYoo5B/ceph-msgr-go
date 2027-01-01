@@ -4,9 +4,9 @@
 // # Umbrella v21.2.2
 //
 // The MDS continues to require Tentacle or newer on its MON channel. The
-// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 1/1
-// is supported. A 2/2 header (dirty remote dirfrag flag) is rejected
-// and ends the peer session. MMDSMetrics keeps header 1/1. For nested
+// client port admits MClientCaps 12/1 and 13/1. Every Umbrella MMDSScrub
+// uses 2/2. The role accepts both 1/1 and 2/2 and preserves the flags.
+// MMDSMetrics keeps header 1/1. For nested
 // metrics_message_t versions 1 through 3 with compat 1, the receiver reads
 // the sequence, rank and client map and skips appended subvolume and rank
 // metrics. The sender writes the 1/1 body.
@@ -729,8 +729,12 @@
 //   - MMDSPing, 0x502, 1/1: seq; rank 0's MetricAggregator pings every active
 //     rank every mds_ping_interval (MDSPinger.cc). MMDSMetrics, 0x501, 1/1:
 //     sequence, rank and a bounded client metrics map from each rank to rank 0 (MetricsHandler.cc).
-//   - MMDSScrub, 135, 1/1, and MMDSScrubStats, 0x503, 2/1: scrub operations
-//     across ranks.
+//   - MMDSScrub, 135, 1/1 or 2/2, and MMDSScrubStats, 0x503, 2/1 carry
+//     scrub operations across ranks. Send uses 1/1 except when flag bit 4
+//     requests a dirty remote dirfrag. That flag selects 2/2 and requires
+//     an Umbrella destination. Receiving it under 1/1 ends the session.
+//     A lossless peer must validate each sequence before acknowledging it
+//     and has no per-message rejection response.
 //   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/1: quiesce
 //     database replication between ranks (MDSRankQuiesce.cc).
 //   - MClientRequest and MClientReply between ranks: a rank sends a client

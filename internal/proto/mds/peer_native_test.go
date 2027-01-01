@@ -3,7 +3,6 @@ package mds
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -286,10 +285,13 @@ func checkRankVectors(t *testing.T, types map[uint16]bool) {
 			types[v.Type] = true
 			other, known, err := DecodePeerMessage(newer, 0)
 			if name == "scrub" {
-				if newer.Version != 2 || newer.CompatVersion != 2 || !known || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
-					t.Fatal("Umbrella scrub admission", err)
+				want := &cephmds.Scrub{Op: 1, Ino: 22, Tag: "tag", Origin: 19, Flags: 1}
+				if native.Version != 1 || native.CompatVersion != 1 || newer.Version != 2 || newer.CompatVersion != 2 ||
+					!reflect.DeepEqual(p.Scrub, want) || !bytes.Equal(native.Front, newer.Front) {
+					t.Fatalf("scrub headers or fields differ: %+v", p.Scrub)
 				}
-				return
+				// This operation needs only the Tentacle header, even after a 2/2 receive.
+				newHeader = header
 			}
 			if !known || err != nil || !reflect.DeepEqual(other, p) {
 				t.Fatalf("Umbrella %s fields differ: %v", name, err)
