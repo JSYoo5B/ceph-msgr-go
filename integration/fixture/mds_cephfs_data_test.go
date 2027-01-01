@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -297,6 +299,37 @@ func TestMDSCephFSDataControlRejectsBeforeNativeWork(t *testing.T) {
 		if len(entries) != 0 {
 			t.Fatal("unowned data action produced an acknowledgement or receipt", entries)
 		}
+	}
+}
+
+func TestDataRestoreAfterStalledMDS(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), mdsDataBound)
+		defer cancel()
+		var receipt mdsCephFSDataCleanup
+		for _, bound := range []time.Duration{mdsRestoreBound, mdsRestoreBound, mdsDataRestartBound, mdsReaderBound} {
+			start := time.Now()
+			err := receipt.restoreStep(ctx, bound, func(call context.Context, _ *mdsCephFSDataCleanup) error {
+				<-call.Done()
+				return call.Err()
+			})
+			if err != context.DeadlineExceeded || time.Since(start) != bound {
+				t.Fatalf("step with budget %s ended after %s: %v", bound, time.Since(start), err)
+			}
+		}
+		end, _ := ctx.Deadline()
+		if left := time.Until(end); left < mdsCheckBound+mdsRestoreBound {
+			t.Fatalf("only %s left for namespace and blocklist", left)
+		}
+	})
+}
+
+func TestDataCleanupKeepsIdentityErrorsAfterReceiptFailure(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "absent")
+	c := &fixtureCluster{mdsFresh: &mdsFreshScope{out: out}, mdsCephFSData: &mdsCephFSDataScope{out: out, goIntent: true, nativeIntent: true}}
+	err := c.finishMDSCephFSData(t.Context())
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "client identity creation outcome is unknown") || !strings.Contains(err.Error(), "native oracle identity creation outcome is unknown") {
+		t.Fatal("expected receipt failure and both unresolved identity attempts", err)
 	}
 }
 

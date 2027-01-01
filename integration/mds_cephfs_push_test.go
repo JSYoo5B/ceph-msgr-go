@@ -853,16 +853,12 @@ func (sc *pushScenario) recallStateReleasedToTarget(t *testing.T) {
 		return len(s.Recalls) > len(before.Recalls) && !s.Recalls[len(before.Recalls)].Sent.IsZero()
 	})
 	recall := after.Recalls[len(before.Recalls)]
-	samples := []int64{nativeBefore}
-	for range 15 {
+	samples, recallErr := waitForNativeCaps(sc.ctx, nativeBefore, int64(sc.plan.MaxCaps), func() *nativeMDSSession {
 		_, n = sc.observe(t, sc.gidA)
-		if n == nil {
-			t.Fatal("Go session vanished after the recall")
-		}
-		samples = append(samples, n.Caps)
-		if n.Caps <= int64(sc.plan.MaxCaps) {
-			break
-		}
+		return n
+	})
+	if recallErr != nil {
+		t.Fatal(recallErr)
 	}
 	final := sc.agentA.snapshot()
 	sc.facts["recall_event"], sc.facts["recall_native_num_caps"], sc.facts["recall_agent_live_after"] = recall, samples, sc.agentA.liveCaps()
@@ -1017,19 +1013,16 @@ func (sc *pushScenario) cleanupSnapshotQuotaNamespaceReleaseClose(t *testing.T) 
 		beforeCaps := n.Caps
 		consumer := cephfsConsumer{session: side.session, agent: side.agent}
 		items, barrier := consumer.release(t, sc.ctx)
-		samples := []int64{beforeCaps}
-		for range 8 {
-			if _, n = sc.observe(t, side.gid); n == nil {
-				t.Fatal("session vanished before close", side.role)
-			}
-			samples = append(samples, n.Caps)
-			if n.Caps == 0 {
-				break
-			}
-		}
+		samples, releaseErr := waitForNativeCaps(sc.ctx, beforeCaps, 0, func() *nativeMDSSession {
+			_, session := sc.observe(t, side.gid)
+			return session
+		})
 		sc.facts["release_"+side.role] = map[string]any{"items": len(items), "barrier": barrier, "num_caps": samples}
-		if samples[len(samples)-1] >= beforeCaps && beforeCaps != 0 || len(items) == 0 {
-			t.Fatal("native num_caps did not drop after the release", side.role, samples, len(items))
+		if releaseErr != nil {
+			t.Fatal(side.role, releaseErr)
+		}
+		if len(items) == 0 {
+			t.Fatal("no caps submitted for release")
 		}
 		s := consumer.close(t, sc.ctx)
 		r, err := sc.nativeControl.request(sc.ctx, "observe", strconv.FormatUint(side.gid, 10))

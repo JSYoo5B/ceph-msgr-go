@@ -943,12 +943,7 @@ func (sc *completionScenario) closeSession(t *testing.T, s *mds.Session, a *ceph
 			t.Fatal("release caps", err)
 		}
 	}
-	closing, stop := context.WithTimeout(sc.ctx, 15*time.Second)
-	err := s.Close(closing)
-	stop()
-	if err != nil || s.Status().State != mds.SessionClosed {
-		t.Fatal("Close was not confirmed by the MDS", err, s.Err())
-	}
+	cephfsConsumer{session: s, agent: a}.close(t, sc.ctx)
 	if r, _ := sc.observe(t, gid); r.session(gid) != nil {
 		t.Fatal("closed session remains in the native session map")
 	}
@@ -1718,7 +1713,7 @@ func (sc *completionScenario) reconnectWindowMissed(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.ReadAfter = recoveryOSDRead(sc.ctx, primary, request(e.PlacementAfter), sc.payload)
-	if r := e.ReadAfter; r.Error == "" || r.DataBytes != 0 || r.OSDErrCode != -108 {
+	if r := e.ReadAfter; !r.fenced() {
 		t.Errorf("the fenced address instance's OSD read did not fail with -108: %+v", r)
 	}
 	reader := recoveryClient(t, sc.ctx, sc.identity, sc.keyFile, newRecoveryDials(true), func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })

@@ -1172,42 +1172,24 @@ func (sc *cephfsScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 8 {
-		_, n = sc.observe(t)
-		if n == nil {
-			t.Fatal("Go session vanished before close")
-		}
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t)
+		return session
+	})
 	sc.facts["release_items"], sc.facts["release_barrier"], sc.facts["num_caps_before_after_release"] = items, barrier, samples
-	if samples[len(samples)-1] >= before || len(items) == 0 {
-		t.Fatal("native num_caps did not drop after the release", samples, len(items))
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
 	}
-	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
-	closeErr := sc.session.Close(closing)
-	stopClose()
-	if closeErr != nil || sc.session.Status().State != mds.SessionClosed || !errors.Is(sc.session.Err(), mds.ErrSessionClosed) {
-		t.Fatal("Close was not confirmed by the MDS", closeErr, sc.session.Err())
+	if len(items) == 0 {
+		t.Fatal("no caps submitted for release")
 	}
-	select {
-	case <-sc.agent.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("capability agent did not observe the session end")
-	}
+	snapshot := cephfsConsumer{session: sc.session, agent: sc.agent}.close(t, sc.ctx)
 	r, err := sc.control.request(sc.ctx, "observe", strconv.FormatUint(sc.gid, 10))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.session(sc.gid) != nil {
 		t.Fatal("closed session remains in the native session map")
-	}
-	snapshot := sc.agent.snapshot()
-	if len(snapshot.Errors) != 0 || snapshot.Pending != 0 || !strings.Contains(snapshot.EndError, mds.ErrSessionClosed.Error()) {
-		t.Fatal("capability agent ended with errors or unapplied pushes", snapshot.Errors, snapshot.Pending, snapshot.EndError)
 	}
 	if sc.dials.OSD.Load() != 0 || sc.dials.MDS.Load() != uint32(1+sc.conn.Resumes()) {
 		t.Fatal("client dialed an OSD or redialed the MDS outside resumes", sc.dials.MDS.Load(), sc.dials.OSD.Load(), sc.conn.Resumes())

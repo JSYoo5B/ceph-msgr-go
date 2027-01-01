@@ -570,12 +570,7 @@ func (sc *consumerScenario) cleanupRemoveReleaseClose(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	closing, cancel := context.WithTimeout(sc.ctx, 15*time.Second)
-	err = sc.session.Close(closing)
-	cancel()
-	if err != nil || sc.session.Status().State != mds.SessionClosed {
-		t.Fatal("consumer-request close unconfirmed", err)
-	}
+	cephfsConsumer{session: sc.session, agent: sc.agent}.close(t, sc.ctx)
 	if sc.observe(t) != nil {
 		t.Fatal("consumer-request session remains in the native map")
 	}

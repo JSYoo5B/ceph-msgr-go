@@ -733,6 +733,10 @@ type recoveryOSDResult struct {
 	Micros      int64
 }
 
+func (r recoveryOSDResult) fenced() bool {
+	return r.Error != "" && r.OSDErrCode == cephEBLOCKLISTED && r.DataBytes == 0
+}
+
 func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request, payload []byte) recoveryOSDResult {
 	begin := time.Now()
 	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -748,6 +752,11 @@ func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request
 	}
 	for _, op := range reply.Operations {
 		r.Operations = append(r.Operations, op.Result)
+	}
+	if err != nil {
+		for _, op := range reply.Operations {
+			r.DataBytes += len(op.Data)
+		}
 	}
 	if err == nil && len(reply.Operations) == 2 {
 		if len(reply.Operations[0].Data) == 16 {
@@ -1649,7 +1658,7 @@ func (sc *recoveryScenario) evictionFencesSharedNonce(t *testing.T) {
 	// The request names an OSDMap epoch that includes the blocklist entry,
 	// so the OSD evaluates it with that map.
 	sc.fencing.ReadAfter = recoveryOSDRead(sc.ctx, primary, request(sc.fencing.PlacementAfter), sc.payload)
-	if r := sc.fencing.ReadAfter; r.Error == "" || r.DataBytes != 0 || r.OSDErrCode != 0 && r.OSDErrCode != -108 {
+	if r := sc.fencing.ReadAfter; !r.fenced() {
 		t.Fatalf("fenced address instance still read object data or failed differently: %+v", r)
 	}
 	dialsP := newRecoveryDials(true)
@@ -2566,19 +2575,16 @@ func (sc *recoveryScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 8 {
-		if _, n = sc.observe(t, sc.gidR); n == nil {
-			t.Fatal("reconnected session vanished before close")
-		}
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t, sc.gidR)
+		return session
+	})
 	sc.facts["release_items"], sc.facts["num_caps_before_after_release"] = items, samples
-	if samples[len(samples)-1] >= before || len(items) == 0 {
-		t.Fatal("native num_caps did not drop after the release", samples)
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	if len(items) == 0 {
+		t.Fatal("no caps submitted for release")
 	}
 	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
 	closeErr := sc.active.Close(closing)
@@ -2586,11 +2592,7 @@ func (sc *recoveryScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if closeErr != nil || sc.active.Status().State != mds.SessionClosed {
 		t.Fatal("Close was not confirmed by the MDS", closeErr, sc.active.Err())
 	}
-	select {
-	case <-sc.agentR2.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("capability agent did not observe the session end")
-	}
+
 	r, err := sc.nativeControl.request(sc.ctx, "observe", strconv.FormatUint(sc.gidR, 10))
 	if err != nil {
 		t.Fatal(err)
@@ -2599,7 +2601,7 @@ func (sc *recoveryScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 		t.Fatal("closed session remains in the native session map")
 	}
 	var kinds []string
-	for _, rec := range sc.agentR2.snapshot().Records {
+	for _, rec := range sc.agentR2.checkEnd(t, mds.ErrSessionClosed).Records {
 		kinds = append(kinds, rec.Kind)
 	}
 	sort.Strings(kinds)

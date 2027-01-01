@@ -245,9 +245,8 @@ func rbdJournalHeldJudgeSafely(r *rbdJournalLostAppendRecord, stage string) (pro
 // held-request and pending-append sample, one at a time: an expected native
 // observation or fixture read missing, of another action, with its lists cut
 // short or its PG query gone, and every other record part the claims judge.
-// At each stage from the first one that uses the input on, the claims must
-// return a finding and must not panic; at the final stage every break must
-// be refused.
+// No stage may panic. Once detected, a missing input must keep failing
+// at every later stage, and every break must be refused at the final stage.
 func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 	samples := map[string]func() *rbdJournalLostAppendRecord{}
 	for _, mode := range []string{rbdJournalVariantReplicaHold, rbdJournalVariantHeldPrimaryChange, rbdJournalVariantDeadPrimary} {
@@ -288,6 +287,7 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 			if single && strings.HasSuffix(b.name, " read with one placement") {
 				continue
 			}
+			detected := false
 			for _, stage := range stages {
 				r := sample()
 				if !b.apply(r) {
@@ -296,7 +296,9 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 				problems, panicked := rbdJournalHeldJudgeSafely(r, stage)
 				if panicked != nil {
 					t.Errorf("%s, %s: the claims panicked at %s: %v", name, b.name, stage, panicked)
-				} else if stage == final && len(problems) == 0 {
+				} else if len(problems) > 0 {
+					detected = true
+				} else if detected || stage == final {
 					t.Errorf("%s, %s: admitted at %s", name, b.name, stage)
 				}
 				if stage == final {
@@ -307,5 +309,52 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 		if applied < len(sample().Views)*2+10 {
 			t.Fatalf("%s: only %d breaks applied", name, applied)
 		}
+	}
+}
+
+// A later unrelated refusal must not hide the first missing witness.
+func TestRBDJournalNativeClaimReasons(t *testing.T) {
+	type record = rbdJournalLostAppendRecord
+	held := func() *record { return rbdJournalHeldSample(rbdJournalVariantReplicaHold) }
+	pending := func() *record { return rbdJournalHeldPendingSample(rbdJournalVariantPendingHold) }
+	for _, tc := range []struct {
+		sample        func() *record
+		stage, reason string
+		change        func(*record)
+	}{
+		{held, "observe-held", "observe-held: OSDs [2] are down", func(r *record) { r.Held.Held.Down = []int32{2} }},
+		{held, "observe-answered", "observe-answered: journal object 1 changed", func(r *record) { r.Views["observe-answered"].ObjectSizes[1]++ }},
+		{pending, "observe-held", "observe-held: OSDs [1] are down", func(r *record) { r.Held.Held.Down = []int32{1} }},
+		{pending, "observe-answered", "observe-settled: OSDs [1] are down", func(r *record) { r.Held.Settled.Down = []int32{1} }},
+		{func() *record { return rbdJournalHeldPendingSample(rbdJournalVariantPrimaryRestart) }, "observe-recorded", "observe-primary-lost: the PG is not active in a newer interval", func(r *record) {
+			r.Held.Lost.Query.SameIntervalSince = r.Held.Placed.Query.SameIntervalSince
+		}},
+		{rbdJournalBeforeDownSample, "observe-restarted", "observe-primary-back: osd.0 is not up again with every OSD up", func(r *record) { r.Held.Pending.Back.Down = []int32{2} }},
+		{func() *record { return rbdJournalMultiPGSample(false, false) }, "observe-held", "split-primary: PG B", func(r *record) {
+			b := r.Held.Multi.Split2
+			b.Before.PGID, b.After.PGID = r.Held.Placed.PGID, r.Held.Placed.PGID
+		}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			r := tc.sample()
+			stages, _ := rbdJournalHeldPlan(r.Held.Mode)
+			at := slices.Index(stages, tc.stage)
+			if at < 0 {
+				t.Fatal("unknown stage", tc.stage)
+			}
+			tc.change(r)
+			for i, stage := range stages {
+				problems, panicked := rbdJournalHeldJudgeSafely(r, stage)
+				if panicked != nil {
+					t.Fatal(stage, panicked)
+				}
+				if i < at && len(problems) != 0 {
+					t.Fatal("premature refusal", stage, problems)
+				}
+				if i >= at && !slices.ContainsFunc(problems, func(s string) bool { return strings.HasPrefix(s, tc.reason) }) {
+					t.Fatalf("%s: want %s, got %v", stage, tc.reason, problems)
+				}
+			}
+		})
 	}
 }

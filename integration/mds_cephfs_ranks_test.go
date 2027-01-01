@@ -1667,17 +1667,10 @@ func (sc *ranksScenario) cleanupRestorePinsUnlinkReleaseClose(t *testing.T) {
 		items, _ := cephfsConsumer{session: sc.sessions[rank], agent: sc.agent(rank)}.release(t, sc.ctx)
 		sc.facts[fmt.Sprintf("release_items_rank%d", rank)] = items
 	}
-	samples := [][2]int64{before}
-	for range 8 {
-		n := sc.numCaps(sc.observe(t))
-		samples = append(samples, n)
-		if n == [2]int64{} {
-			break
-		}
-	}
+	samples := waitForRankReleases(t, sc.ctx, sc.gid, []int32{0, 1}, before[:], sc.observe)
 	sc.facts["num_caps_before_after_release"] = samples
-	if last := samples[len(samples)-1]; last[0] >= before[0] && before[0] != 0 || last[1] >= before[1] && before[1] != 0 {
-		t.Fatal("native num_caps did not drop after the release", samples)
+	if last := samples[len(samples)-1]; slices.Max(last) != 0 {
+		t.Fatal("native num_caps did not reach zero after the release", samples)
 	}
 	for _, rank := range []int32{0, 1} {
 		cephfsConsumer{session: sc.sessions[rank], agent: sc.agent(rank)}.close(t, sc.ctx)

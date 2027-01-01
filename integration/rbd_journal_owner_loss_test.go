@@ -569,8 +569,21 @@ func rbdJournalForcedBreakClaims(r *rbdJournalLostAppendRecord, stage string) []
 	held("observe-appended", appended)
 	unmoved("observe-appended", appended)
 	blocked("observe-appended", appended.Blocklist, false)
-	if g := r.Gate; g != nil && (g.Bound || g.Connections != 1) {
+	// The gate is never armed. It still counts the original append and,
+	// after the break, one more append of the same size on the fenced connection.
+	large := 1
+	if reached >= 1 {
+		large++
+	}
+	switch g := r.Gate; {
+	case g == nil:
+		fail("transmission: gate state missing")
+	case g.Error != "" || g.Decoded != (r.ConnectionMode == "crc") || g.Threshold != rbdJournalLostAppendThreshold:
+		fail("transmission: invalid gate observation: %s", text(g))
+	case g.Bound || g.Connections != 1 || g.Held != nil || g.BoundConnection != 0 || g.BoundWriteBytes != 0:
 		fail("transmission: the subject's requests did not stay on one unwithheld connection: gate %s", text(g))
+	case g.LargeWrites != large:
+		fail("transmission: counted %d large writes, want %d", g.LargeWrites, large)
 	}
 	if reached < 1 {
 		return problems

@@ -4104,35 +4104,25 @@ func (sc *dataScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("release caps", err)
 	}
-	samples := []int64{before}
-	for range 10 {
-		_, n = sc.observe(t)
-		samples = append(samples, n.Caps)
-		if n.Caps == 0 {
-			break
-		}
-	}
+	samples, releaseErr := waitForNativeCaps(sc.ctx, before, 0, func() *nativeMDSSession {
+		_, session := sc.observe(t)
+		return session
+	})
 	sc.facts["release"] = map[string]any{"items": items, "barrier": barrier, "num_caps": samples}
-	if n.Caps != 0 {
-		t.Fatal("native num_caps did not reach zero after the release", samples)
+	if releaseErr != nil {
+		t.Fatal(releaseErr)
 	}
+
 	closing, stopClose := context.WithTimeout(sc.ctx, 15*time.Second)
 	closeErr := sc.session.Close(closing)
 	stopClose()
 	if closeErr != nil || sc.session.Status().State != mds.SessionClosed {
 		t.Fatal("Close was not confirmed by the MDS", closeErr, sc.session.Err())
 	}
-	select {
-	case <-sc.agent.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("capability agent did not observe the session end")
-	}
+
 	if r, _ := sc.observe(t); r.session(sc.gid) != nil {
 		t.Fatal("closed session remains in the native session map")
 	}
-	s := sc.agent.snapshot()
-	if len(s.Errors) != 0 || s.Pending != 0 {
-		t.Fatal("capability agent ended with errors or unapplied pushes", s.Errors, s.Pending)
-	}
+	sc.agent.checkEnd(t, mds.ErrSessionClosed)
 	sc.facts["dials"] = map[string]any{"mds": sc.dials.MDS.Load(), "osd": sc.dials.OSD.Load(), "mds_dials": sc.dials.attempts()}
 }
