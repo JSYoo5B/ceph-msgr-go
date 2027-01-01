@@ -25,7 +25,7 @@ func TestFrameLimitBoundsTheUncompressedFrame(t *testing.T) {
 		segs := [][]byte{incompressible(41), nil, incompressible(limit - 41)}
 		var b bytes.Buffer
 		w := NewWriter(&b, limit)
-		if err := w.EnableCompression(method, 0); err != nil {
+		if err := w.EnableCompression(method); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.Write(Frame{Tag: Message, Segments: segs}); err != nil {

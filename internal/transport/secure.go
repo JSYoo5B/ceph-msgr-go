@@ -105,17 +105,17 @@ func (w *Writer) EnableSecure(key, nonce []byte) error {
 	return err
 }
 
-func padded(n uint64) uint64 { return (n + 15) &^ 15 }
+func padded(n uint64) uint64 { const mask = aes.BlockSize - 1; return (n + mask) &^ mask }
 
 func (w *Writer) secureFrame(p []byte, segs [][]byte) ([]byte, error) {
 	// buildPreamble has bounded the logical total to uint32. Include
 	// padding and tags before narrowing the allocation size to int.
-	total := uint64(96)
-	if len(segs[0]) > 48 {
-		total += padded(uint64(len(segs[0])-48)) + 16
+	total := uint64(secureHeadSize)
+	if len(segs[0]) > secureInlineSize {
+		total += padded(uint64(len(segs[0])-secureInlineSize)) + secureTagSize
 	}
 	if len(segs) > 1 {
-		total += 32
+		total += secureEpilogueSize + secureTagSize
 		for _, seg := range segs[1:] {
 			total += padded(uint64(len(seg)))
 		}
@@ -124,18 +124,15 @@ func (w *Writer) secureFrame(p []byte, segs [][]byte) ([]byte, error) {
 		return nil, wire.ErrLimit
 	}
 	out := w.assemble(int(total))
-	if w.joined.active || total <= maxFrameScratch {
-		clear(out) // Padding is zero on the wire even in reused storage.
-	}
 	copy(out, p)
-	copy(out[32:80], segs[0])
-	if err := w.crypto.sealRecord(out[:96]); err != nil {
+	copy(out[preambleSize:secureHeaderSize], segs[0])
+	if err := w.crypto.sealRecord(out[:secureHeadSize]); err != nil {
 		return nil, err
 	}
-	rest := out[96:]
-	if len(segs[0]) > 48 {
-		extra := segs[0][48:]
-		end := int(padded(uint64(len(extra)))) + 16
+	rest := out[secureHeadSize:]
+	if len(segs[0]) > secureInlineSize {
+		extra := segs[0][secureInlineSize:]
+		end := int(padded(uint64(len(extra)))) + secureTagSize
 		copy(rest, extra)
 		if err := w.crypto.sealRecord(rest[:end]); err != nil {
 			return nil, err
@@ -165,13 +162,13 @@ func (r *Reader) readSecure() (Frame, error) {
 	if err != nil {
 		return Frame{}, err
 	}
-	f, sizes, flags, err := parsePreamble(first[:32], r.limit)
+	f, sizes, flags, err := parsePreamble(first[:preambleSize], r.limit)
 	if err != nil {
 		return Frame{}, err
 	}
 	var rest []byte
-	if sizes[0] > 48 {
-		p, err = r.readBytes(padded(uint64(sizes[0]-48)) + 16)
+	if sizes[0] > secureInlineSize {
+		p, err = r.readBytes(padded(uint64(sizes[0]-secureInlineSize)) + secureTagSize)
 		if err != nil {
 			return Frame{}, err
 		}
@@ -179,15 +176,15 @@ func (r *Reader) readSecure() (Frame, error) {
 		if err != nil {
 			return Frame{}, err
 		}
-		rest = part[:sizes[0]-48]
+		rest = part[:sizes[0]-secureInlineSize]
 	}
 	if sizes[0] > 0 {
 		f.Segments[0] = make([]byte, sizes[0])
-		n := copy(f.Segments[0], first[32:80])
+		n := copy(f.Segments[0], first[preambleSize:secureHeaderSize])
 		copy(f.Segments[0][n:], rest)
 	}
 	if len(f.Segments) > 1 {
-		var total uint64 = 32 // epilogue and auth tag
+		var total uint64 = secureEpilogueSize + secureTagSize // epilogue and auth tag
 		for _, size := range sizes[1:len(f.Segments)] {
 			total += padded(uint64(size))
 		}

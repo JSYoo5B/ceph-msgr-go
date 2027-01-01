@@ -52,7 +52,7 @@ func BenchmarkCompressedFrame(b *testing.B) {
 			} {
 				b.Run(tc.name+"/"+kind+"/"+traffic.name, func(b *testing.B) {
 					w := NewWriter(io.Discard, 0)
-					if err := w.EnableCompression(tc.method, 0); err != nil {
+					if err := w.EnableCompression(tc.method); err != nil {
 						b.Fatal(err)
 					}
 					var frames []Frame
@@ -82,7 +82,7 @@ func BenchmarkCompressedRead(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			var stream bytes.Buffer
 			w := NewWriter(&stream, 0)
-			if err := w.EnableCompression(CompAlgZstd, 0); err != nil {
+			if err := w.EnableCompression(CompAlgZstd); err != nil {
 				b.Fatal(err)
 			}
 			data := bytes.Repeat([]byte("abcd"), tc.size/4)

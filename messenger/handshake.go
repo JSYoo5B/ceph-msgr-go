@@ -147,17 +147,17 @@ type Compression uint32
 // even when they cannot be negotiated by this implementation.
 const (
 	// CompressionNone denotes uncompressed frames.
-	CompressionNone = Compression(0)
+	CompressionNone = Compression(transport.CompAlgNone)
 	// CompressionSnappy denotes Snappy compression.
-	CompressionSnappy = Compression(1)
+	CompressionSnappy = Compression(transport.CompAlgSnappy)
 	// CompressionZlib denotes Zlib compression.
-	CompressionZlib = Compression(2)
+	CompressionZlib = Compression(transport.CompAlgZlib)
 	// CompressionZstd denotes Zstd compression.
-	CompressionZstd = Compression(3)
+	CompressionZstd = Compression(transport.CompAlgZstd)
 	// CompressionLZ4 denotes LZ4 compression.
-	CompressionLZ4 = Compression(4)
+	CompressionLZ4 = Compression(transport.CompAlgLZ4)
 	// CompressionBrotli denotes Brotli compression.
-	CompressionBrotli = Compression(5)
+	CompressionBrotli = Compression(transport.CompAlgBrotli)
 )
 
 func init() {
@@ -764,7 +764,7 @@ func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode, methods
 	if err = c.r.EnableCompression(method); err != nil {
 		return transport.CompAlgNone, err
 	}
-	if err = c.w.EnableCompression(method, 0); err != nil {
+	if err = c.w.EnableCompression(method); err != nil {
 		return transport.CompAlgNone, err
 	}
 	return method, nil

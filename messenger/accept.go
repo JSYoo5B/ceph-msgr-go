@@ -629,7 +629,7 @@ func (a *acceptor) negotiateCompression() error {
 	if err := a.r.EnableCompression(transport.CompressionAlgorithm(selected)); err != nil {
 		return err
 	}
-	return a.w.EnableCompression(transport.CompressionAlgorithm(selected), 0)
+	return a.w.EnableCompression(transport.CompressionAlgorithm(selected))
 }
 
 // identify reads CLIENT_IDENT, answering SESSION_RECONNECT with a full

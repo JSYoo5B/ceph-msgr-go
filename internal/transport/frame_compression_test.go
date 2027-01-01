@@ -28,7 +28,7 @@ func TestFrameCompressionRoundTrip(t *testing.T) {
 		for _, tc := range cases {
 			var buf bytes.Buffer
 			w := NewWriter(&buf, 1<<20)
-			if err := w.EnableCompression(method, 512); err != nil {
+			if err := w.EnableCompression(method); err != nil {
 				t.Fatal(err)
 			}
 			if err := w.Write(tc.frame); err != nil {
@@ -77,7 +77,7 @@ func TestFrameCompressionRoundTrip(t *testing.T) {
 func TestFrameCompressionUnexpected(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf, 1<<20)
-	if err := w.EnableCompression(CompAlgZstd, 1); err != nil {
+	if err := w.EnableCompression(CompAlgZstd); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Write(Frame{Tag: Message, Segments: [][]byte{bytes.Repeat([]byte("x"), 1000)}}); err != nil {
@@ -94,7 +94,7 @@ func TestFrameCompressionUnexpected(t *testing.T) {
 func TestFrameCompressionMixed(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf, 1<<20)
-	if err := w.EnableCompression(CompAlgSnappy, 512); err != nil {
+	if err := w.EnableCompression(CompAlgSnappy); err != nil {
 		t.Fatal(err)
 	}
 	frames := []Frame{
