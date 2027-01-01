@@ -135,7 +135,7 @@ Daemon roles have their own entry points.
 | --- | --- | --- |
 | Run a MON or MGR command | `MonCommand`, `MgrCommand`, `MonTell`, `MgrTell`, `MonTellTo`, `MgrTellTo` | none |
 | Follow cluster state | `Snapshot`, `WaitMonMap`, `WaitMgrMap`, `WatchLogs`, `WatchConfig`, `WatchDigest` | none |
-| Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | none |
+| Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | For pending PG counts, resend epochs and EC shard metadata, select `EnableFullOSDMapEncoding` |
 | Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools`. Default CRUSH maps also need `EnableOSDDefaultCrush` |
 | Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
 | Receive MDS maps | `mds.WatchFSMap`, `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
@@ -151,11 +151,23 @@ Daemon roles have their own entry points.
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers`, `OpenOSD` and `Cluster` | its own `osd.Options` |
 | Act as an MDS daemon | `mds.Dial`, then `Monitor`, `DialManager`, `OpenOSD` and `Serve` | its own `mds.Options` |
 
+On Reef and later, MON and targeted OSD sessions offer SERVER_REEF for
+`pg-upmap-primary` admission. Use the effective primary from the current
+map, including overrides. The classic maps shared by OSDs omit overrides.
+Obtain the versioned maps from the MON before calculating placement.
+For default tunables and straw2, set `EnableOSDDefaultCrush` on the
+client, MDS or OSD role only if your placement layer evaluates those
+features and primary affinity. Daemon objecters keep v6 requests and
+can receive v8 replies. Client sessions need a v8 reply profile.
+
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
 `min_mon_release >= 17`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
+Before joining as an OSD, check the [OSD peer requirements](SPEC.md#reference-and-release-admission)
+separately. The consumer must verify the OSD release floor and peer
+patches even after every MON has been upgraded.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries
 reservations, chunk requests and opaque maps. Consumers schedule scrubs,

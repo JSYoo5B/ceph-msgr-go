@@ -424,6 +424,14 @@ func TestOSDPeeringMatchesNative(t *testing.T) {
 //spec:vector OSD daemon peering and replication messages
 func TestOSDPeeringNativeRefusals(t *testing.T) {
 	p := loadPeeringProof(t)
+	read := p.message(t, "ec-read")
+	read.Version = 3
+	read.Front = read.Front[:len(read.Front)-8] // construct the older layout without cost
+	r, err := DecodeOSDECSubOpRead(read, 1<<20)
+	checkOldOSDRefusal(t, err, "header 3/1", "Squid 19.2.8")
+	if !reflect.ValueOf(r).IsZero() {
+		t.Fatal("returned a partial EC read")
+	}
 	cases := peeringNativeCases(t, p)
 	for name, versions := range map[string][]uint16{
 		"repop-middle": {1, 2}, "repop-data": {1, 2}, "repop-reply": {1}, "update-log-missing": {1, 2}, "update-log-missing-reply": {1, 2},

@@ -51,6 +51,13 @@ const RankNone = math.MaxUint64
 // control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
+	// EnableOSDDefaultCrush offers default CRUSH features on OSD
+	// object sessions. Set it only when the consumer
+	// evaluates straw2, the retry and chooseleaf tunables and primary
+	// affinity. Otherwise a stock OSD requiring these features refuses
+	// identification with ceph.ErrFeatures. Placement stays with the caller.
+	// Negotiating chooseleaf_stable selects v8 replies to v6 requests.
+	EnableOSDDefaultCrush bool
 	// Identity is the programmatic mds.<name> principal (a name not
 	// starting with a digit, as ceph_mds requires); Key is its secret.
 	Identity       string
@@ -121,6 +128,7 @@ type State struct {
 
 // presenceRole is the MDS role's part of a MON control channel.
 type presenceRole struct {
+	osdCrush        uint64
 	addresses       []ceph.Address
 	naming          atomic.Pointer[mdsNaming]
 	maxInboundBytes uint64
@@ -260,7 +268,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	role := &presenceRole{addresses: slices.Clone(options.Addresses), maxInboundBytes: limit}
+	role := &presenceRole{osdCrush: policy.DaemonOSDCrush(options.EnableOSDDefaultCrush), addresses: slices.Clone(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: RankNone})
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {

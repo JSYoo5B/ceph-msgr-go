@@ -179,7 +179,7 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}
-	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures, Compression: o.role.compression}
+	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures | o.role.osdCrush, Required: messenger.RequiredFeatures, Compression: o.role.compression}
 	p, err := o.dialPeer(ctx, address, peerID, identity)
 	if err != nil {
 		return nil, err
@@ -267,7 +267,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
 	l := &HeartbeatListener{options: options}
 	a := osdListener[*HeartbeatSession, HeartbeatIdentity]{
-		what: "heartbeat", peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
+		what: "heartbeat", peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures | o.role.osdCrush, Required: messenger.RequiredFeatures}},
 		identify: l.identity, authorize: options.Authorize,
 		publish: func(p *osdPeer, id HeartbeatIdentity) *HeartbeatSession {
 			return &HeartbeatSession{peer: p, identity: id}

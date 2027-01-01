@@ -56,8 +56,9 @@ class OSDMapOracleTests(unittest.TestCase):
             # Native set_features uses signed atoll and adds RESERVED itself.
             # Supplying unsigned bit 63 would overflow and encode other features.
             feature_mask = int(arguments[arguments.index("set_features") + 1])
-            from native_features import FEATURES
-            expected = osd_map_oracle.PEER_FEATURES["mon"] if source == "mon" else FEATURES[6] | 1 << 11 | 1 << 13
+            # The MON sends only significant map features. The OSD fixture
+            # uses the base v6 session without OSDMAP_ENC.
+            expected = 0x0E00008090202A04 if source == "mon" else 0x2A0004109080AB36
             self.assertEqual(feature_mask, expected)
             self.assertLess(feature_mask, 2**63)
             self.assertEqual(feature_mask & ((1 << 62) | (1 << 63)), 0)
@@ -90,8 +91,8 @@ class OSDMapOracleTests(unittest.TestCase):
         self.assertTrue(evidence["native_feature_encoding_match"])
         self.assertEqual([call.args[2] for call in calls.call_args_list if call.args[0] == "ceph-dencoder"],
                          ["OSDMap", "OSDMap", "OSDMap", "OSDMap::Incremental", "OSDMap::Incremental"])
-        self.assertEqual(osd_map_oracle.MON_SESSION_FEATURES, 0x2E01069052A4AA36)
-        self.assertEqual(osd_map_oracle.PEER_FEATURES["mon"], sum(1 << b for b in (2, 9, 11, 13, 21, 28, 39, 57, 58, 59)))
+        self.assertEqual(osd_map_oracle.MON_SESSION_FEATURES, 0x2E010690D2A4AA36)
+        self.assertEqual(osd_map_oracle.PEER_FEATURES["mon"], sum(1 << b for b in (2, 9, 11, 13, 21, 28, 31, 39, 57, 58, 59)))
 
     def test_native_failure_exposes_only_bounded_textual_stderr(self):
         error = subprocess.CalledProcessError(1, ["private-argv"],
@@ -118,7 +119,7 @@ class OSDMapOracleTests(unittest.TestCase):
                 self.assertIn("non-text native diagnostic omitted", str(raised.exception))
                 self.assertNotIn("raw map bytes", str(raised.exception))
 
-    def test_explicit_osd_source_keeps_existing_peer_mask(self):
+    def test_explicit_osd_source_uses_live_v6_mask(self):
         self.collect(source="osd")
         evidence = json.loads((self.output / "osd-map-native-oracle.json").read_bytes())
         self.assertEqual(evidence["source"], "osd")

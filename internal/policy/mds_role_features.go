@@ -31,11 +31,9 @@ import (
 //     delivers as raw bytes.
 //   - OSDMAP_ENC (39) preserves CRUSH choose arguments with bit 21 in raw maps.
 //
-// Bits OSDMap::get_features adds only for map content this role does not
-// track (OSD_CACHEPOOL for tiered pools, and
-// SERVER_REEF for pg_upmap_primaries) are not advertised: a MON of such a
-// cluster answers IDENT_MISSING_FEATURES, a reported outcome.
-const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDMapEnc
+// PGPOOL3 and OSDENC select MOSDMap 4/3. SERVER_REEF preserves primary
+// overrides in its opaque maps. Tiered pools still need OSD_CACHEPOOL.
+const MDSMonFeatures uint64 = Features | primaryUpmapFeature | monAdmissionFeatures | 1<<ceph.FeatureUID | clientMapFeatures | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDMapEnc
 
 // MDSMonRequiredFeatures is what the MDS role requires of its MON: the stock
 // MDS's UID and PGID64, MDSENC for the MMDSMap form it decodes, and
@@ -74,10 +72,10 @@ const (
 // Beyond the base Features:
 //
 //   - OBJECTLOCATOR (8) and PGID64 (9): they select the MOSDOp v6 and
-//     MOSDOpReply 6/2 forms of package internal/proto/osd, the only forms this
-//     session encodes and decodes (osd.EncodeRequest, osd.DecodeReply).
-//     NEW_OSDOP_ENCODING (56) and NEW_OSDOPREPLY_ENCODING (58) are not
-//     advertised, so the OSD never selects another form.
+//     MOSDOpReply 6/2 forms. DaemonOSDCrush adds bit 58, selecting
+//     MOSDOpReply 8/2. Neither offer includes NEW_OSDOP_ENCODING (56).
+//   - PGPOOL3 (11) and OSDENC (13) select MOSDMap 4/3 with PGID64
+//     when an OSD shares a newer map before its operation reply.
 //   - OSDREPLYMUX (12): admission only. The stock MDS's default policy
 //     lossy_client(OSDREPLYMUX) requires it of OSD peers (main in
 //     ceph_mds.cc); no encoding of MOSDOp or MOSDOpReply reads it.
@@ -89,11 +87,11 @@ const (
 // when a pool hashes its PG seed with the pool ID or an EC rule exists.
 // The v6 front carries the negotiated mask, but neither bit selects
 // another codec. Maps stay opaque and the caller chooses the primary.
-const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux | MDSOSDMapAdmissionFeatures
+const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | clientMapFeatures | 1<<ceph.FeatureOSDReplyMux | DaemonOSDMapAdmissionFeatures
 
-// MDSOSDMapAdmissionFeatures identifies the map-dependent admission bits
-// the MDS role offers to an OSD without requiring them in return.
-const MDSOSDMapAdmissionFeatures = 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
+// DaemonOSDMapAdmissionFeatures identifies the map-dependent admission bits
+// daemon objecters and cluster peers offer to an OSD without requiring them in return.
+const DaemonOSDMapAdmissionFeatures = primaryUpmapFeature | 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
 
 // MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,

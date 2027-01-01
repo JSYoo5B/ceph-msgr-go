@@ -8,18 +8,20 @@ import subprocess
 import sys
 
 # Fixed test-client peer masks, matching internal/policy/features.go.
-# The MON-only CRUSH admission bits do not establish map application support.
+# Admission does not establish map application support.
 # https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/mon/OSDMonitor.cc#L4609
 # Native MON/OSD senders re-encode maps with canonical features intersected with
 # peer features; this oracle does not substitute Ceph's all-features mask.
 from native_features import FEATURES as OSD_MASKS, MON_FEATURES
 
-# The retained offline operation vectors predate PGPOOL3 and OSDENC.
-MAP_ENCODING = 1 << 11 | 1 << 13
-FEATURES = OSD_MASKS[6] | MAP_ENCODING
-MON_SESSION_FEATURES = MON_FEATURES | MAP_ENCODING | 1 << 36 | 1 << 30 | 1 << 21 | 1 << 39
+# Start from the retained operation masks and add the live client offers:
+# PGPOOL3, OSDENC, SERVER_REEF and CRUSH_V2. From Reef, SERVER_REEF
+# selects the primary override fields even when their collections are empty.
+LIVE_MAP_FEATURES = 1 << 11 | 1 << 13 | 1 << 31 | 1 << 36
+OSD_SESSION_FEATURES = OSD_MASKS[6] | LIVE_MAP_FEATURES
+MON_SESSION_FEATURES = MON_FEATURES | LIVE_MAP_FEATURES | 1 << 21 | 1 << 30 | 1 << 39
 SIGNIFICANT_FEATURES = sum(1 << bit for bit in (2, 9, 11, 13, 16, 21, 28, 31, 39, 43, 50, 56, 57, 58, 59))
-PEER_FEATURES = {"osd": FEATURES, "mon": MON_SESSION_FEATURES & SIGNIFICANT_FEATURES}
+PEER_FEATURES = {"osd": OSD_SESSION_FEATURES, "mon": MON_SESSION_FEATURES & SIGNIFICANT_FEATURES}
 MAX_MAP_BYTES = 2**20
 # ceph-dencoder adds RESERVED itself before encoding. Its set_features parser
 # uses signed atoll; pass only peer bits, without RESERVED (62) or retired bit 63.

@@ -68,6 +68,15 @@ type Options struct {
 	// OSD does not have to support the added features. A map that requires
 	// another missing feature, such as CRUSH_MSR, is still refused.
 	EnableOSDDefaultCrush bool
+	// EnableFullOSDMapEncoding offers all significant OSDMap features to
+	// MONs. Set it when the consumer understands newer pool records and
+	// needs pending PG counts, resend epochs or EC shard metadata. The
+	// default receives reduced version 14 records. Even with the option,
+	// check each map for an older encoding during upgrades. No subscription
+	// starts and the OSD I/O profile stays unchanged. The offer includes
+	// SERVER_OCTOPUS, so use MonTellTo for daemon-local commands instead
+	// of relying on legacy forwarding of a MonCommand.
+	EnableFullOSDMapEncoding bool
 	// EnableMDSMaps opts MON sessions into the current Tentacle MDSENC map
 	// encoding before Dial. It permits explicit raw filesystem/MDS map watches;
 	// it requests no MDS service ticket and enables no MDS daemon or CephFS API.

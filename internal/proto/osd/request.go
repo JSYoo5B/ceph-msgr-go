@@ -20,6 +20,18 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 	return encodeRouted(RoutedRequest{Request: r}, features, limit, 6)
 }
 
+// EncodeObjecterRequest keeps daemon MOSDOp at v6 while allowing
+// NEW_OSDOPREPLY_ENCODING. MOSDOp.h selects the request independently
+// of MOSDOpReply.h. Preserve the complete negotiated word in its tail.
+func EncodeObjecterRequest(r Request, features uint64, limit uint32) (message.Message, error) {
+	p, err := PrepareRequest(RoutedRequest{Request: r}, features&^featureNewOSDReply, limit, 6)
+	if err != nil {
+		return message.Message{}, err
+	}
+	p.features = features
+	return p.Encode()
+}
+
 // PreparedRequest retains the validated input until Encode. Callers must
 // keep borrowed operation and snapshot slices unchanged until then.
 type PreparedRequest struct {
