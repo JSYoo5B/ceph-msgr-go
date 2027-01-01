@@ -33,77 +33,17 @@ func legacyBackfill(features uint64) bool {
 // message.ErrFrame. Other types are delivered raw (nil).
 func decodeOSDCluster(limit uint32) func(*messenger.Link, messenger.LinkIdentity, message.Message) (any, error) {
 	return func(_ *messenger.Link, id messenger.LinkIdentity, m message.Message) (v any, err error) {
-		switch m.Type {
-		case ceph.OSDMapMessage:
+		switch {
+		case m.Type == ceph.OSDMapMessage:
 			if m.Version == 4 && m.CompatVersion == 3 {
 				v, err = decodeOSDMapBatch(m, limit)
 			}
-		case ceph.OSDPGNotify2Message:
-			v, err = decoded(osdproto.DecodeOSDPGNotify2(m, limit))
-		case ceph.OSDPGQuery2Message:
-			v, err = decoded(osdproto.DecodeOSDPGQuery2(m, limit))
-		case ceph.OSDPGInfo2Message:
-			v, err = decoded(osdproto.DecodeOSDPGInfo2(m, limit))
-		case ceph.OSDPGLogMessage:
-			v, err = decoded(osdproto.DecodeOSDPGLog(m, limit))
-		case ceph.OSDScrubReserveMessage:
-			v, err = decoded(osdproto.DecodeOSDScrubReserve(m, limit))
-		case ceph.OSDRepScrubMessage:
-			v, err = decoded(osdproto.DecodeOSDRepScrub(m, limit))
-		case ceph.OSDRepScrubMapMessage:
-			v, err = decoded(osdproto.DecodeOSDRepScrubMap(m, limit))
-		case ceph.OSDPGPushReplyMessage:
-			v, err = decoded(osdproto.DecodeOSDPGPushReply(m, limit))
-		case ceph.OSDPGPullMessage:
-			v, err = decoded(osdproto.DecodeOSDPGPull(m, limit))
-		case ceph.OSDPGPushMessage:
-			v, err = decoded(osdproto.DecodeOSDPGPush(m, limit))
-		case ceph.OSDPGBackfillMessage:
-			v, err = decoded(osdproto.DecodeOSDPGBackfill(m, limit))
-		case ceph.OSDPGScanMessage:
-			v, err = decoded(osdproto.DecodeOSDPGScan(m, limit))
-		case ceph.OSDPGBackfillRemoveMessage:
-			v, err = decoded(osdproto.DecodeOSDPGBackfillRemove(m, limit))
-		case ceph.OSDPGRecoveryDeleteReplyMessage:
-			v, err = decoded(osdproto.DecodeOSDPGRecoveryDeleteReply(m, limit))
-		case ceph.OSDPGRecoveryDeleteMessage:
-			v, err = decoded(osdproto.DecodeOSDPGRecoveryDelete(m, limit))
-		case ceph.OSDBackfillReserveMessage:
-			if (m.Version == 3) != legacyBackfill(id.Features) {
-				err = fmt.Errorf("%w: MBackfillReserve %d/%d on a session with features %#x", cephosd.ErrOSDPeerVersion, m.Version, m.CompatVersion, id.Features)
-				break
-			}
-			v, err = decoded(osdproto.DecodeOSDBackfillReserve(m, limit))
-		case ceph.OSDRecoveryReserveMessage:
-			v, err = decoded(osdproto.DecodeOSDRecoveryReserve(m, limit))
-		case ceph.OSDPGTrimMessage:
-			v, err = decoded(osdproto.DecodeOSDPGTrim(m, limit))
-		case ceph.OSDPGLeaseMessage:
-			v, err = decoded(osdproto.DecodeOSDPGLease(m, limit))
-		case ceph.OSDPGLeaseAckMessage:
-			v, err = decoded(osdproto.DecodeOSDPGLeaseAck(m, limit))
-		case ceph.OSDPGRemoveMessage:
-			v, err = decoded(osdproto.DecodeOSDPGRemove(m, limit))
-		case ceph.OSDRepOpMessage:
-			v, err = decoded(osdproto.DecodeOSDRepOp(m, limit))
-		case ceph.OSDRepOpReplyMessage:
-			v, err = decoded(osdproto.DecodeOSDRepOpReply(m, limit))
-		case ceph.OSDPGPCTMessage:
-			v, err = decoded(osdproto.DecodeOSDPGPCT(m, limit))
-		case ceph.OSDPGUpdateLogMissingMessage:
-			v, err = decoded(osdproto.DecodeOSDPGUpdateLogMissing(m, limit))
-		case ceph.OSDPGUpdateLogMissingReplyMessage:
-			v, err = decoded(osdproto.DecodeOSDPGUpdateLogMissingReply(m, limit))
-		case ceph.OSDECSubOpWriteMessage:
-			v, err = decoded(osdproto.DecodeOSDECSubOpWrite(m, limit))
-		case ceph.OSDECSubOpWriteReplyMessage:
-			v, err = decoded(osdproto.DecodeOSDECSubOpWriteReply(m, limit))
-		case ceph.OSDECSubOpReadMessage:
-			v, err = decoded(osdproto.DecodeOSDECSubOpRead(m, limit))
-		case ceph.OSDECSubOpReadReplyMessage:
-			v, err = decoded(osdproto.DecodeOSDECSubOpReadReply(m, limit))
+		case m.Type == ceph.OSDBackfillReserveMessage && (m.Version == 3) != legacyBackfill(id.Features):
+			err = fmt.Errorf("%w: MBackfillReserve %d/%d on a session with features %#x", cephosd.ErrOSDPeerVersion, m.Version, m.CompatVersion, id.Features)
 		default:
-			return nil, nil
+			if kind := clusterByType[m.Type]; kind != nil {
+				v, err = kind.decode(m, limit)
+			}
 		}
 		if err != nil && !errors.Is(err, message.ErrFrame) {
 			err = fmt.Errorf("%w: %w", message.ErrFrame, err)
@@ -112,12 +52,144 @@ func decodeOSDCluster(limit uint32) func(*messenger.Link, messenger.LinkIdentity
 	}
 }
 
-func decoded[T any](v T, err error) (any, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &v, nil
+// Each symmetric message binds the wire code, both codecs and both
+// public fields together. OSD maps have different input and output types
+// and are handled separately. Unknown messages retain only raw segments.
+type clusterKind struct {
+	code   uint16
+	decode func(message.Message, uint32) (any, error)
+	assign func(*ClusterMessage, any) bool
+	value  func(*ClusterOutbound) any
+	encode func(*ClusterOutbound, uint32) (message.Message, error)
 }
+
+func clusterCodec[T any](code uint16, decode func(message.Message, uint32) (T, error), encode func(T, uint32) (message.Message, error), set func(*ClusterMessage, *T), get func(*ClusterOutbound) *T) clusterKind {
+	return clusterKind{
+		code: code,
+		decode: func(m message.Message, limit uint32) (any, error) {
+			v, err := decode(m, limit)
+			if err != nil {
+				return nil, err
+			}
+			return &v, nil
+		},
+		assign: func(m *ClusterMessage, value any) bool {
+			v, ok := value.(*T)
+			if ok {
+				set(m, v)
+			}
+			return ok
+		},
+		value: func(o *ClusterOutbound) any {
+			if v := get(o); v != nil {
+				return v
+			}
+			return nil
+		},
+		encode: func(o *ClusterOutbound, limit uint32) (message.Message, error) { return encode(*get(o), limit) },
+	}
+}
+
+var clusterKinds = []clusterKind{
+	clusterCodec(ceph.OSDPGNotify2Message, osdproto.DecodeOSDPGNotify2, osdproto.EncodeOSDPGNotify2,
+		func(m *ClusterMessage, v *cephosd.OSDPGNotify2) { m.Notify = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGNotify2 { return o.Notify }),
+	clusterCodec(ceph.OSDPGQuery2Message, osdproto.DecodeOSDPGQuery2, osdproto.EncodeOSDPGQuery2,
+		func(m *ClusterMessage, v *cephosd.OSDPGQuery2) { m.Query = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGQuery2 { return o.Query }),
+	clusterCodec(ceph.OSDPGInfo2Message, osdproto.DecodeOSDPGInfo2, osdproto.EncodeOSDPGInfo2,
+		func(m *ClusterMessage, v *cephosd.OSDPGInfo2) { m.Info = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGInfo2 { return o.Info }),
+	clusterCodec(ceph.OSDPGLogMessage, osdproto.DecodeOSDPGLog, osdproto.EncodeOSDPGLog,
+		func(m *ClusterMessage, v *cephosd.OSDPGLog) { m.Log = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGLog { return o.Log }),
+	clusterCodec(ceph.OSDScrubReserveMessage, osdproto.DecodeOSDScrubReserve, osdproto.EncodeOSDScrubReserve,
+		func(m *ClusterMessage, v *cephosd.OSDScrubReserve) { m.ScrubReserve = v },
+		func(o *ClusterOutbound) *cephosd.OSDScrubReserve { return o.ScrubReserve }),
+	clusterCodec(ceph.OSDRepScrubMessage, osdproto.DecodeOSDRepScrub, osdproto.EncodeOSDRepScrub,
+		func(m *ClusterMessage, v *cephosd.OSDRepScrub) { m.RepScrub = v },
+		func(o *ClusterOutbound) *cephosd.OSDRepScrub { return o.RepScrub }),
+	clusterCodec(ceph.OSDRepScrubMapMessage, osdproto.DecodeOSDRepScrubMap, osdproto.EncodeOSDRepScrubMap,
+		func(m *ClusterMessage, v *cephosd.OSDRepScrubMap) { m.RepScrubMap = v },
+		func(o *ClusterOutbound) *cephosd.OSDRepScrubMap { return o.RepScrubMap }),
+	clusterCodec(ceph.OSDPGPushReplyMessage, osdproto.DecodeOSDPGPushReply, osdproto.EncodeOSDPGPushReply,
+		func(m *ClusterMessage, v *cephosd.OSDPGPushReply) { m.PushReply = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGPushReply { return o.PushReply }),
+	clusterCodec(ceph.OSDPGPullMessage, osdproto.DecodeOSDPGPull, osdproto.EncodeOSDPGPull,
+		func(m *ClusterMessage, v *cephosd.OSDPGPull) { m.Pull = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGPull { return o.Pull }),
+	clusterCodec(ceph.OSDPGPushMessage, osdproto.DecodeOSDPGPush, osdproto.EncodeOSDPGPush,
+		func(m *ClusterMessage, v *cephosd.OSDPGPush) { m.Push = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGPush { return o.Push }),
+	clusterCodec(ceph.OSDPGBackfillMessage, osdproto.DecodeOSDPGBackfill, osdproto.EncodeOSDPGBackfill,
+		func(m *ClusterMessage, v *cephosd.OSDPGBackfill) { m.Backfill = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGBackfill { return o.Backfill }),
+	clusterCodec(ceph.OSDPGScanMessage, osdproto.DecodeOSDPGScan, osdproto.EncodeOSDPGScan,
+		func(m *ClusterMessage, v *cephosd.OSDPGScan) { m.Scan = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGScan { return o.Scan }),
+	clusterCodec(ceph.OSDPGBackfillRemoveMessage, osdproto.DecodeOSDPGBackfillRemove, osdproto.EncodeOSDPGBackfillRemove,
+		func(m *ClusterMessage, v *cephosd.OSDPGBackfillRemove) { m.BackfillRemove = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGBackfillRemove { return o.BackfillRemove }),
+	clusterCodec(ceph.OSDPGRecoveryDeleteReplyMessage, osdproto.DecodeOSDPGRecoveryDeleteReply, osdproto.EncodeOSDPGRecoveryDeleteReply,
+		func(m *ClusterMessage, v *cephosd.OSDPGRecoveryDeleteReply) { m.RecoveryDeleteReply = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGRecoveryDeleteReply { return o.RecoveryDeleteReply }),
+	clusterCodec(ceph.OSDPGRecoveryDeleteMessage, osdproto.DecodeOSDPGRecoveryDelete, osdproto.EncodeOSDPGRecoveryDelete,
+		func(m *ClusterMessage, v *cephosd.OSDPGRecoveryDelete) { m.RecoveryDelete = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGRecoveryDelete { return o.RecoveryDelete }),
+	clusterCodec(ceph.OSDBackfillReserveMessage, osdproto.DecodeOSDBackfillReserve, osdproto.EncodeOSDBackfillReserve,
+		func(m *ClusterMessage, v *cephosd.OSDBackfillReserve) { m.BackfillReserve = v },
+		func(o *ClusterOutbound) *cephosd.OSDBackfillReserve { return o.BackfillReserve }),
+	clusterCodec(ceph.OSDRecoveryReserveMessage, osdproto.DecodeOSDRecoveryReserve, osdproto.EncodeOSDRecoveryReserve,
+		func(m *ClusterMessage, v *cephosd.OSDRecoveryReserve) { m.RecoveryReserve = v },
+		func(o *ClusterOutbound) *cephosd.OSDRecoveryReserve { return o.RecoveryReserve }),
+	clusterCodec(ceph.OSDPGTrimMessage, osdproto.DecodeOSDPGTrim, osdproto.EncodeOSDPGTrim,
+		func(m *ClusterMessage, v *cephosd.OSDPGTrim) { m.Trim = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGTrim { return o.Trim }),
+	clusterCodec(ceph.OSDPGLeaseMessage, osdproto.DecodeOSDPGLease, osdproto.EncodeOSDPGLease,
+		func(m *ClusterMessage, v *cephosd.OSDPGLease) { m.Lease = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGLease { return o.Lease }),
+	clusterCodec(ceph.OSDPGLeaseAckMessage, osdproto.DecodeOSDPGLeaseAck, osdproto.EncodeOSDPGLeaseAck,
+		func(m *ClusterMessage, v *cephosd.OSDPGLeaseAck) { m.LeaseAck = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGLeaseAck { return o.LeaseAck }),
+	clusterCodec(ceph.OSDPGRemoveMessage, osdproto.DecodeOSDPGRemove, osdproto.EncodeOSDPGRemove,
+		func(m *ClusterMessage, v *cephosd.OSDPGRemove) { m.Remove = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGRemove { return o.Remove }),
+	clusterCodec(ceph.OSDRepOpMessage, osdproto.DecodeOSDRepOp, osdproto.EncodeOSDRepOp,
+		func(m *ClusterMessage, v *cephosd.OSDRepOp) { m.RepOp = v },
+		func(o *ClusterOutbound) *cephosd.OSDRepOp { return o.RepOp }),
+	clusterCodec(ceph.OSDRepOpReplyMessage, osdproto.DecodeOSDRepOpReply, osdproto.EncodeOSDRepOpReply,
+		func(m *ClusterMessage, v *cephosd.OSDRepOpReply) { m.RepOpReply = v },
+		func(o *ClusterOutbound) *cephosd.OSDRepOpReply { return o.RepOpReply }),
+	clusterCodec(ceph.OSDPGPCTMessage, osdproto.DecodeOSDPGPCT, osdproto.EncodeOSDPGPCT,
+		func(m *ClusterMessage, v *cephosd.OSDPGPCT) { m.PCT = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGPCT { return o.PCT }),
+	clusterCodec(ceph.OSDPGUpdateLogMissingMessage, osdproto.DecodeOSDPGUpdateLogMissing, osdproto.EncodeOSDPGUpdateLogMissing,
+		func(m *ClusterMessage, v *cephosd.OSDPGUpdateLogMissing) { m.UpdateLogMissing = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGUpdateLogMissing { return o.UpdateLogMissing }),
+	clusterCodec(ceph.OSDPGUpdateLogMissingReplyMessage, osdproto.DecodeOSDPGUpdateLogMissingReply, osdproto.EncodeOSDPGUpdateLogMissingReply,
+		func(m *ClusterMessage, v *cephosd.OSDPGUpdateLogMissingReply) { m.UpdateLogMissingReply = v },
+		func(o *ClusterOutbound) *cephosd.OSDPGUpdateLogMissingReply { return o.UpdateLogMissingReply }),
+	clusterCodec(ceph.OSDECSubOpWriteMessage, osdproto.DecodeOSDECSubOpWrite, osdproto.EncodeOSDECSubOpWrite,
+		func(m *ClusterMessage, v *cephosd.OSDECSubOpWrite) { m.ECWrite = v },
+		func(o *ClusterOutbound) *cephosd.OSDECSubOpWrite { return o.ECWrite }),
+	clusterCodec(ceph.OSDECSubOpWriteReplyMessage, osdproto.DecodeOSDECSubOpWriteReply, osdproto.EncodeOSDECSubOpWriteReply,
+		func(m *ClusterMessage, v *cephosd.OSDECSubOpWriteReply) { m.ECWriteReply = v },
+		func(o *ClusterOutbound) *cephosd.OSDECSubOpWriteReply { return o.ECWriteReply }),
+	clusterCodec(ceph.OSDECSubOpReadMessage, osdproto.DecodeOSDECSubOpRead, osdproto.EncodeOSDECSubOpRead,
+		func(m *ClusterMessage, v *cephosd.OSDECSubOpRead) { m.ECRead = v },
+		func(o *ClusterOutbound) *cephosd.OSDECSubOpRead { return o.ECRead }),
+	clusterCodec(ceph.OSDECSubOpReadReplyMessage, osdproto.DecodeOSDECSubOpReadReply, osdproto.EncodeOSDECSubOpReadReply,
+		func(m *ClusterMessage, v *cephosd.OSDECSubOpReadReply) { m.ECReadReply = v },
+		func(o *ClusterOutbound) *cephosd.OSDECSubOpReadReply { return o.ECReadReply }),
+}
+
+var clusterByType = func() map[uint16]*clusterKind {
+	index := make(map[uint16]*clusterKind, len(clusterKinds))
+	for i := range clusterKinds {
+		index[clusterKinds[i].code] = &clusterKinds[i]
+	}
+	return index
+}()
 
 // ClusterMessage is one message a cluster peer delivered, in arrival
 // order: the generation of the session it arrived in, its header, owned
@@ -239,69 +311,16 @@ func (p *ClusterPeer) Next(ctx context.Context) (*ClusterMessage, error) {
 		Generation: m.Generation, Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type, Priority: d.Priority,
 		Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data,
 	}
-	switch v := m.Decoded.(type) {
-	case *osdclient.MapBatch:
-		out.OSDMap = v
-	case *cephosd.OSDPGNotify2:
-		out.Notify = v
-	case *cephosd.OSDPGQuery2:
-		out.Query = v
-	case *cephosd.OSDPGInfo2:
-		out.Info = v
-	case *cephosd.OSDPGLog:
-		out.Log = v
-	case *cephosd.OSDScrubReserve:
-		out.ScrubReserve = v
-	case *cephosd.OSDRepScrub:
-		out.RepScrub = v
-	case *cephosd.OSDRepScrubMap:
-		out.RepScrubMap = v
-	case *cephosd.OSDPGPushReply:
-		out.PushReply = v
-	case *cephosd.OSDPGPull:
-		out.Pull = v
-	case *cephosd.OSDPGPush:
-		out.Push = v
-	case *cephosd.OSDPGBackfill:
-		out.Backfill = v
-	case *cephosd.OSDPGScan:
-		out.Scan = v
-	case *cephosd.OSDPGBackfillRemove:
-		out.BackfillRemove = v
-	case *cephosd.OSDPGRecoveryDeleteReply:
-		out.RecoveryDeleteReply = v
-	case *cephosd.OSDPGRecoveryDelete:
-		out.RecoveryDelete = v
-	case *cephosd.OSDBackfillReserve:
-		out.BackfillReserve = v
-	case *cephosd.OSDRecoveryReserve:
-		out.RecoveryReserve = v
-	case *cephosd.OSDPGTrim:
-		out.Trim = v
-	case *cephosd.OSDPGLease:
-		out.Lease = v
-	case *cephosd.OSDPGLeaseAck:
-		out.LeaseAck = v
-	case *cephosd.OSDPGRemove:
-		out.Remove = v
-	case *cephosd.OSDRepOp:
-		out.RepOp = v
-	case *cephosd.OSDRepOpReply:
-		out.RepOpReply = v
-	case *cephosd.OSDPGPCT:
-		out.PCT = v
-	case *cephosd.OSDPGUpdateLogMissing:
-		out.UpdateLogMissing = v
-	case *cephosd.OSDPGUpdateLogMissingReply:
-		out.UpdateLogMissingReply = v
-	case *cephosd.OSDECSubOpWrite:
-		out.ECWrite = v
-	case *cephosd.OSDECSubOpWriteReply:
-		out.ECWriteReply = v
-	case *cephosd.OSDECSubOpRead:
-		out.ECRead = v
-	case *cephosd.OSDECSubOpReadReply:
-		out.ECReadReply = v
+	if m.Decoded != nil {
+		if d.Type == ceph.OSDMapMessage {
+			var ok bool
+			out.OSDMap, ok = m.Decoded.(*osdclient.MapBatch)
+			if !ok {
+				return nil, fmt.Errorf("%w: unexpected decoded OSD map", message.ErrFrame)
+			}
+		} else if kind := clusterByType[d.Type]; kind == nil || !kind.assign(out, m.Decoded) {
+			return nil, fmt.Errorf("%w: unexpected decoded cluster type %d", message.ErrFrame, d.Type)
+		}
 	}
 	out.reply = newOSDClusterReply(p, out)
 	return out, nil
@@ -349,65 +368,32 @@ type ClusterOutbound struct {
 
 // encode builds the message, refusing anything but exactly one field.
 func (o ClusterOutbound) encode(features uint64, limit uint32) (message.Message, error) {
-	var (
-		m   message.Message
-		err error
-		n   int
-	)
-	pick := func(set bool, f func() (message.Message, error)) {
-		if set {
+	var selected *clusterKind
+	n := 0
+	for i := range clusterKinds {
+		kind := &clusterKinds[i]
+		if kind.value(&o) != nil {
+			selected = kind
 			n++
-			if n == 1 {
-				m, err = f()
-			}
 		}
 	}
-	pick(o.MapShare != nil, func() (message.Message, error) { return o.MapShare.encode(features, limit) })
-	pick(o.Notify != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGNotify2(*o.Notify, limit) })
-	pick(o.Query != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGQuery2(*o.Query, limit) })
-	pick(o.Info != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGInfo2(*o.Info, limit) })
-	pick(o.Log != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLog(*o.Log, limit) })
-	pick(o.ScrubReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDScrubReserve(*o.ScrubReserve, limit) })
-	pick(o.RepScrub != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepScrub(*o.RepScrub, limit) })
-	pick(o.RepScrubMap != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepScrubMap(*o.RepScrubMap, limit) })
-	pick(o.PushReply != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPushReply(*o.PushReply, limit) })
-	pick(o.Pull != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPull(*o.Pull, limit) })
-	pick(o.Push != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPush(*o.Push, limit) })
-	pick(o.Backfill != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGBackfill(*o.Backfill, limit) })
-	pick(o.Scan != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGScan(*o.Scan, limit) })
-	pick(o.BackfillRemove != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGBackfillRemove(*o.BackfillRemove, limit) })
-	pick(o.RecoveryDeleteReply != nil, func() (message.Message, error) {
-		return osdproto.EncodeOSDPGRecoveryDeleteReply(*o.RecoveryDeleteReply, limit)
-	})
-	pick(o.RecoveryDelete != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGRecoveryDelete(*o.RecoveryDelete, limit) })
-	pick(o.BackfillReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDBackfillReserve(*o.BackfillReserve, limit) })
-	pick(o.RecoveryReserve != nil, func() (message.Message, error) { return osdproto.EncodeOSDRecoveryReserve(*o.RecoveryReserve, limit) })
-	pick(o.Trim != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGTrim(*o.Trim, limit) })
-	pick(o.Lease != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLease(*o.Lease, limit) })
-	pick(o.LeaseAck != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGLeaseAck(*o.LeaseAck, limit) })
-	pick(o.Remove != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGRemove(*o.Remove, limit) })
-	pick(o.RepOp != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepOp(*o.RepOp, limit) })
-	pick(o.RepOpReply != nil, func() (message.Message, error) { return osdproto.EncodeOSDRepOpReply(*o.RepOpReply, limit) })
-	pick(o.PCT != nil, func() (message.Message, error) { return osdproto.EncodeOSDPGPCT(*o.PCT, limit) })
-	pick(o.UpdateLogMissing != nil, func() (message.Message, error) {
-		return osdproto.EncodeOSDPGUpdateLogMissing(*o.UpdateLogMissing, limit)
-	})
-	pick(o.UpdateLogMissingReply != nil, func() (message.Message, error) {
-		return osdproto.EncodeOSDPGUpdateLogMissingReply(*o.UpdateLogMissingReply, limit)
-	})
-	pick(o.ECWrite != nil, func() (message.Message, error) { return osdproto.EncodeOSDECSubOpWrite(*o.ECWrite, limit) })
-	pick(o.ECWriteReply != nil, func() (message.Message, error) { return osdproto.EncodeOSDECSubOpWriteReply(*o.ECWriteReply, limit) })
-	pick(o.ECRead != nil, func() (message.Message, error) { return osdproto.EncodeOSDECSubOpRead(*o.ECRead, limit) })
-	pick(o.ECReadReply != nil, func() (message.Message, error) { return osdproto.EncodeOSDECSubOpReadReply(*o.ECReadReply, limit) })
-	pick(o.Raw != nil, func() (message.Message, error) {
-		r := o.Raw
-		return message.Message{Transaction: r.Transaction, Type: r.Type, Priority: r.Priority, Version: r.Version,
-			CompatVersion: r.CompatVersion, Front: r.Front, Middle: r.Middle, Data: r.Data}, nil
-	})
+	if o.MapShare != nil {
+		n++
+	}
+	if o.Raw != nil {
+		n++
+	}
 	if n != 1 {
 		return message.Message{}, fmt.Errorf("%w: an outbound OSD cluster message needs exactly one field, %d set", cephosd.ErrOSDPeerContent, n)
 	}
-	return m, err
+	if selected != nil {
+		return selected.encode(&o, limit)
+	}
+	if o.MapShare != nil {
+		return o.MapShare.encode(features, limit)
+	}
+	r := o.Raw
+	return message.Message{Transaction: r.Transaction, Type: r.Type, Priority: r.Priority, Version: r.Version, CompatVersion: r.CompatVersion, Front: r.Front, Middle: r.Middle, Data: r.Data}, nil
 }
 
 // Send encodes m and queues it for the session of generation. Content the
