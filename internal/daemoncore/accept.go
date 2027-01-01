@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,16 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// RemoteOf returns the remote TCP endpoint with IPv4-mapped addresses
-// unmapped, or the zero value for other address types.
-func RemoteOf(conn net.Conn) netip.AddrPort {
-	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-		endpoint := tcp.AddrPort()
-		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-	}
-	return netip.AddrPort{}
-}
 
 // AcceptRefusal is the record of a handshake that ended with err.
 func AcceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error) presence.ListenerRefusal {
@@ -116,7 +108,7 @@ func (a *AdmissionLog) Serve(l Loop) {
 			return
 		}
 		if a.Handshakes >= l.Max {
-			a.Record(presence.ListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			a.Record(presence.ListenerRefusal{Time: time.Now(), Remote: connect.Endpoint(conn.RemoteAddr()), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.Signal()
 			l.Mu.Unlock()
 			_ = conn.Close()
@@ -211,4 +203,39 @@ func (b Bounds) Resolve(defaults Options) error {
 		return errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers")
 	}
 	return nil
+}
+
+// PopPending returns the oldest entry of the queue *q, waiting under ctx;
+// a canceled wait consumes nothing.
+func PopPending[T any](ctx context.Context, mu *sync.Mutex, q *[]T, changed *chan struct{}, signal func(), terminal func() error) (T, error) {
+	var zero T
+	for {
+		if err := ctx.Err(); err != nil {
+			return zero, err
+		}
+		done := ctx.Done()
+		mu.Lock()
+		if daemon.Signaled(done) {
+			mu.Unlock()
+			return zero, ctx.Err()
+		}
+		if len(*q) > 0 {
+			v := (*q)[0]
+			(*q)[0] = zero
+			*q = (*q)[1:]
+			signal()
+			mu.Unlock()
+			return v, nil
+		}
+		err, ch := terminal(), *changed
+		mu.Unlock()
+		if err != nil {
+			return zero, err
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		}
+	}
 }

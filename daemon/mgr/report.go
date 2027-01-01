@@ -62,7 +62,8 @@ type MonReport struct {
 }
 
 // MonitorSession is a handle bound to one admitted MON session of a
-// Daemon. Its identity is fixed when Monitor returns it.
+// Daemon. Its identity is fixed when Monitor returns it. Refusals before
+// writing wrap messenger.ErrNotSent and the cause.
 type MonitorSession struct {
 	daemon *Daemon
 	// monitor binds the handle to the admitted MON session.
@@ -110,6 +111,5 @@ func (m *MonitorSession) SendReport(ctx context.Context, report MonReport) error
 	// whole frame first and sorts only its own copies.
 	content := cephmgr.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
 	content.GlobalID = d.core.Identity().GlobalID
-	message, err := mgrproto.EncodeMonMgrReport(content, m.monitor.Limit())
-	return m.monitor.Send(ctx, message, err)
+	return daemoncore.SendMonitor(ctx, m.monitor, content, mgrproto.EncodeMonMgrReport)
 }

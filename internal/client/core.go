@@ -2,12 +2,10 @@ package client
 
 import (
 	"context"
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
-	"net/netip"
 	"sync"
 	"time"
 
@@ -193,12 +191,7 @@ func (c *Core) LinkedContext(ctx context.Context) (context.Context, func()) {
 // (src/ceph_mon.cc, src/mgr/DaemonServer.cc stateless_server), so their
 // source address fences nothing.
 func (c *Core) Open(ctx context.Context, endpoint string, o policy.DialOptions) (*messenger.Transport, error) {
-	conn, address, err := c.DialPeer(ctx, endpoint, o.Target)
-	if err != nil {
-		return nil, err
-	}
-	o.Target, o.Mode, o.Limit, o.Timeout = address, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout
-	return policy.Handshake(ctx, conn, o)
+	return c.open(ctx, endpoint, o, policy.Handshake)
 }
 
 // OpenInstance takes the same caller fields and applies the same address
@@ -208,13 +201,17 @@ func (c *Core) Open(ctx context.Context, endpoint string, o policy.DialOptions) 
 // (a librbd lock break's entry from a lock record, or an MDS eviction's)
 // fences all of them, including those opened later by this client.
 func (c *Core) OpenInstance(ctx context.Context, endpoint string, o policy.DialOptions) (*messenger.Transport, error) {
+	o.Instance = c.Instance
+	return c.open(ctx, endpoint, o, policy.HandshakeInstance)
+}
+
+func (c *Core) open(ctx context.Context, endpoint string, o policy.DialOptions, handshake func(context.Context, net.Conn, policy.DialOptions) (*messenger.Transport, error)) (*messenger.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, o.Target)
 	if err != nil {
 		return nil, err
 	}
 	o.Target, o.Mode, o.Limit, o.Timeout = address, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout
-	o.Instance = c.Instance
-	return policy.HandshakeInstance(ctx, conn, o)
+	return handshake(ctx, conn, o)
 }
 
 // DialPeer dials endpoint. When address has no endpoint, as for a hostname
@@ -222,27 +219,7 @@ func (c *Core) OpenInstance(ctx context.Context, endpoint string, o policy.DialO
 // requires SERVER_IDENT to match it. Every handshake policy shares this
 // dialing and address ownership.
 func (c *Core) DialPeer(ctx context.Context, endpoint string, address ceph.Address) (net.Conn, ceph.Address, error) {
-	conn, err := c.Config.DialContext(ctx, "tcp", endpoint)
-	if err != nil {
-		return nil, address, err
-	}
-	if !address.Endpoint.IsValid() {
-		remote := conn.RemoteAddr()
-		if tcp, ok := remote.(*net.TCPAddr); ok {
-			// TCPAddr uses AF_INET for IP.To4(), including a 16-byte ParseIP
-			// value. Only inferred socket addresses follow that convention;
-			// literal seeds and learned wire addresses retain their family.
-			endpoint := tcp.AddrPort()
-			address.Endpoint = netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-		} else if remote != nil {
-			address.Endpoint, _ = netip.ParseAddrPort(remote.String())
-		}
-		if !address.Endpoint.IsValid() {
-			_ = conn.Close()
-			return nil, address, errors.New("ceph: dialer returned no peer IP address")
-		}
-	}
-	return conn, address, nil
+	return connect.DialPeer(ctx, c.Config.DialContext, endpoint, address)
 }
 
 // Attach starts s and makes the core own it until it ends: Close fails it

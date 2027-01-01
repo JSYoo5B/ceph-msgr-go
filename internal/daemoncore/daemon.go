@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -419,17 +418,22 @@ func (d *Daemon) Register(start func(), shutdown func(error), close func() error
 // Hooks are the test seams the context of New carried, or nil.
 func (d *Daemon) Hooks() *daemon.Hooks { return d.hooks }
 
-// Adopt registers s, a session a daemon role opened besides its MON
+// adopt registers s, a session a daemon role opened besides its MON
 // session (the OSD role's MGR and heartbeat sessions, the MDS role's MGR
 // sessions), and starts it, so that the daemon's Close and failure end it
 // and Close joins its workers. A daemon already closed or failed refuses s;
 // the caller then fails it.
-func (d *Daemon) Adopt(s *messenger.Session) bool {
+func (d *Daemon) adopt(s *messenger.Session) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.failure != nil {
 		return false
 	}
+	d.startLocked(s)
+	return true
+}
+
+func (d *Daemon) startLocked(s *messenger.Session) {
 	d.sessions[s] = struct{}{}
 	s.Start()
 	d.wg.Add(1)
@@ -441,7 +445,6 @@ func (d *Daemon) Adopt(s *messenger.Session) bool {
 		delete(d.sessions, s)
 		d.mu.Unlock()
 	}()
-	return true
 }
 
 // NextGlobalSeq allocates the global sequence of one accepted connection,
@@ -486,6 +489,16 @@ func (d *Daemon) connect(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
+func (d *Daemon) handshakeMonitor(ctx context.Context, conn net.Conn, address ceph.Address, auth *cephx.Client) (*messenger.Transport, error) {
+	options := policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMon), Auth: policy.MonAuth{Client: auth}, Mode: connect.Mode(d.options.ConnectionMode), Limit: d.options.MaxFrameSize, Timeout: d.options.ConnectTimeout}
+	if id, ok := d.role.MonitorIdentity(); ok {
+		self := policy.DaemonIdentity{EntityType: id.EntityType, ID: id.ID, Addresses: id.Addresses, Supported: id.Supported, Required: id.Required, Instance: id.Instance}
+		return policy.HandshakeDaemon(ctx, conn, options, self)
+	}
+	options.Profile = policy.Profile{MonMgr: true}
+	return policy.Handshake(ctx, conn, options)
+}
+
 func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
 	stop := context.AfterFunc(d.ctx, release)
@@ -494,39 +507,11 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	auth := d.cred.ticket()
 	gid, invalidations := d.identity.GlobalID, d.cred.invalidations
 	d.mu.Unlock()
-	conn, err := d.options.DialContext(linked, "tcp", target.Endpoint)
+	conn, address, err := connect.DialPeer(linked, d.options.DialContext, target.Endpoint, target.Address)
 	if err != nil {
 		return err
 	}
-	address := target.Address
-	if !address.Endpoint.IsValid() {
-		if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-			endpoint := tcp.AddrPort()
-			address.Endpoint = netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-		}
-		if !address.Endpoint.IsValid() {
-			_ = conn.Close()
-			return errors.New("ceph: dialer returned no peer IP address")
-		}
-	}
-	var transport *messenger.Transport
-	if identity, ok := d.role.MonitorIdentity(); ok {
-		self := policy.DaemonIdentity{EntityType: identity.EntityType, ID: identity.ID, Addresses: identity.Addresses, Supported: identity.Supported, Required: identity.Required, Instance: identity.Instance}
-		transport, err = policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-			Role:    uint8(ceph.EntityTypeMon),
-			Auth:    policy.MonAuth{Client: auth},
-			Mode:    connect.Mode(d.options.ConnectionMode),
-			Limit:   d.options.MaxFrameSize,
-			Timeout: d.options.ConnectTimeout}, self)
-	} else {
-		transport, err = policy.Handshake(linked, conn, policy.DialOptions{Target: address,
-			Profile: policy.Profile{MonMgr: true},
-			Role:    uint8(ceph.EntityTypeMon),
-			Auth:    policy.MonAuth{Client: auth},
-			Mode:    connect.Mode(d.options.ConnectionMode),
-			Limit:   d.options.MaxFrameSize,
-			Timeout: d.options.ConnectTimeout})
-	}
+	transport, err := d.handshakeMonitor(linked, conn, address, auth)
 	if err != nil {
 		return err
 	}
@@ -569,17 +554,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.Endpoint, nil
 	d.monInbound, d.monFeatures = delivery.Queue, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: daemon MON session replaced"))
-	d.sessions[s] = struct{}{}
-	s.Start()
-	d.wg.Add(1)
-	go func() {
-		defer d.wg.Done()
-		<-s.Done()
-		s.Wait()
-		d.mu.Lock()
-		delete(d.sessions, s)
-		d.mu.Unlock()
-	}()
+	d.startLocked(s)
 	d.SignalLocked()
 	d.mu.Unlock()
 	if old != nil {

@@ -24,7 +24,7 @@ type ManagerRole[T any] struct {
 	Name       string
 	Identity   policy.DaemonIdentity
 	Generation func() uint64
-	Receive    func(uint64, uint32) Delivery
+	Receive    func(uint64, uint32) Inbox[T]
 	Expire     func(error) error
 }
 type managerPeer[T any] struct {
@@ -39,18 +39,8 @@ type managerPeer[T any] struct {
 // send delivers message as MonitorSession sends do: nil once the frame
 // was written, ErrPeerExpired when the session had ended before the
 // write started, a messenger.OutcomeUnknownError when it started and then failed.
-func (p *managerPeer[T]) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	if cause := p.session.Err(); cause != nil {
-		return p.role.Expire(cause)
-	}
-	err = p.session.Deliver(ctx, message)
-	if errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
-		return p.role.Expire(p.session.Err())
-	}
-	return err
+func (p *managerPeer[T]) send(ctx context.Context, m message.Message) error {
+	return daemon.Deliver(ctx, p.session, m, p.role.Expire)
 }
 
 type ManagerSession[T any] struct {
@@ -70,21 +60,38 @@ func DialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], dia
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
+	return TryManagers(ctx, addresses, func(address ceph.Address) (*ManagerSession[T], error) {
+		p, err := dialManager(ctx, d, role, address, globalID)
+		if err != nil {
+			return nil, err
+		}
+		return &ManagerSession[T]{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
+	})
+}
+
+// TryManagers snapshots the map before invoking a custom dialer. A
+// ticket or lifetime failure applies to all remaining candidates.
+func TryManagers[T any](ctx context.Context, addresses []ceph.Address, dial func(ceph.Address) (*T, error)) (*T, error) {
 	var failures []error
-	// Iterate over a snapshot: the caller's DialContext runs synchronously
-	// for each candidate and must not change the fallback order or values.
 	for _, address := range slices.Clone(addresses) {
 		if address.Type != 2 {
 			continue
 		}
-		p, err := dialManager(ctx, d, role, address, globalID)
-		if err == nil {
-			return &ManagerSession[T]{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
-		}
-		if ctx.Err() != nil || errors.Is(err, messenger.ErrClosed) || errors.Is(err, cephx.ErrTicket) {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if !address.Endpoint.IsValid() {
+			failures = append(failures, errors.New("ceph: a MGR address needs an endpoint"))
+			continue
+		}
+		session, err := dial(address)
+		if err == nil {
+			return session, nil
+		}
 		failures = append(failures, err)
+		if ctx.Err() != nil || errors.Is(err, messenger.ErrClosed) || errors.Is(err, cephx.ErrTicket) {
+			break
+		}
 	}
 	if len(failures) == 0 {
 		return nil, errors.New("ceph: no msgr2 MGR address")
@@ -95,46 +102,18 @@ func DialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], dia
 func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], address ceph.Address, globalID uint64) (*managerPeer[T], error) {
 
 	options := d.Options()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	err := d.Terminal()
+	transport, err := d.DialService(ctx, address, ceph.EntityTypeMgr, globalID, func() policy.DaemonIdentity { return role.Identity })
 	if err != nil {
 		return nil, err
-	}
-	if !address.Endpoint.IsValid() {
-		return nil, errors.New("ceph: a MGR address needs an endpoint")
-	}
-	authorizer, err := d.Ticket().Authorizer(ceph.EntityTypeMgr)
-	if err != nil {
-		return nil, err
-	}
-	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
-	stop := context.AfterFunc(d.Context(), release)
-	defer func() { stop(); release() }()
-	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	self := role.Identity
-	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{
-		Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(globalID),
-		Auth: policy.ServiceAuth{Authorizer: authorizer}, Mode: connect.Mode(options.ConnectionMode),
-		Limit: options.MaxFrameSize, Timeout: options.ConnectTimeout,
-	}, self)
-	if err != nil {
-		return nil, d.DialError(err)
 	}
 	gen := role.Generation()
 	delivery := role.Receive(gen, options.MaxFrameSize)
-	p := &managerPeer[T]{role: role, inbound: delivery.Queue.(*daemon.Queue[T]), generation: gen, features: transport.Features, limit: options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
+	p := &managerPeer[T]{role: role, inbound: delivery.Queue, generation: gen, features: transport.Features, limit: options.MaxFrameSize}
+	config := messenger.Config{}
 	config.OnMessage = delivery.Deliver
-	p.session = messenger.New(transport, config)
-	if !d.Adopt(p.session) {
-		p.session.Fail(messenger.ErrClosed)
-		p.session.Wait()
-		return nil, messenger.ErrClosed
+	p.session, err = d.StartService(transport, config)
+	if err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -176,12 +155,15 @@ func (s *ManagerSession[T]) Close() error {
 // config-defaults blobs.
 func (s *ManagerSession[T]) SendOpen(ctx context.Context, open presence.ManagerOpen) error {
 	message, err := mgr.EncodeMgrDaemonOpen(s.peer.role.Name, "", open.Config, open.ConfigDefaults, s.peer.limit)
-	return s.peer.send(ctx, message, err)
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return s.peer.send(ctx, message)
 }
 
 // SendReport commits the schema on a completed or uncertain write.
 func (s *ManagerSession[T]) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
-	return s.reports.Send(ctx, r, s.peer.limit, func(ctx context.Context, m message.Message) error { return s.peer.send(ctx, m, nil) })
+	return s.reports.Send(ctx, r, s.peer.limit, s.peer.send)
 }
 
 // ManagerReports serializes schema validation and delivery on one session.
@@ -206,11 +188,11 @@ func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, li
 	}
 	next := s.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
-		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err)
+		return daemon.NotSent(fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err))
 	}
 	message, err := mgr.EncodeMgrDaemonReport(r, limit)
 	if err != nil {
-		return err
+		return daemon.NotSent(err)
 	}
 	err = deliver(ctx, message)
 	var unknown *messenger.OutcomeUnknownError
@@ -221,6 +203,6 @@ func (s *ManagerReports) Send(ctx context.Context, r cephmgr.MgrDaemonReport, li
 }
 
 func (s *ManagerSession[T]) Limit() uint32 { return s.peer.limit }
-func SendManager[T any](s *ManagerSession[T], ctx context.Context, msg message.Message, err error) error {
-	return s.peer.send(ctx, msg, err)
+func SendManager[T any](ctx context.Context, s *ManagerSession[T], msg message.Message) error {
+	return s.peer.send(ctx, msg)
 }

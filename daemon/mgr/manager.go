@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"slices"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
@@ -35,7 +34,7 @@ type ManagerMessage struct {
 	Generation                   uint64
 	Type, Version, CompatVersion uint16
 	Front, Middle, Data          []byte
-	Configure                    *mgrservice.Configure
+	Configure                    *cephmgr.Configure
 	Close                        bool
 }
 
@@ -73,7 +72,7 @@ func (d *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 	return s, nil
 }
 
-func (d *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+func (d *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Inbox[ManagerMessage] {
 	return daemoncore.QueueDelivery(d.inboundLimit, func(m message.Message) (ManagerMessage, error) {
 		out := ManagerMessage{Generation: gen, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 		switch m.Type {
@@ -82,7 +81,8 @@ func (d *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
 			if err != nil {
 				return ManagerMessage{}, err
 			}
-			out.Configure = &mgrservice.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
+			cfg := c.Configure()
+			out.Configure = &cfg
 		case ceph.MgrCloseMessage:
 			if _, _, err := mgr.DecodeMgrClose(m, limit); err != nil {
 				return ManagerMessage{}, err

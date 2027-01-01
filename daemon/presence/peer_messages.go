@@ -3,7 +3,6 @@ package presence
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
@@ -11,7 +10,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrReplyExpired identifies an answer refused because its connection
@@ -66,53 +64,16 @@ type PeerCommand struct {
 }
 
 // peerReply is one reply handle: its connection and, for a command, the
-// family and TID received, fixed at receipt. state is guarded by its
-// peer's mu.
+// family and TID received, fixed at receipt.
 type peerReply struct {
 	peer        *Peer
 	family      uint16
 	transaction uint64
-	state       uint8
+	state       daemon.Reply
 }
 
-// answer sends one reply through h, once.
 func (h *peerReply) answer(ctx context.Context, m message.Message) error {
-	p := h.peer
-	done := ctx.Done()
-	p.mu.Lock()
-	switch {
-	case h.state != daemon.ReplyOpen:
-		p.mu.Unlock()
-		return daemon.NotSent(ErrReplyDuplicate)
-	case p.err != nil:
-		cause := p.err
-		h.state = daemon.ReplyDone
-		p.mu.Unlock()
-		return fmt.Errorf("%w: %w", ErrReplyExpired, daemon.NotSent(cause))
-	case daemon.Signaled(done):
-		p.mu.Unlock()
-		return daemon.NotSent(ctx.Err())
-	}
-	h.state = daemon.ReplySending
-	p.mu.Unlock()
-	err := p.session.Deliver(ctx, m)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	switch {
-	case err == nil:
-		h.state = daemon.ReplyDone
-		return nil
-	case errors.Is(err, messenger.ErrNotSent):
-		if p.err != nil || p.session.Err() != nil {
-			h.state = daemon.ReplyDone
-			return fmt.Errorf("%w: %w", ErrReplyExpired, err)
-		}
-		h.state = daemon.ReplyOpen
-		return err
-	default:
-		h.state = daemon.ReplyDone
-		return err
-	}
+	return h.state.Answer(ctx, h.peer.session, m, ErrReplyDuplicate, ErrReplyExpired)
 }
 
 // Acknowledge sends native handle_close's acknowledgement: the received

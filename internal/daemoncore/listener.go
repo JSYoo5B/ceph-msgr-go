@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -23,30 +21,10 @@ import (
 // MGR command peers (CommandListener). Its methods are safe for concurrent
 // use.
 type Listener struct {
-	// remove unregisters the listener from its daemon (ListenerHost.Acceptor).
-	remove   func()
-	options  presence.ListenerOptions
-	listener net.Listener
-	policy   messenger.AcceptPolicy
-	// serverID is the SERVER_IDENT numeric name of the next handshake: the
-	// MGR's global ID.
-	serverID func() uint64
-	// commandsOnly is the MDS messenger's: only MCommand is decoded.
+	*Stateless[*presence.Peer]
+	options      presence.ListenerOptions
 	commandsOnly bool
-	ctx          context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-
-	mu        sync.Mutex
-	changed   chan struct{}
-	closed    bool
-	failure   error
-	admission AdmissionLog
-	reserved  int // publication slots held by handshakes past authorization
-	peers     map[*presence.Peer]*messenger.Session
-	pending   []*presence.Peer
-	accepted  uint64
-	last      presence.PeerIdentity
+	last         presence.PeerIdentity
 }
 
 // ListenerRole is what a daemon role's listener presents and admits: its
@@ -76,32 +54,11 @@ type ListenerHost struct {
 	Acceptor                            func(start func(), shutdown func(error), close func() error) (publish func() bool, remove func())
 }
 
-func (l *Listener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
-
-func (l *Listener) start() {
-	l.wg.Add(1)
-	go l.serve()
-}
-
-// authorize reserves a publication slot, then asks the consumer's hook. A
-// reservation held by a handshake is released when it ends.
-func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved *bool) error {
-	l.mu.Lock()
-	if l.closed {
-		l.mu.Unlock()
-		return messenger.ErrClosed
-	}
-	if len(l.peers)+l.reserved >= l.options.MaxPeers || len(l.pending)+l.reserved >= l.options.MaxPendingPeers {
-		l.mu.Unlock()
-		return presence.ErrPeerLimit
-	}
-	l.reserved++
-	*reserved = true
-	l.mu.Unlock()
+func (l *Listener) check(ctx context.Context, peer messenger.AcceptedPeer, info Connection) error {
 	if l.options.Authorize == nil {
 		return presence.ErrPeerDenied
 	}
-	identity := l.identity(peer, serverID, remote)
+	identity := l.identity(peer, info.ServerID, info.Remote)
 	identity.Generation = 0
 	if err := l.options.Authorize(ctx, identity); err != nil {
 		return fmt.Errorf("%w: %w", presence.ErrPeerDenied, err)
@@ -121,178 +78,26 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, serverID uint64, remote
 	}
 }
 
-func (l *Listener) record(r presence.ListenerRefusal) {
-	l.admission.Record(r)
-	l.signal()
-}
-
-func (l *Listener) serve() {
-	l.admission.Serve(Loop{Listener: l.listener, Max: l.options.MaxHandshakes, Mu: &l.mu, Workers: &l.wg, Closed: &l.closed, Failure: &l.failure, Signal: l.signal, Cancel: l.cancel, Handshake: l.handshake})
-}
-
-func (l *Listener) handshake(conn net.Conn) {
-	defer l.wg.Done()
-	remote := RemoteOf(conn)
-	policy := l.policy
-	policy.ServerID = l.serverID()
-	reserved := false
-	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
-		return l.authorize(ctx, peer, policy.ServerID, remote, &reserved)
-	}
-	transport, peer, err := messenger.Accept(l.ctx, conn, policy)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.admission.Finish()
-	if err = l.finishLocked(transport, peer, policy.ServerID, remote, reserved, err); err != nil {
-		l.record(AcceptRefusal(remote, peer, err))
-	}
-}
-
-// finishLocked ends one handshake (mu held): it releases the publication
-// slot authorize reserved and publishes the session of an admitted peer,
-// returning the handshake's cause when no session was published. The MDS
-// messenger finishes its MGR command handshakes here too.
-func (l *Listener) finishLocked(transport *messenger.Transport, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved bool, err error) error {
-	if reserved {
-		l.reserved--
-	}
-	if err == nil && l.closed {
-		_ = transport.Conn.Close()
-		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
-	}
-	if err != nil {
-		return err
-	}
-	id := l.identity(peer, serverID, remote)
+func (l *Listener) bind(transport *messenger.Transport, peer messenger.AcceptedPeer, info Connection) (*presence.Peer, *messenger.Session) {
+	l.last = l.identity(peer, info.ServerID, info.Remote)
 	config := messenger.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout}
-	p, session := daemon.BindPeer[presence.ListenerOptions, presence.PeerIdentity, presence.Peer](l.options, id, l.commandsOnly, transport, config)
-	l.peers[p] = session
-	l.pending = append(l.pending, p)
-	l.accepted++
-	l.last = id
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		<-session.Done()
-		session.Wait()
-		l.mu.Lock()
-		delete(l.peers, p)
-		l.signal()
-		l.mu.Unlock()
-	}()
-	session.Start()
-	l.signal()
-	return nil
+	return daemon.BindPeer[presence.ListenerOptions, presence.PeerIdentity, presence.Peer](l.options, l.last, l.commandsOnly, transport, config)
 }
 
-// Accept returns the next published peer session in publication order.
-// ctx bounds only this wait; a canceled wait consumes nothing, also with a
-// peer queued. Cancellation is decided under the listener lock immediately
-// before the dequeue, so a peer published after ctx ends, even one
-// published while this call waits for the lock, stays queued. Under the
-// lock only ctx's Done channel is received from, without blocking; no
-// method of ctx runs while the lock is held. After Close or a listener
-// failure it returns the terminal cause once no published peer is waiting.
-func (l *Listener) Accept(ctx context.Context) (*presence.Peer, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		done := ctx.Done()
-		l.mu.Lock()
-		if daemon.Signaled(done) {
-			l.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if len(l.pending) > 0 {
-			p := l.pending[0]
-			l.pending[0] = nil
-			l.pending = l.pending[1:]
-			l.signal()
-			l.mu.Unlock()
-			return p, nil
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-}
-
-func (l *Listener) terminalLocked() error {
-	if l.failure != nil {
-		return l.failure
-	}
-	if l.closed {
-		return messenger.ErrClosed
-	}
-	return nil
-}
-
-// WaitRefusal returns the oldest kept refusal or failure record whose
-// Sequence exceeds after, waiting for one under ctx, which bounds only this
-// wait. Only the latest 32 records are kept.
-func (l *Listener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
-	return l.admission.Wait(ctx, after, &l.mu, l.terminalLocked, &l.changed)
+func (l *Listener) initialize(accept messenger.AcceptPolicy, serverID func() uint64) {
+	o := l.options
+	l.Stateless = NewStateless(StatelessConfig[*presence.Peer]{Listener: o.Listener, Policy: accept, ServerID: serverID, MaxHandshakes: o.MaxHandshakes, MaxPeers: o.MaxPeers, MaxPendingPeers: o.MaxPendingPeers, LimitError: presence.ErrPeerLimit, Authorize: l.check, Bind: l.bind})
 }
 
 // State returns a local snapshot.
 func (l *Listener) State() presence.ListenerState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	s := presence.ListenerState{
-		Closed: l.closed, Err: l.failure, Advertised: slices.Clone(l.options.Addresses),
-		Handshakes: l.admission.Handshakes, Peers: len(l.peers), Pending: len(l.pending),
-		Accepted: l.accepted, Refused: l.admission.Refused, Failed: l.admission.Failed, Recent: slices.Clone(l.admission.Recent), LastAccepted: l.last,
-	}
+	s := l.countsLocked()
+	s.Advertised = slices.Clone(l.options.Addresses)
+	s.LastAccepted = l.last
 	s.LastAccepted.Addresses = slices.Clone(l.last.Addresses)
-	if l.listener != nil {
-		s.Bound = l.listener.Addr()
-	}
 	return s
-}
-
-// shutdown stops accepting and ends every handshake and session without
-// waiting for them.
-func (l *Listener) shutdown(cause error) {
-	l.mu.Lock()
-	if !l.closed {
-		l.closed = true
-		if l.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
-			l.failure = cause
-		}
-	}
-	peers := make([]*messenger.Session, 0, len(l.peers))
-	for _, p := range l.peers {
-		peers = append(peers, p)
-	}
-	l.signal()
-	l.mu.Unlock()
-	l.cancel()
-	if l.listener != nil {
-		_ = l.listener.Close()
-	}
-	for _, session := range peers {
-		session.Fail(messenger.ErrClosed)
-	}
-}
-
-// Close is idempotent: it closes the listener, every handshake and every
-// published session, accepted or not, and waits for their workers and any
-// Authorize call in progress.
-func (l *Listener) Close() error {
-	l.shutdown(messenger.ErrClosed)
-	l.wg.Wait()
-	if l.remove != nil {
-		l.remove()
-	}
-	return nil
 }
 
 // CommandListener is a Listener without a socket of its own, on which
@@ -305,7 +110,7 @@ type CommandListener struct{ l *Listener }
 // presented as serverID, then asks the Authorize hook; *reserved reports
 // the reservation, which Finish releases.
 func (c *CommandListener) Authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved *bool) error {
-	return c.l.authorize(ctx, peer, serverID, remote, reserved)
+	return c.l.authorize(ctx, peer, Connection{ServerID: serverID, Remote: remote}, reserved)
 }
 
 // Finish ends one command handshake: it releases the reservation and
@@ -314,7 +119,7 @@ func (c *CommandListener) Authorize(ctx context.Context, peer messenger.Accepted
 func (c *CommandListener) Finish(transport *messenger.Transport, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved bool, err error) error {
 	c.l.mu.Lock()
 	defer c.l.mu.Unlock()
-	return c.l.finishLocked(transport, peer, serverID, remote, reserved, err)
+	return c.l.finishLocked(transport, peer, Connection{ServerID: serverID, Remote: remote}, reserved, err)
 }
 
 // Accept returns the next published command session, as Listener.Accept.
@@ -373,10 +178,8 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 	if err := bounds.Resolve(Options{KeepaliveInterval: host.KeepaliveInterval, KeepaliveTimeout: host.KeepaliveTimeout, MaxFrameSize: host.MaxFrameSize}); err != nil {
 		return fail(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	l := &Listener{options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*presence.Peer]*messenger.Session),
-		serverID: role.ServerID}
-	l.policy = messenger.AcceptPolicy{
+	l := &Listener{options: options}
+	accept := messenger.AcceptPolicy{
 		Timeout: options.HandshakeTimeout,
 		Self:    role.Self, Addresses: slices.Clone(options.Addresses),
 		Peers:    role.Peers,
@@ -385,21 +188,16 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: host.GlobalSeq,
 	}
-	publish, remove := host.Acceptor(l.start, l.shutdown, l.Close)
-	if publish == nil {
-		cancel()
-		return fail(errors.New("ceph: MGR listener host's Acceptor returned no publish function"))
-	}
-	l.remove = remove
-	if !publish() {
-		cancel()
-		return fail(messenger.ErrClosed)
+	l.initialize(accept, role.ServerID)
+	if err := l.Register(host.Acceptor); err != nil {
+		return fail(err)
 	}
 	return l, nil
 }
 
-// NewCommandListener returns a command listener. Its owner shuts it down
-// and joins it.
+// NewCommandListener accepts peers from the MDS messenger's socket.
 func NewCommandListener(options presence.ListenerOptions) *CommandListener {
-	return &CommandListener{&Listener{cancel: func() {}, changed: make(chan struct{}), peers: make(map[*presence.Peer]*messenger.Session), commandsOnly: true, options: options}}
+	l := &Listener{options: options, commandsOnly: true}
+	l.initialize(messenger.AcceptPolicy{}, nil)
+	return &CommandListener{l}
 }

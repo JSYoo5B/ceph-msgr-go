@@ -9,7 +9,9 @@ import (
 func TestAcceptReleasesPendingSlotsInOrder(t *testing.T) {
 	first, second := new(presence.Peer), new(presence.Peer)
 	slots := []*presence.Peer{first, second}
-	l := &Listener{changed: make(chan struct{}), pending: slots}
+	l := NewCommandListener(presence.ListenerOptions{}).l
+	t.Cleanup(func() { _ = l.Close() })
+	l.pending = slots
 	for i, want := range []*presence.Peer{first, second} {
 		got, err := l.Accept(t.Context())
 		if err != nil || got != want || slots[i] != nil {

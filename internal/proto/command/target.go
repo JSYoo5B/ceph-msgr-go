@@ -10,6 +10,18 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// FitsCommand reserves 256 bytes for the message header and command
+// envelope before copying either caller-owned segment.
+func FitsCommand(input ceph.Command, limit uint32) bool {
+	const overhead = 256
+	return uint64(len(input.JSON))+uint64(len(input.Input))+overhead <= uint64(limit)
+}
+
+// TargetRequest owns both the JSON word and the binary input.
+func TargetRequest(fsid ceph.FSID, input ceph.Command) message.Message {
+	return TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
+}
+
 // TargetObject requires a nonempty string prefix in a command object.
 func TargetObject(input []byte) (map[string]json.RawMessage, error) {
 	var object map[string]json.RawMessage

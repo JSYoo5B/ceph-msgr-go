@@ -335,7 +335,7 @@ func (c *Client) reserveCommand(ctx context.Context, raw ceph.Command) (*payload
 	if c.core.Ctx.Err() != nil {
 		return nil, messenger.ErrClosed
 	}
-	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
+	if !command.FitsCommand(raw, c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	return c.core.Reserve(ctx, nil, uint64(len(raw.JSON))+uint64(len(raw.Input)))

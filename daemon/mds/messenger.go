@@ -506,15 +506,15 @@ func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) erro
 
 func (n *Messenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
-	remote := daemoncore.RemoteOf(conn)
-	policy := n.policy
-	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
+	remote := connect.Endpoint(conn.RemoteAddr())
+	accept := n.policy
+	accept.ServerID, accept.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
 	var key ceph.Address
-	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
+	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		switch peer.PeerType {
 		case uint8(ceph.EntityTypeMgr):
-			return n.commands.Authorize(ctx, peer, policy.ServerID, remote, &commandReserved)
+			return n.commands.Authorize(ctx, peer, accept.ServerID, remote, &commandReserved)
 		case uint8(ceph.EntityTypeMDS):
 			if !n.peerLinks.Live(peer.Addresses) {
 				key = messenger.LinkKey(peer.Addresses)
@@ -553,11 +553,11 @@ func (n *Messenger) handshake(conn net.Conn) {
 			return nil
 		}
 	}
-	policy.Timeout = n.options.HandshakeTimeout
-	transport, peer, err := messenger.Accept(n.ctx, conn, policy)
+	accept.Timeout = n.options.HandshakeTimeout
+	transport, peer, err := messenger.Accept(n.ctx, conn, accept)
 	if commandReserved || (err == nil && peer.Link == nil) {
 		// A MGR command peer: published, or refused, by the command listener.
-		err = n.commands.Finish(transport, peer, policy.ServerID, remote, commandReserved, err)
+		err = n.commands.Finish(transport, peer, accept.ServerID, remote, commandReserved, err)
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.admission.Finish()
@@ -801,41 +801,6 @@ func (n *Messenger) renamed() {
 	}
 }
 
-// popPending returns the oldest entry of the queue *q, waiting under ctx;
-// a canceled wait consumes nothing.
-func popPending[T any](n *Messenger, ctx context.Context, q *[]T) (T, error) {
-	var zero T
-	for {
-		if err := ctx.Err(); err != nil {
-			return zero, err
-		}
-		done := ctx.Done()
-		n.mu.Lock()
-		if daemon.Signaled(done) {
-			n.mu.Unlock()
-			return zero, ctx.Err()
-		}
-		if len(*q) > 0 {
-			v := (*q)[0]
-			(*q)[0] = zero
-			*q = (*q)[1:]
-			n.signal()
-			n.mu.Unlock()
-			return v, nil
-		}
-		err, changed := n.terminalLocked(), n.changed
-		n.mu.Unlock()
-		if err != nil {
-			return zero, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return zero, ctx.Err()
-		}
-	}
-}
-
 // AcceptPeer returns the next MDS-peer session an accepted connection
 // began, in order, including one a concurrent DialPeer for that peer
 // already returned (unless MaxPendingPeers was full: it then counts as
@@ -843,13 +808,13 @@ func popPending[T any](n *Messenger, ctx context.Context, q *[]T) (T, error) {
 // nothing. ctx bounds only this wait; a canceled wait consumes
 // nothing.
 func (n *Messenger) AcceptPeer(ctx context.Context) (*Peer, error) {
-	return popPending(n, ctx, &n.pendingPeers)
+	return daemoncore.PopPending(ctx, &n.mu, &n.pendingPeers, &n.changed, n.signal, n.terminalLocked)
 }
 
 // AcceptClient returns the next CLIENT session an accepted connection
 // began, as AcceptPeer does.
 func (n *Messenger) AcceptClient(ctx context.Context) (*ClientSession, error) {
-	return popPending(n, ctx, &n.pendingClients)
+	return daemoncore.PopPending(ctx, &n.mu, &n.pendingClients, &n.changed, n.signal, n.terminalLocked)
 }
 
 // AcceptCommand returns the next MGR command session, as presence.Listener.Accept

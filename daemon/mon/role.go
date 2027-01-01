@@ -87,20 +87,18 @@ type KeyServer interface {
 
 type keyServer struct{ KeyServer }
 
-func publicEntity(n ceph.EntityName) ceph.EntityName { return ceph.EntityName{Type: n.Type, ID: n.ID} }
-
 func (k keyServer) StartSession(n ceph.EntityName, id uint64) (uint64, error) {
-	return k.KeyServer.StartSession(publicEntity(n), id)
+	return k.KeyServer.StartSession(n, id)
 }
 func (k keyServer) Entity(n ceph.EntityName) (cephx.MonEntitySecrets, bool) {
-	s, ok := k.KeyServer.Entity(publicEntity(n))
+	s, ok := k.KeyServer.Entity(n)
 	out := cephx.MonEntitySecrets{Secret: cephx.FromKey(s.Secret)}
 	if s.HasPending {
 		out.Pending = cephx.FromKey(s.Pending)
 	}
 	return out, ok
 }
-func (k keyServer) UsedPendingKey(n ceph.EntityName) { k.KeyServer.UsedPendingKey(publicEntity(n)) }
+func (k keyServer) UsedPendingKey(n ceph.EntityName) { k.KeyServer.UsedPendingKey(n) }
 func (k keyServer) ServiceSecret(service uint32) (cephx.MonServiceSecret, bool) {
 	s, ok := k.KeyServer.ServiceSecret(service)
 	return cephx.MonServiceSecret{ID: s.ID, Secret: cephx.FromKey(s.Secret), TTL: s.TTL}, ok
@@ -110,10 +108,10 @@ func (k keyServer) ServiceSecretByID(service uint32, id uint64) (cephx.Key, bool
 	return cephx.FromKey(s), ok
 }
 func (k keyServer) Caps(n ceph.EntityName, service uint32) (bool, string, bool) {
-	return k.KeyServer.Caps(publicEntity(n), service)
+	return k.KeyServer.Caps(n, service)
 }
 func (k keyServer) Rotating(n ceph.EntityName) (cephx.RotatingSecrets, bool) {
-	secrets, version, ok := k.KeyServer.Rotating(publicEntity(n))
+	secrets, version, ok := k.KeyServer.Rotating(n)
 	out := cephx.RotatingSecrets{MaxVersion: version}
 	for _, s := range secrets {
 		out.Keys = append(out.Keys, cephx.RotatingKey{ID: s.ID, Key: cephx.FromKey(s.Secret), Expires: s.Expires})
@@ -421,7 +419,7 @@ func (e *Endpoint) monPeerAuth() (messenger.Authenticator, error) {
 }
 
 func (e *Endpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
-	return e.options.Dial(ctx, "tcp", a.Endpoint.String())
+	return e.options.Dial(ctx, "tcp", connect.DialAddress(a))
 }
 
 func (e *Endpoint) monSecret() (cephx.Key, bool) {
@@ -574,12 +572,7 @@ type Peer struct {
 	auth     *cephx.MonAuthServer
 	authMu   sync.Mutex
 	sends    chan struct{} // admitStatelessSend slots
-	mu       sync.Mutex
-	changed  chan struct{}
-	queue    []InboundMessage
-	sizes    []int
-	bytes    int
-	err      error
+	inbound  *daemon.Queue[InboundMessage]
 }
 
 // Identity returns the current session's identity; slices are copies.
@@ -616,36 +609,11 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 		return p.decoded(InboundMessage{Generation: m.Generation, Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type,
 			Priority: d.Priority, Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data}), nil
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return InboundMessage{}, err
-		}
-		done := ctx.Done()
-		p.mu.Lock()
-		if daemon.Signaled(done) {
-			p.mu.Unlock()
-			return InboundMessage{}, ctx.Err()
-		}
-		if len(p.queue) > 0 {
-			m := p.queue[0]
-			p.queue[0] = InboundMessage{}
-			p.queue = p.queue[1:]
-			p.bytes -= p.sizes[0]
-			p.sizes = p.sizes[1:]
-			p.mu.Unlock()
-			return p.decoded(m), nil
-		}
-		err, changed := p.err, p.changed
-		p.mu.Unlock()
-		if err != nil {
-			return InboundMessage{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return InboundMessage{}, ctx.Err()
-		}
+	m, err := p.inbound.Drain(ctx)
+	if err != nil {
+		return InboundMessage{}, err
 	}
+	return p.decoded(m), nil
 }
 
 // Send queues m for the session of generation (see the package comment).
@@ -749,36 +717,14 @@ func (p *Peer) Close() error {
 
 func (p *Peer) enqueue(m message.Message) error {
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.err != nil {
-		return p.err
-	}
-	options := p.endpoint.options
-	if len(p.queue) >= options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
-	}
-	p.queue = append(p.queue, InboundMessage{
+	in := InboundMessage{
 		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
-		Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
-	})
-	p.sizes = append(p.sizes, size)
-	p.bytes += size
-	close(p.changed)
-	p.changed = make(chan struct{})
-	return nil
+		Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+	}
+	return p.inbound.PushOrError(in, uint64(size), errInboundOverflow)
 }
 
-func (p *Peer) closed(err error) {
-	p.mu.Lock()
-	if p.err == nil {
-		p.err = err
-	}
-	close(p.changed)
-	p.changed = make(chan struct{})
-	p.mu.Unlock()
-}
+var errInboundOverflow = fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 
 // ListenerState is a local view without I/O.
 type ListenerState struct {
@@ -905,7 +851,7 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) 
 
 func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := daemoncore.RemoteOf(conn)
+	remote := connect.Endpoint(conn.RemoteAddr())
 	accept := l.policy
 	// Before SERVER_IDENT, Authorize reserves an endpoint slot for the
 	// MON's lossless key. A continuing link shares its existing slot.
@@ -994,11 +940,11 @@ func (l *Listener) handshake(conn net.Conn) {
 		return
 	}
 	if published == nil {
-		p := &Peer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
+		p := &Peer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), inbound: daemon.NewCountedQueue[InboundMessage](uint64(l.endpoint.options.MaxBufferedBytes), l.endpoint.options.MaxBufferedMessages)}
 		o := l.endpoint.options
 		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout}
 		config.OnMessage = p.enqueue
-		config.OnClose = p.closed
+		config.OnClose = p.inbound.Close
 		p.session = messenger.New(transport, config)
 		clientSlot = false
 		l.clients[p] = struct{}{}
@@ -1023,35 +969,7 @@ func (l *Listener) handshake(conn net.Conn) {
 // Accept returns the next published peer: a new MON-peer session or a
 // client. ctx bounds only this wait; a canceled wait consumes nothing.
 func (l *Listener) Accept(ctx context.Context) (*Peer, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		done := ctx.Done()
-		l.mu.Lock()
-		if daemon.Signaled(done) {
-			l.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if len(l.pending) > 0 {
-			p := l.pending[0]
-			l.pending[0] = nil
-			l.pending = l.pending[1:]
-			l.signal()
-			l.mu.Unlock()
-			return p, nil
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
+	return daemoncore.PopPending(ctx, &l.mu, &l.pending, &l.changed, l.signal, l.terminalLocked)
 }
 
 func (l *Listener) terminalLocked() error {
@@ -1111,7 +1029,7 @@ func (l *Listener) Close() error {
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
 // messenger.ErrLinkOverflow. Inputs may be reused after return. SendOpen,
-// SendReport and SendUpdate confirm a local write only. A transport refusal
+// SendReport and SendUpdate confirm a local write only. A refusal before writing
 // wraps messenger.ErrNotSent and an uncertain write returns a
 // *messenger.OutcomeUnknownError. No operation reconnects or retries.
 type MgrSession struct {
@@ -1141,20 +1059,9 @@ func (e *Endpoint) DialManager(ctx context.Context, dial presence.ManagerDial) (
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(e.ctx, cancel)()
-	var s *MgrSession
-	var err error
-	for _, target := range slices.Clone(dial.Addresses) {
-		if target.Type != 2 {
-			continue
-		}
-		s, err = e.dialMgr(ctx, dial, target)
-		if err == nil || ctx.Err() != nil {
-			break
-		}
-	}
-	if err == nil && s == nil {
-		err = errors.New("ceph: no msgr2 MGR address")
-	}
+	s, err := daemoncore.TryManagers(ctx, dial.Addresses, func(target ceph.Address) (*MgrSession, error) {
+		return e.dialMgr(ctx, dial, target)
+	})
 	if err != nil && e.ctx.Err() != nil && !errors.Is(err, messenger.ErrClosed) {
 		err = fmt.Errorf("%w: %w", messenger.ErrClosed, err)
 	}
@@ -1174,7 +1081,7 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 		return nil, err
 	}
 
-	conn, err := e.options.Dial(ctx, "tcp", target.Endpoint.String())
+	conn, err := e.options.Dial(ctx, "tcp", connect.DialAddress(target))
 	if err != nil {
 		return nil, err
 	}
@@ -1218,7 +1125,7 @@ func (s *MgrSession) enqueue(m message.Message) error {
 	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 	in.Decoded, in.DecodeErr = s.decodeManager(m)
 	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
-		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
+		return errInboundOverflow
 	}
 	return nil
 }
@@ -1233,7 +1140,7 @@ func (s *MgrSession) closed(_ error) {
 func (s *MgrSession) Features() uint64 { return s.features }
 
 // Next returns the oldest non-command message with owned segments and a
-// decoded mgrservice.Configure or MgrClose. DecodeErr reports malformed
+// decoded ceph/mgr.Configure or MgrClose. DecodeErr reports malformed
 // content or ErrMessageType. Cancellation consumes nothing. After draining
 // the queue, Next keeps returning the session's terminal cause.
 func (s *MgrSession) Next(ctx context.Context) (InboundMessage, error) {

@@ -1,8 +1,12 @@
 package connect
 
 import (
+	"context"
+	"net"
 	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestMappedIPv6MonitorSeedsPreserveWireFamily(t *testing.T) {
@@ -17,5 +21,24 @@ func TestMappedIPv6MonitorSeedsPreserveWireFamily(t *testing.T) {
 				t.Fatal("mapped IPv6 seed lost its wire family", endpoint, address, err)
 			}
 		})
+	}
+}
+
+type customConn struct{ net.Conn }
+
+func (customConn) RemoteAddr() net.Addr { return &net.UnixAddr{Name: "[2001:db8::7]:3300"} }
+
+func TestHostnameSeedWithCustomDialer(t *testing.T) {
+	c, p := net.Pipe()
+	for _, conn := range []net.Conn{c, p} {
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	_, a, err := DialPeer(t.Context(), func(context.Context, string, string) (net.Conn, error) { return customConn{c}, nil }, "mon.example:3300", ceph.Address{Type: 2, Nonce: 9})
+	if err != nil || a.Endpoint != netip.MustParseAddrPort("[2001:db8::7]:3300") || a.Nonce != 9 {
+		t.Fatal(a, err)
 	}
 }

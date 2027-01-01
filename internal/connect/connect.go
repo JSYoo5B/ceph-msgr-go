@@ -6,6 +6,7 @@
 package connect
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -191,4 +192,35 @@ func CompressionName(method messenger.Compression) string {
 	default:
 		return ""
 	}
+}
+
+// Endpoint infers a socket endpoint. TCPAddr treats mapped IPv4 as IPv4.
+// Custom transports may instead return a numeric IP:port string.
+func Endpoint(addr net.Addr) netip.AddrPort {
+	if tcp, ok := addr.(*net.TCPAddr); ok && tcp != nil {
+		ep := tcp.AddrPort()
+		return netip.AddrPortFrom(ep.Addr().Unmap(), ep.Port())
+	}
+	if addr != nil {
+		ep, _ := netip.ParseAddrPort(addr.String())
+		return ep
+	}
+	return netip.AddrPort{}
+}
+
+// DialPeer resolves only hostname seeds from the connected socket. Numeric
+// seeds and learned addresses retain their wire family, nonce and scope.
+func DialPeer(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), endpoint string, address ceph.Address) (net.Conn, ceph.Address, error) {
+	conn, err := dial(ctx, "tcp", endpoint)
+	if err != nil {
+		return nil, address, err
+	}
+	if !address.Endpoint.IsValid() {
+		address.Endpoint = Endpoint(conn.RemoteAddr())
+		if !address.Endpoint.IsValid() {
+			_ = conn.Close()
+			return nil, address, errors.New("ceph: dialer returned no peer IP address")
+		}
+	}
+	return conn, address, nil
 }

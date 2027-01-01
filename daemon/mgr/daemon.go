@@ -59,7 +59,10 @@ type Options struct {
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
 	MaxFrameSize      uint32
-	DialContext       func(context.Context, string, string) (net.Conn, error)
+	// DialContext opens TCP connections. Nil uses net.Dialer. For a
+	// hostname seed the connection's RemoteAddr must be a *net.TCPAddr
+	// or have a numeric IP:port string for the peer identity check.
+	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
 // Beacon is the consumer's beacon content. Native standby sends
@@ -155,7 +158,7 @@ type Daemon struct {
 	generations  atomic.Uint64
 	inboundLimit uint64
 	core         *daemoncore.Daemon
-	osds         *objectsession.Sessions
+	osds         *objectsession.Sessions[struct{}]
 
 	// Guarded by the core's lock.
 	mgrEpoch  uint32
@@ -270,7 +273,7 @@ func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, transport 
 	delivery := daemoncore.QueueDelivery(r.daemon.inboundLimit, h.decode,
 		func() error {
 			return &presence.TerminalError{Err: ErrInboundOverflow}
-		})
+		}).Monitor()
 	// Only accepted maps may change State. Serialize the enqueue and
 	// publication with State and admission. Next may consume the map as
 	// soon as Push returns, so publish from a private copy of the fields.
@@ -486,11 +489,10 @@ func (m *MonitorSession) SendBeacon(ctx context.Context, beacon Beacon) error {
 	d := m.daemon
 
 	limit := d.core.Options().MaxFrameSize
-	d.core.Lock()
-	nameBytes := len(d.core.IdentityLocked().Name)
-	d.core.Unlock()
+	identity := d.core.Identity()
+	nameBytes := len(identity.Name)
 	if beaconLowerBound(beacon, nameBytes)+41 > uint64(limit) {
-		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
+		return daemon.NotSent(fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit))
 	}
 	content := cephmaps.MgrBeacon{
 		Available: beacon.Available, ServerAddresses: slices.Clone(beacon.Addresses), Features: beacon.Features,
@@ -499,15 +501,15 @@ func (m *MonitorSession) SendBeacon(ctx context.Context, beacon Beacon) error {
 	for _, client := range beacon.Clients {
 		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: slices.Clone(client.Addresses)})
 	}
-	d.core.Lock()
-	identity := d.core.IdentityLocked()
-	content.GlobalID, content.Name, content.FSID = identity.GlobalID, identity.Name, d.core.FSIDLocked()
-	d.core.Unlock()
+	content.GlobalID, content.Name, content.FSID = identity.GlobalID, identity.Name, identity.FSID
 	message, err := maps.EncodeMgrBeacon(content, limit)
-	if err != nil || uint64(len(message.Front))+41 > uint64(limit) {
-		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
+	if err != nil {
+		return daemon.NotSent(err)
 	}
-	if err := m.monitor.Send(ctx, message, nil); err != nil {
+	if message.FrameSize() > uint64(limit) {
+		return daemon.NotSent(fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit))
+	}
+	if err := m.monitor.Send(ctx, message); err != nil {
 		return err
 	}
 	d.core.Lock()

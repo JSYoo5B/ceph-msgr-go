@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -212,7 +211,7 @@ type ClientMessage struct {
 // mdsClientReply is where a received message is answered, fixed at
 // receipt.
 type mdsClientReply struct {
-	answered   atomic.Bool
+	answered   daemon.Reply
 	session    *ClientSession
 	generation uint64
 	features   uint64
@@ -328,7 +327,8 @@ func (m *ClientMessage) Reply(ctx context.Context, o cephmds.ClientOutbound) (pr
 // a second attempt returns an error wrapping presence.ErrReplyDuplicate
 // and messenger.ErrNotSent.
 // This refusal does not reopen the handle. Only the original attempt can
-// release its claim by failing before the reply is queued.
+// release its claim by failing before the reply is queued. After session
+// loss a retry remains bound to the original generation.
 func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, output []byte) (presence.Send, error) {
 	h := c.reply
 	if h == nil {
@@ -338,12 +338,12 @@ func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, 
 	if err != nil {
 		return nil, daemon.NotSent(err)
 	}
-	if !h.answered.CompareAndSwap(false, true) {
+	if !h.answered.Claim() {
 		return nil, daemon.NotSent(presence.ErrReplyDuplicate)
 	}
 	out, err := sendLink(ctx, h.session.link, h.generation, m)
 	if errors.Is(err, messenger.ErrNotSent) {
-		h.answered.Store(false)
+		h.answered.Release()
 	}
 	return out, err
 }

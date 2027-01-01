@@ -36,7 +36,7 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if c.Ctx.Err() != nil || t.Context.Err() != nil {
 		return result, messenger.ErrClosed
 	}
-	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(t.Limit) {
+	if !command.FitsCommand(input, t.Limit) {
 		return result, fmt.Errorf("ceph: target command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	lease, err := c.Reserve(ctx, t.Context.Done(), uint64(len(input.JSON))+uint64(len(input.Input)))
@@ -82,13 +82,19 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if fsid == [16]byte{} {
 		return result, errors.New("ceph: target command requires an authenticated cluster FSID")
 	}
-	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
+	request := command.TargetRequest(fsid, input)
 	reply, err := s.Call(lease.Context(operation), request)
 	t.Submitted(reply.Transaction)
 	if err != nil {
 		return result, TargetError(t.Context, err)
 	}
-	result, err = command.TargetReply(reply, t.Limit)
+	return TargetResult(s, reply, t.Limit)
+}
+
+// TargetResult preserves raw output and treats malformed replies as
+// terminal with uncertain execution. Negative server results remain known.
+func TargetResult(s *messenger.Session, reply message.Message, limit uint32) (ceph.Result, error) {
+	result, err := command.TargetReply(reply, limit)
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid target command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)

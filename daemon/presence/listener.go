@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -238,8 +237,8 @@ type Listener interface {
 
 func init() {
 	daemon.RegisterPeer(func(options ListenerOptions, id PeerIdentity, commands bool, tr *messenger.Transport, c messenger.Config) (*Peer, *messenger.Session) {
-		p := &Peer{options: options, identity: id, commandsOnly: commands, changed: make(chan struct{})}
-		c.OnMessage, c.OnClose = p.enqueue, p.closed
+		p := &Peer{options: options, identity: id, commandsOnly: commands, inbound: daemon.NewCountedQueue[InboundMessage](uint64(options.MaxBufferedBytes), options.MaxBufferedMessages)}
+		c.OnMessage, c.OnClose = p.enqueue, p.inbound.Close
 		p.session = messenger.New(tr, c)
 		return p, p.session
 	})
@@ -271,7 +270,7 @@ func init() {
 // that received it and to the message family and TID it carried, captured
 // at receipt. Editing the exported fields does not change the handle.
 //
-// A handle answers at most once. Under the peer lock, an answer through a
+// A handle answers at most once. An answer through a
 // spent or busy handle fails with ErrReplyDuplicate. An open handle whose
 // connection has ended fails with ErrReplyExpired. Both refusals wrap
 // messenger.ErrNotSent for this attempt. Neither reopens the handle.
@@ -290,19 +289,12 @@ type Peer struct {
 	identity     PeerIdentity
 	session      *messenger.Session
 
-	mu      sync.Mutex
-	changed chan struct{}
-	queue   []InboundMessage
-	sizes   []int
-	bytes   int
-	err     error
+	inbound *daemon.Queue[InboundMessage]
 
 	// schema is the connection's counter declarations; only the session's
 	// reader (enqueue) uses it.
 	schema mgr.MgrCounterSchema
 }
-
-func (p *Peer) signal() { close(p.changed); p.changed = make(chan struct{}) } // mu held
 
 func (id PeerIdentity) clone() PeerIdentity {
 	id.Addresses = slices.Clone(id.Addresses)
@@ -329,31 +321,7 @@ func (p *Peer) enqueue(m message.Message) error {
 	if decoded {
 		size *= 2
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.err != nil {
-		// The session's close callback ran while its reader still held
-		// this message: Next may already have returned the terminal cause,
-		// so nothing is queued after it.
-		return p.err
-	}
-	if len(p.queue) >= p.options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > p.options.MaxBufferedBytes {
-		return ErrPeerOverflow
-	}
-	p.queue = append(p.queue, in)
-	p.sizes = append(p.sizes, size)
-	p.bytes += size
-	p.signal()
-	return nil
-}
-
-func (p *Peer) closed(err error) {
-	p.mu.Lock()
-	if p.err == nil {
-		p.err = err
-	}
-	p.signal()
-	p.mu.Unlock()
+	return p.inbound.PushOrError(in, uint64(size), ErrPeerOverflow)
 }
 
 // Next returns the oldest undelivered inbound message. Accepted messages
@@ -362,36 +330,7 @@ func (p *Peer) closed(err error) {
 // consumes nothing, also with a message queued. As in Accept, cancellation
 // is decided under the peer's queue lock immediately before the dequeue.
 func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return InboundMessage{}, err
-		}
-		done := ctx.Done()
-		p.mu.Lock()
-		if daemon.Signaled(done) {
-			p.mu.Unlock()
-			return InboundMessage{}, ctx.Err()
-		}
-		if len(p.queue) > 0 {
-			m := p.queue[0]
-			p.queue[0] = InboundMessage{}
-			p.queue = p.queue[1:]
-			p.bytes -= p.sizes[0]
-			p.sizes = p.sizes[1:]
-			p.mu.Unlock()
-			return m, nil
-		}
-		err, changed := p.err, p.changed
-		p.mu.Unlock()
-		if err != nil {
-			return InboundMessage{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return InboundMessage{}, ctx.Err()
-		}
-	}
+	return p.inbound.Drain(ctx)
 }
 
 // Done is closed when the session has ended; Err is then its terminal
@@ -518,10 +457,7 @@ func (p *Peer) deliver(ctx context.Context, m message.Message, err error) error 
 	if err != nil {
 		return daemon.NotSent(err)
 	}
-	p.mu.Lock()
-	cause := p.err
-	p.mu.Unlock()
-	if cause != nil {
+	if cause := p.session.Err(); cause != nil {
 		return daemon.NotSent(cause)
 	}
 	return p.session.Deliver(ctx, m)

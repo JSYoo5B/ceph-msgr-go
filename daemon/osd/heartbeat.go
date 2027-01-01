@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"net"
 	"net/netip"
 	"slices"
@@ -128,8 +129,6 @@ type HeartbeatSession struct {
 	identity HeartbeatIdentity
 }
 
-func (h *HeartbeatSession) osdPeerOf() *osdPeer { return h.peer }
-
 // Identity returns the session's identity; its slices are copies.
 func (h *HeartbeatSession) Identity() HeartbeatIdentity { return h.identity.clone() }
 
@@ -147,26 +146,22 @@ func (h *HeartbeatSession) Next(ctx context.Context) (ControlMessage, error) {
 	return h.peer.next(ctx)
 }
 
-// SendPing sends p as MOSDPing 5/4, every field as given.
+// SendPing sends p as MOSDPing 5/4, every field as given. A refusal
+// before writing wraps messenger.ErrNotSent and the cause.
 func (h *HeartbeatSession) SendPing(ctx context.Context, p cephosd.OSDPing) error {
 	message, err := osdproto.EncodeOSDPing(p, h.peer.limit)
-	return h.peer.send(ctx, message, err)
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return h.peer.send(ctx, message)
 }
 
 // Close ends the session and joins its workers. A stock peer sees a
 // connection reset.
 func (h *HeartbeatSession) Close() error { return h.peer.close() }
 
-func endpointOf(a net.Addr) netip.AddrPort {
-	if tcp, ok := a.(*net.TCPAddr); ok {
-		endpoint := tcp.AddrPort()
-		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-	}
-	return netip.AddrPort{}
-}
-
 // DialHeartbeat opens a client heartbeat session on channel to OSD peerID
-// at address (one of the peer's hb_back_addrs or hb_front_addrs),
+// at the msgr2 entry of the peer's hb_back_addrs or hb_front_addrs,
 // presenting self as CLIENT_IDENT address vector (a stock heartbeat client
 // presents its unbound messenger's learned address). ctx bounds setup only.
 // If Daemon.Close interrupts setup, the error matches messenger.ErrClosed.
@@ -193,7 +188,7 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 	conn := p.session
 	h := &HeartbeatSession{peer: p, identity: HeartbeatIdentity{
 		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features, Compression: p.compression,
-		ConnectionMode: connect.Mode(o.core.Options().ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
+		ConnectionMode: connect.Mode(o.core.Options().ConnectionMode), Remote: connect.Endpoint(conn.RemoteAddr()), Local: connect.Endpoint(conn.LocalAddr()),
 		Target: address,
 	}}
 	return h, nil
@@ -247,7 +242,7 @@ type HeartbeatListenerState struct {
 // channel. Its methods are safe for concurrent use; the daemon's Close or
 // failure closes it.
 type HeartbeatListener struct {
-	*osdAcceptor[*HeartbeatSession, HeartbeatIdentity]
+	server  *daemoncore.Stateless[*HeartbeatSession]
 	options HeartbeatListenerOptions
 }
 
@@ -268,52 +263,22 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 	if options.Channel != HeartbeatBack && options.Channel != HeartbeatFront {
 		return fail(errors.New("ceph: unknown heartbeat channel"))
 	}
-	mode := connect.Mode(options.ConnectionMode)
-	if mode == 0 {
-		return fail(errors.New("ceph: invalid connection mode"))
-	}
-	if err := checkOSDAddresses(options.Addresses); err != nil {
-		return fail(err)
-	}
 	options.Addresses = slices.Clone(options.Addresses)
 	limits := osdListenerLimits{MaxHandshakes: options.MaxHandshakes, MaxPeers: options.MaxPeers, MaxPendingPeers: options.MaxPendingPeers,
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
-	d := o.core
-	if err := limits.resolve(d); err != nil {
-		return fail(err)
-	}
 	l := &HeartbeatListener{options: options}
-	a := &osdAcceptor[*HeartbeatSession, HeartbeatIdentity]{
-		daemon: o, limits: limits, listener: options.Listener, what: "heartbeat",
-		policy: messenger.AcceptPolicy{
-			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers:          map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
-			Compression:    o.osdPeerCompression(),
-			Mode:           mode,
-			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
-			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD),
-		},
-		identify: l.identity,
-		admit:    checkOSDPeerID,
+	a := osdListener[*HeartbeatSession, HeartbeatIdentity]{
+		what: "heartbeat", peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
+		identify: l.identity, authorize: options.Authorize,
 		publish: func(p *osdPeer, id HeartbeatIdentity) *HeartbeatSession {
 			return &HeartbeatSession{peer: p, identity: id}
 		},
 	}
-	if options.Authorize != nil {
-		// The hook sees no Generation: none is allocated before admission.
-		a.authorize = func(ctx context.Context, id HeartbeatIdentity) error {
-			id.Generation = 0
-			return options.Authorize(ctx, id)
-		}
+	server, err := a.listen(o, options.Listener, options.Addresses, connect.Mode(options.ConnectionMode), limits)
+	if err != nil {
+		return fail(err)
 	}
-	a.init()
-	l.osdAcceptor = a
-	a.acceptor = daemoncore.Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
-	if !d.Publish(&a.acceptor) {
-		a.cancel()
-		return fail(messenger.ErrClosed)
-	}
+	l.server = server
 	return l, nil
 }
 
@@ -342,19 +307,19 @@ func (l *HeartbeatListener) identity(peer messenger.AcceptedPeer, local, remote 
 // Accept returns the next published session in publication order, with
 // presence.Listener.Accept's cancellation and terminal semantics.
 func (l *HeartbeatListener) Accept(ctx context.Context) (*HeartbeatSession, error) {
-	return l.accept(ctx)
+	return l.server.Accept(ctx)
 }
 
 // WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
 func (l *HeartbeatListener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
-	return l.nextRefusal(ctx, after)
+	return l.server.WaitRefusal(ctx, after)
 }
 
 // State returns a local snapshot.
 func (l *HeartbeatListener) State() HeartbeatListenerState {
-	c := l.counts()
+	c := l.server.Counts()
 	return HeartbeatListenerState{
 		Closed: c.Closed, Err: c.Err, Channel: l.options.Channel, Bound: c.Bound,
 		Advertised: slices.Clone(l.options.Addresses), Handshakes: c.Handshakes, Peers: c.Peers,
@@ -364,4 +329,4 @@ func (l *HeartbeatListener) State() HeartbeatListenerState {
 
 // Close is idempotent: it closes the listener, every handshake and every
 // published session, accepted or not, and joins their workers.
-func (l *HeartbeatListener) Close() error { return l.close() }
+func (l *HeartbeatListener) Close() error { return l.server.Close() }

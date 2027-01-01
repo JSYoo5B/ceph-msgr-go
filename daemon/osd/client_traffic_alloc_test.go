@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -51,8 +50,8 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 		}
 	}
 	// The reply handle stays open after a refusal that wrote nothing.
-	if op.handle.state != daemon.ReplyOpen {
-		t.Fatal("reply handle", op.handle.state)
+	if !op.handle.state.Open() {
+		t.Fatal("reply handle closed")
 	}
 }
 
@@ -90,8 +89,8 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("oversized reply", err)
 	}
-	if in.Command.handle.state != daemon.ReplyOpen {
-		t.Fatal("reply handle", in.Command.handle.state)
+	if !in.Command.handle.state.Open() {
+		t.Fatal("reply handle closed")
 	}
 	if err := in.Command.Reply(daemontest.Bounded(t), -13, status, make([]byte, fits)); err != nil {
 		t.Fatal("reply at the limit", err)

@@ -3,11 +3,9 @@ package mon
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -25,7 +23,7 @@ func (s *MgrSession) decodeManager(m message.Message) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return mgrservice.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}, nil
+		return c.Configure(), nil
 	case ceph.MgrCloseMessage:
 		service, name, err := mgr.DecodeMgrClose(m, s.maxFrame)
 		if err != nil {
@@ -86,12 +84,7 @@ func (s *MgrSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) 
 		return err
 	}
 	defer release()
-	err = s.reports.Send(ctx, r, s.maxFrame, s.send)
-	var unknown *messenger.OutcomeUnknownError
-	if errors.Is(err, messenger.ErrLimitExceeded) && !errors.As(err, &unknown) && !errors.Is(err, messenger.ErrNotSent) {
-		return daemon.NotSent(err)
-	}
-	return err
+	return s.reports.Send(ctx, r, s.maxFrame, s.send)
 }
 
 func (s *MgrSession) routeReply(m message.Message) {

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -91,8 +92,13 @@ var testOSDPublic = []ceph.Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustPa
 
 func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string, methods ...messenger.Compression) *Daemon {
 	t.Helper()
+	return dialOSDWithLimit(t, f, id, 0, methods...)
+}
+
+func dialOSDWithLimit(t *testing.T, f *daemontest.FakeMon, id string, limit uint32, methods ...messenger.Compression) *Daemon {
+	t.Helper()
 	key, _ := clienttest.CredentialKey(t)
-	options := Options{Compression: methods, Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
+	options := Options{MaxFrameSize: limit, Compression: methods, Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
 		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
@@ -241,8 +247,13 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 // admitting every peer, for the OSD's MGR session.
 func testManager(t *testing.T) (*mgr.Daemon, presence.Listener) {
 	t.Helper()
+	return testManagerWithLimit(t, 0)
+}
+
+func testManagerWithLimit(t *testing.T, limit uint32) (*mgr.Daemon, presence.Listener) {
+	t.Helper()
 	o := daemontest.NewFakeMon(t).Options()
-	d, err := mgr.Dial(context.Background(), mgr.Options{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
+	d, err := mgr.Dial(context.Background(), mgr.Options{MaxFrameSize: limit, Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
 		KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, DialContext: o.DialContext})
 	if err != nil {
 		t.Fatal(err)
@@ -425,7 +436,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	for _, typ := range []uint16{0x2b, 0x62} {
 		for _, pair := range [][2]*HeartbeatSession{{server, client}, {client, server}} {
 			raw := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: 17, Front: []byte("raw")}
-			if err := pair[0].peer.send(daemontest.Bounded(t), raw, nil); err != nil {
+			if err := pair[0].peer.send(daemontest.Bounded(t), raw); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := pair[1].Next(daemontest.Bounded(t)); err != nil || got.Type != typ || got.Transaction != 17 || string(got.Front) != "raw" {
@@ -707,5 +718,43 @@ func TestSendReportCancellationBehindWriter(t *testing.T) {
 	}
 	if got, err := peer.Next(ctx); err != nil || got.Report == nil {
 		t.Fatal(got, err)
+	}
+}
+
+func TestRejectV1PeerTargets(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	key, _ := clienttest.CredentialKey(t)
+	var attempts atomic.Int32
+	o, err := Dial(t.Context(), Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd.3", Key: key, PublicAddresses: testOSDPublic,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address != daemontest.FakeMonEndpoint {
+				attempts.Add(1)
+				return nil, errors.New("unexpected dial")
+			}
+			c, p := net.Pipe()
+			f.Serve(p)
+			return c, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(o)
+	cluster, err := o.Cluster(ClusterOptions{Addresses: testOSDPublic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := testOSDPublic[1]
+	for name, dial := range map[string]func() error{
+		"heartbeat": func() error {
+			_, err := o.DialHeartbeat(t.Context(), HeartbeatBack, 1, v1, []ceph.Address{v1})
+			return err
+		},
+		"cluster": func() error { _, err := cluster.Dial(t.Context(), []ceph.Address{v1}); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := dial(); err == nil || !strings.Contains(err.Error(), "msgr2") || attempts.Load() != 0 {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -179,6 +179,9 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := in.ClientOp.Reply(daemontest.Bounded(t), reply); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrReplyDone) {
 		t.Fatal("first reply after Close", err)
 	}
+	if err := in.ClientOp.Reply(daemontest.Bounded(t), reply); !errors.Is(err, ErrReplyDone) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("duplicate after expiry", err)
+	}
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply after a written reply", err)
 	}

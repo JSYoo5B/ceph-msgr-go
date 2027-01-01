@@ -15,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -26,7 +25,6 @@ var ErrPeerExpired = errors.New("ceph: OSD role peer session ended")
 // osdPeer is one OSD-role session the daemon opened or accepted besides its
 // MON session: a heartbeat or public session.
 type osdPeer struct {
-	daemon      *Daemon
 	session     *messenger.Session
 	inbound     *daemon.Queue[ControlMessage]
 	peer        uint8
@@ -69,18 +67,8 @@ func osdPeerExpired(cause error) error {
 // send delivers message as MonitorSession sends do: nil once the frame
 // was written, ErrPeerExpired when the session had ended before the
 // write started, a messenger.OutcomeUnknownError when it started and then failed.
-func (p *osdPeer) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	if cause := p.session.Err(); cause != nil {
-		return osdPeerExpired(cause)
-	}
-	err = p.session.Deliver(ctx, message)
-	if errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
-		return osdPeerExpired(p.session.Err())
-	}
-	return err
+func (p *osdPeer) send(ctx context.Context, m message.Message) error {
+	return daemon.Deliver(ctx, p.session, m, osdPeerExpired)
 }
 
 func (p *osdPeer) next(ctx context.Context) (ControlMessage, error) {
@@ -98,46 +86,17 @@ func (p *osdPeer) close() error {
 func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, peerID int32, self policy.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	options := d.Options()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	err := d.Terminal()
+	transport, err := d.DialService(ctx, address, ceph.EntityTypeOSD, uint64(peerID), func() policy.DaemonIdentity { return self })
 	if err != nil {
 		return nil, err
 	}
-	if !address.Endpoint.IsValid() || (address.Type != 1 && address.Type != 2) {
-		return nil, errors.New("ceph: an OSD-role peer address needs type 1 or 2 and an endpoint")
-	}
-	authorizer, err := o.ticket().Authorizer(ceph.EntityTypeOSD)
-	if err != nil {
-		return nil, err
-	}
-	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
-	stop := context.AfterFunc(d.Context(), release)
-	defer func() { stop(); release() }()
-	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-		Role:    uint8(ceph.EntityTypeOSD),
-		PeerID:  policy.PeerID(uint64(peerID)),
-		Auth:    policy.ServiceAuth{Authorizer: authorizer},
-		Mode:    connect.Mode(options.ConnectionMode),
-		Limit:   options.MaxFrameSize,
-		Timeout: options.ConnectTimeout}, self)
-	if err != nil {
-		return nil, d.DialError(err)
-	}
-	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
+	p := &osdPeer{inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: uint8(ceph.EntityTypeOSD), generation: o.generations.Add(1), features: transport.Features, compression: transport.Compression, limit: options.MaxFrameSize}
+	config := messenger.Config{}
 	config.OnMessage = p.receive
 	config.OnClose = func(error) {}
-	p.session = messenger.New(transport, config)
-	if !d.Adopt(p.session) {
-		p.session.Fail(messenger.ErrClosed)
-		p.session.Wait()
-		return nil, messenger.ErrClosed
+	p.session, err = d.StartService(transport, config)
+	if err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -178,7 +137,7 @@ func (o *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (Ma
 	}
 	return &managerSession{session}, nil
 }
-func (o *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+func (o *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Inbox[ControlMessage] {
 	return daemoncore.QueueDelivery(o.role.maxInboundBytes, func(msg message.Message) (ControlMessage, error) {
 		return decodeOSDControl(msg, uint8(ceph.EntityTypeMgr), gen, limit)
 	}, func() error { return ErrInboundOverflow })
@@ -190,5 +149,8 @@ type managerSession struct {
 
 func (m *managerSession) SendPGStats(ctx context.Context, s cephmgr.PGStatsData) error {
 	msg, err := mgr.EncodePGStatsRaw(s, m.Limit())
-	return daemoncore.SendManager(m.ManagerSession, ctx, msg, err)
+	if err != nil {
+		return daemon.NotSent(err)
+	}
+	return daemoncore.SendManager(ctx, m.ManagerSession, msg)
 }
