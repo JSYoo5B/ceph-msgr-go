@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -238,6 +239,10 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 }
 
 func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
+	synctest.Test(t, testMonitorAdmissionPublishesLatestBufferedManagerMap)
+}
+
+func testMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	early, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	c, ctx, started, mutations := monitorAdmissionClient(t, func(send func(message.Message) error) error {
@@ -265,10 +270,11 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("candidate did not send mgrmap-first subscriptions", ctx.Err())
 	}
+	synctest.Wait()
 	select {
 	case err := <-mutation:
 		t.Fatal("unverified early MGR maps interrupted a valid mutation", err)
-	case <-time.After(30 * time.Millisecond):
+	default:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
