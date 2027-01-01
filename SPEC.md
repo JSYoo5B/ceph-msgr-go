@@ -889,6 +889,29 @@ contract of the CLIENT session to an MDS is separate. Daemon-role sessions whose
 stock policy is lossless (MON peers, OSD cluster peers, MDS peers and an
 accepting MDS's client sessions) resume by cookie as the stock daemon does.
 
+### MON refusal and recovery
+
+A hunt tries seeds and learned MonMap targets sequentially. Each target
+gets its own setup timeout within the caller's context. The first admitted
+session wins. Dial returns the collected errors if setup fails. A refusal
+from one target does not veto another. As determined from Tentacle
+v20.2.6 `src/mon/MonClient.cc`, the native client can hunt in parallel
+and removes a refused connection while other attempts are pending.
+
+For an established client or an MGR, MDS or OSD role, only explicit
+authentication refusal by **every** target in a hunt establishes a final
+refusal. A timeout or other transport failure mixed with refusals leads
+to another hunt after backoff. A client tries its healthy MON first for
+renewal and keeps existing sessions and watches on a mixed failure.
+A final refusal ends those sessions and watches. The client keeps trying
+to authenticate and can serve new calls after recovery.
+
+A daemon role treats a refused in-session ticket or rotating-key request
+as loss of that MON session. It tries the failed endpoint last on reconnect,
+reclaims the same global ID and ends on final refusal. Identity change,
+FSID mismatch, a disallowed MON release and terminal delivery failures
+still end the role immediately. Reconnection never replays uncertain work.
+
 ## Raw maps and subscriptions
 
 Client sessions to MON and OSD advertise PGPOOL3 and OSDENC with PGID64.

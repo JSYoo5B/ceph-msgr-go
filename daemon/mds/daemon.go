@@ -77,7 +77,10 @@ type Options struct {
 	// control.Options.MaxInFlight does for a control.Client: default 64, at
 	// least 1, at most 1024. A request beyond it waits for a slot before
 	// anything is encoded or sent.
-	MaxInFlight       int
+	MaxInFlight int
+	// ConnectTimeout bounds setup per target and defaults to ten seconds.
+	// MON targets are tried sequentially, the lost endpoint last. Only
+	// refusal by every target ends the role for authentication failure.
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration

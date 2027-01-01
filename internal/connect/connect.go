@@ -110,10 +110,10 @@ type MonTarget struct {
 	Address  ceph.Address
 }
 
-// MonPreference selects an exact admitted target or a previous daemon endpoint.
+// MonPreference puts the healthy admitted target first or a failed endpoint last.
 type MonPreference struct {
-	Admitted *MonTarget
-	Endpoint string
+	Admitted       *MonTarget
+	FailedEndpoint string
 }
 
 // MonTargets returns the seeds, then the learned MonMap addresses. When the
@@ -123,6 +123,8 @@ type MonPreference struct {
 // setup timeout on an unreachable earlier seed while the rotating keys behind
 // the reclaim proof age (native Tentacle refuses a reclaim whose rotating AUTH
 // secret expired with -13). The other targets keep their order as fallbacks.
+// After daemon session loss, defer every target at that endpoint, including
+// learned addresses whose nonces differ from the seed.
 // Every attempt presents the same GlobalID and current AUTH ticket.
 func MonTargets(seeds []string, learned []ceph.Address, preference MonPreference) ([]MonTarget, []error) {
 	var failures []error
@@ -148,22 +150,38 @@ func MonTargets(seeds []string, learned []ceph.Address, preference MonPreference
 		seen[t] = true
 		return false
 	})
-	preferred := func(t MonTarget) bool {
-		if preference.Admitted != nil {
-			return t == *preference.Admitted
-		}
-		return preference.Endpoint != "" && t.Endpoint == preference.Endpoint
-	}
-	slices.SortStableFunc(targets, func(a, b MonTarget) int {
-		if preferred(a) == preferred(b) {
-			return 0
-		}
-		if preferred(a) {
+	priority := func(t MonTarget) int {
+		switch {
+		case preference.Admitted != nil && t == *preference.Admitted:
 			return -1
+		case t.Endpoint == preference.FailedEndpoint:
+			return 1
 		}
-		return 1
-	})
+		return 0
+	}
+	slices.SortStableFunc(targets, func(a, b MonTarget) int { return priority(a) - priority(b) })
 	return targets, failures
+}
+
+// AllMonitorsRefused reports whether every cause in a failed MON hunt is an
+// explicit authentication refusal. A timeout, even joined with a refusal,
+// leaves the result inconclusive. Keep the original error for callers.
+func AllMonitorsRefused(err error) bool {
+	switch e := err.(type) {
+	case *ceph.AuthenticationError:
+		return true
+	case interface{ Unwrap() []error }:
+		causes := e.Unwrap()
+		for _, cause := range causes {
+			if !AllMonitorsRefused(cause) {
+				return false
+			}
+		}
+		return len(causes) > 0
+	case interface{ Unwrap() error }:
+		return AllMonitorsRefused(e.Unwrap())
+	}
+	return false
 }
 
 // Mode is the transport mode an options ConnectionMode selects: zero is

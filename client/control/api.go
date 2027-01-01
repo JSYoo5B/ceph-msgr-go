@@ -151,6 +151,8 @@ type Options struct {
 	ExpectedFSID ceph.FSID
 	// ConnectTimeout bounds each endpoint's setup, additional bootstrap
 	// retries after transient connection errors, and retired MON draining.
+	// The default is ten seconds. MON targets are tried sequentially. Only
+	// explicit refusal by every target invalidates live sessions on renewal.
 	ConnectTimeout time.Duration
 	// KeepaliveInterval controls Messenger probes, independently of TCP
 	// keepalive. Defaults to 15 seconds.

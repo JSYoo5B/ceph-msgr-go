@@ -286,3 +286,72 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 		t.Fatal("late handshake admitted a command with the previous identity", oldCommands.Load(), newCommands.Load(), managers.Load())
 	}
 }
+
+func TestRenewalMixedRefusalKeepsSessionsUntilAnotherMonitorAdmits(t *testing.T) {
+	opts := mockOptions(t, 20, [16]byte{1})
+	opts.Monitors = []string{renewalSeedMON, renewalOtherMON}
+	dial := opts.DialContext
+	refused := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
+	var attempts atomic.Int32
+	nextRound, release := make(chan struct{}), make(chan struct{})
+	opts.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+		if endpoint == renewalSeedMON {
+			switch attempts.Add(1) {
+			case 1:
+				return dial(ctx, network, endpoint)
+			case 3:
+				close(nextRound)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return nil, refused
+		}
+		if endpoint == renewalOtherMON && attempts.Load() == 2 {
+			return nil, context.DeadlineExceeded
+		}
+		return dial(ctx, network, endpoint)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(c)
+	if err := c.WaitMgrReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	auth := c.core.SnapshotAuth()
+	ticket := auth.Tickets[ceph.EntityTypeMgr]
+	ticket.RenewAfter = time.Time{}
+	auth.Tickets[ceph.EntityTypeMgr] = ticket
+	c.core.Mu.Lock()
+	old, manager := c.core.Mon, c.core.Mgr
+	c.core.Auth = auth
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
+	// The next hunt starts only after the supervisor classified the first.
+	select {
+	case <-nextRound:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if s := c.Snapshot(); s.AuthRejection != nil || !s.Monitor.Ready || !s.Manager.Ready || old.Err() != nil || manager.Err() != nil {
+		t.Fatal("partial refusal ended healthy sessions", s)
+	}
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case <-old.Done():
+	case <-ctx.Done():
+		t.Fatal("missing replacement", ctx.Err())
+	}
+	if s := c.Snapshot(); s.AuthRejection != nil || !s.Monitor.Ready || !s.Manager.Ready || s.GlobalID != auth.GlobalID || manager.Err() != nil {
+		t.Fatal("fallback did not preserve manager and identity", s)
+	}
+}

@@ -740,3 +740,88 @@ func TestLegacyManagerKeepsDaemonMonitor(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDaemonMonitorRefusalRecovery(t *testing.T) {
+	const first, second = "192.0.2.1:3300", "192.0.2.2:3300"
+	for _, scenario := range []string{"fallback", "all refused", "mixed then success", "rotating refusal"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := daemontest.NewFakeMon(t)
+			ctx := daemontest.Bounded(t)
+			opts := mgrOptions(f)
+			opts.Monitors = []string{first, second}
+			dial := opts.DialContext
+			var calls atomic.Int32
+			refused := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -13}
+			opts.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+				n := calls.Add(1)
+				if scenario == "fallback" {
+					if endpoint == first {
+						return nil, refused
+					}
+					return dial(ctx, network, endpoint)
+				}
+				if n > 1 {
+					if n == 2 && endpoint != second {
+						t.Errorf("first reconnect used %s", endpoint)
+					}
+					if scenario == "all refused" {
+						return nil, refused
+					}
+					if scenario == "mixed then success" {
+						if n == 2 {
+							return nil, refused
+						}
+						if n == 3 {
+							return nil, context.DeadlineExceeded
+						}
+					}
+				}
+				return dial(ctx, network, endpoint)
+			}
+			if scenario == "rotating refusal" {
+				f.OnRotating = func(c *daemontest.FakeMonConn, n int) bool {
+					if n != 0 {
+						return true
+					}
+					if err := c.Push(daemontest.AuthReplyMessage(4242, refused.Code, nil)); err != nil {
+						t.Error(err)
+					}
+					return false
+				}
+			}
+			d, err := Dial(ctx, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanuptest.Close(d)
+			firstConn := f.Next(t)
+			if scenario == "fallback" {
+				if calls.Load() != 2 || !d.State().Monitor.Ready {
+					t.Fatal("did not admit second MON")
+				}
+				return
+			}
+			if scenario != "rotating refusal" {
+				_ = firstConn.Conn.Close()
+			}
+			s := waitDaemon(t, d, func(s State) bool { return s.Err != nil || s.Monitor.Ready && s.Monitor.Generation > 1 })
+			if scenario == "all refused" {
+				if !errors.Is(s.Err, refused) || calls.Load() != 3 {
+					t.Fatal("expected refusal by both MONs", s.Err, calls.Load())
+				}
+				return
+			}
+			if s.Err != nil || s.Identity.GlobalID != 4242 {
+				t.Fatal(s)
+			}
+			if scenario == "rotating refusal" {
+				if keys, err := d.WaitRotatingKeys(ctx, 0); err != nil || keys.MonitorGeneration != s.Monitor.Generation {
+					t.Fatal(keys, err)
+				}
+			}
+			if err := testMonitor(t, d).SendBeacon(ctx, Beacon{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

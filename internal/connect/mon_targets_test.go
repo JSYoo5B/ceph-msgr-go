@@ -1,6 +1,9 @@
 package connect
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"testing"
@@ -34,5 +37,27 @@ func TestMonitorTargetsPreferHealthyAdmittedTarget(t *testing.T) {
 	other.Address.Nonce = 8
 	if targets, _ := MonTargets([]string{seed}, learned, MonPreference{Admitted: &other}); len(targets) != 2 || targets[0].Endpoint != seed || slices.Contains(targets, other) {
 		t.Fatal("unlisted admitted target was used", targets)
+	}
+}
+
+func TestMonitorTargetsDeferFailedEndpointAcrossNonces(t *testing.T) {
+	const failed, other = "192.0.2.1:3300", "192.0.2.2:3300"
+	learned := ceph.Address{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort(failed), Nonce: 7}
+	targets, errs := MonTargets([]string{failed, other}, []ceph.Address{learned}, MonPreference{FailedEndpoint: failed})
+	if len(errs) != 0 || len(targets) != 3 || targets[0].Endpoint != other || targets[1].Endpoint != failed || targets[2].Address != learned {
+		t.Fatal(targets, errs)
+	}
+}
+
+func TestMonitorRefusalsRequireEveryCause(t *testing.T) {
+	refusal := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -13}
+	both := errors.Join(refusal, fmt.Errorf("second MON: %w", refusal))
+	if !AllMonitorsRefused(both) {
+		t.Fatal("lost wrapped refusal")
+	}
+	for _, err := range []error{nil, context.DeadlineExceeded, errors.Join(both, context.DeadlineExceeded), fmt.Errorf("hunt: %w", errors.Join(context.Canceled, both))} {
+		if AllMonitorsRefused(err) {
+			t.Fatal("inconclusive hunt", err)
+		}
 	}
 }

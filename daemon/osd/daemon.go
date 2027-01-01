@@ -76,7 +76,10 @@ type Options struct {
 	MaxInboundBytes int
 	// MaxInFlight limits outstanding object requests across all targets.
 	// Zero selects 64. Valid explicit values are 1 through 1024.
-	MaxInFlight       int
+	MaxInFlight int
+	// ConnectTimeout bounds setup per target and defaults to ten seconds.
+	// MON targets are tried sequentially, the lost endpoint last. Only
+	// refusal by every target ends the role for authentication failure.
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
