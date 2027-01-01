@@ -36,12 +36,9 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 //     bytes; MonClient reads SERVER_KRAKEN only for its MGR key request,
 //     which this role does not send.
 //
-// Bits OSDMap::get_features adds only for map content this role does not
-// track (OSD_CACHEPOOL for tiered pools,
-// SERVER_REEF for pg_upmap_primaries and STRETCH_MODE) are not advertised:
-// a MON of such a cluster answers IDENT_MISSING_FEATURES, a reported
-// outcome.
-const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
+// SERVER_REEF preserves primary overrides in raw maps. OSD_CACHEPOOL
+// and STRETCH_MODE remain outside the MON offer.
+const OSDMonFeatures uint64 = Features | primaryUpmapFeature | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
 
 // OSDPeerRequiredFeatures is what the OSD role requires of its MON and MGR:
 // a stock OSD's lossy_client(osd_required) policy for both (UID, PGID64,
@@ -155,10 +152,11 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 // consumer's boot claims (PeeringState upacting_features), not from this
 // session. The CRUSH bits and OSDHASHPSPOOL, which OSDMap::get_features
 // also adds when the map's rules or pools have them, OSD_CACHEPOOL,
-// OSD_PRIMARY_AFFINITY, SERVER_REEF and STRETCH_MODE are not advertised: a
+// OSD_PRIMARY_AFFINITY and STRETCH_MODE are not advertised: a
 // stock OSD of such a cluster refuses the session at identification, which
 // OSDCluster reports as a refusal.
-const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
+// SERVER_REEF and OSDMAP_ENC preserve primary overrides in raw shares.
+const OSDClusterFeatures uint64 = Features | primaryUpmapFeature | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
 
 // OSDClusterRequiredFeatures is what the OSD role requires of its cluster
 // peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,

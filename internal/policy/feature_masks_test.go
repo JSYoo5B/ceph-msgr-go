@@ -38,12 +38,12 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// MSG_AUTH (23), SERVER_MIMIC (28), MSGR_KEEPALIVE2 (42),
 		// SERVER_JEWEL/MON_STATEFUL_SUB (57), MSG_ADDR2 (59), CEPHX_V2 (61).
 		{"base", full(16), [2]uint64{0x2a00040010808036, 0x0800000000000000}},
-		// MON adds map admission, PGID64, PGPOOL3, OSDENC and OSDMAP_ENC.
-		{"MON", full(1), [2]uint64{0x2e01069052a4aa36, 0x0800000000000000}},
+		// MON and OSD add SERVER_REEF. MON adds map admission, PGID64, PGPOOL3, OSDENC and OSDMAP_ENC.
+		{"MON", full(1), [2]uint64{0x2e010690d2a4aa36, 0x0800000000000000}},
 		{"MGR role to MON", [2]uint64{mgrS, mgrR}, [2]uint64{0x2f150e90f2a5aa36, 0x0800000000000000}},
 		// OSD adds OBJECTLOCATOR (8), PGID64 (9), PGPOOL3 (11), OSDENC (13) and CRUSH_V2 (36, admission
 		// only: required once any erasure-code rule exists).
-		{"OSD", full(4), [2]uint64{0x2a0004101080ab36, 0x0800000000000000}},
+		{"OSD", full(4), [2]uint64{0x2a0004109080ab36, 0x0800000000000000}},
 		// Opt-in OSD profiles add bits 8, 9, 21 (SERVER_LUMINOUS and its
 		// aliases), 30, 56 and 57; reply-v8 adds 58; request-v9 adds 49
 		// (SERVER_SQUID), never CRUSH_MSR (38).
@@ -102,7 +102,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// The MDS role's MON session: the MON mask plus UID (0), SERVER_OCTOPUS
 		// (16, for the MRemoveSnaps answer), and MDSENC (29);
 		// it requires UID, PGID64, MDSENC and MSG_ADDR2.
-		{"MDS role to MON", [2]uint64{MDSMonFeatures, MDSMonRequiredFeatures}, [2]uint64{0x2e01069072a58237, 0x0800000020000201}},
+		{"MDS role to MON", [2]uint64{MDSMonFeatures, MDSMonRequiredFeatures}, [2]uint64{0x2e010690f2a5aa37, 0x0800000020000201}},
 		// Its MGR session adds OSDREPLYMUX (12, also required) and
 		// SERVER_LUMINOUS (21), both admission only.
 		{"MDS role to MGR", [2]uint64{MDSMgrFeatures, MDSMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
@@ -110,8 +110,8 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// Its OSD session adds OBJECTLOCATOR (8) and PGID64 (9) for the v6
 		// codecs and OSDREPLYMUX (12, admission only), all required.
 		// OSDHASHPSPOOL (30) and CRUSH_V2 (36) are advertised only.
-		{"OSD objecter", [2]uint64{OSDObjecterFeatures, OSDObjecterRequiredFeatures}, [2]uint64{0x2a00041850809336, 0x0800000000001300}},
-		{"MDS role to OSD", [2]uint64{MDSOSDFeatures, MDSOSDRequiredFeatures}, [2]uint64{0x2a00041050809336, 0x0800000000001300}},
+		{"OSD objecter", [2]uint64{OSDObjecterFeatures, OSDObjecterRequiredFeatures}, [2]uint64{0x2a000418d0809336, 0x0800000000001300}},
+		{"MDS role to OSD", [2]uint64{MDSOSDFeatures, MDSOSDRequiredFeatures}, [2]uint64{0x2a000410d0809336, 0x0800000000001300}},
 		{"MGR role to OSD", [2]uint64{MGROSDFeatures, MGROSDRequiredFeatures}, [2]uint64{0x2a0004001080a237, 0x0800000000000000}},
 		// Its MDS-peer sessions add UID (0, admission only), PGID64 (9) and
 		// MDSENC (29) for the MMDSMap form decoded, all required.

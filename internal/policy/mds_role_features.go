@@ -30,11 +30,9 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 //     delivers as raw bytes.
 //   - OSDMAP_ENC (39) preserves CRUSH choose arguments with bit 21 in raw maps.
 //
-// Bits OSDMap::get_features adds only for map content this role does not
-// track (OSD_CACHEPOOL for tiered pools, and
-// SERVER_REEF for pg_upmap_primaries) are not advertised: a MON of such a
-// cluster answers IDENT_MISSING_FEATURES, a reported outcome.
-const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDMapEnc
+// PGPOOL3 and OSDENC select MOSDMap 4/3. SERVER_REEF preserves primary
+// overrides in its opaque maps. Tiered pools still need OSD_CACHEPOOL.
+const MDSMonFeatures uint64 = Features | primaryUpmapFeature | monAdmissionFeatures | 1<<ceph.FeatureUID | clientMapFeatures | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDMapEnc
 
 // MDSMonRequiredFeatures is what the MDS role requires of its MON: the stock
 // MDS's UID and PGID64, MDSENC for the MMDSMap form it decodes, and
@@ -92,7 +90,7 @@ const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.
 
 // MDSOSDMapAdmissionFeatures identifies the map-dependent admission bits
 // the MDS role offers to an OSD without requiring them in return.
-const MDSOSDMapAdmissionFeatures = 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
+const MDSOSDMapAdmissionFeatures = primaryUpmapFeature | 1<<ceph.FeatureOSDHashPSPool | crushV2AdmissionFeature
 
 // MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,

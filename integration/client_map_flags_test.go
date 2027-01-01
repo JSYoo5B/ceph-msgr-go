@@ -184,7 +184,14 @@ func mapFlagRecords(t *testing.T, blob cephmaps.OSDBlob, source string, incremen
 	if source == "MON" {
 		v, outer := d.Struct(8)
 		client, body := outer.Struct(10)
-		if v != 8 || incremental && client != 8 || !incremental && client != 9 {
+		want := uint8(9)
+		if testcluster.FixtureRelease(t).Number >= 18 {
+			want++ // SERVER_REEF appends primary overrides.
+		}
+		if incremental {
+			want--
+		}
+		if v != 8 || client != want {
 			t.Fatal("MON map and client versions", v, client)
 		}
 		d = body

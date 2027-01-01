@@ -18,14 +18,15 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 	// v8 vectors also predate HASHPSPOOL admission.
 	// Retained payload vectors also omit the two client map bits.
 	const mapEncoding = 1<<11 | 1<<13
-	base := supported &^ (1<<36 | mapEncoding)
+	// The retained masks also predate primary upmap admission.
+	base := supported &^ (1<<31 | 1<<36 | mapEncoding)
 	mon, _ := handshakeFeatures(1, Profile{})
 	masks := map[string]uint64{
 		"OSDFeatures":                   base,
 		"replicatedPGV8Features":        base | (replicatedPGV8Features &^ (1 << 30)),
 		"replicatedPGReplyV8Features":   base | replicatedPGReplyV8Features,
 		"replicatedPGRequestV9Features": base | replicatedPGRequestV9Features,
-		"MDSMonFeatures":                MDSMonFeatures &^ (1<<21 | 1<<39),
+		"MDSMonFeatures":                MDSMonFeatures &^ (mapEncoding | 1<<31 | 1<<21 | 1<<39),
 		"MDSOSDFeatures":                MDSOSDFeatures &^ MDSOSDMapAdmissionFeatures,
 		"MDSPeerFeatures":               MDSPeerFeatures,
 		"MgrOSDPeerFeatures":            MgrOSDPeerFeatures,
@@ -37,9 +38,9 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 		"MonPeerFeatures":               MonPeerFeatures &^ (1<<30 | 1<<ceph.FeatureServerUmbrella),
 		// The retained OSD-to-MON requests predate bit 39. It selects
 		// map encoding on the return path, not these request payloads.
-		"OSDMonFeatures":     OSDMonFeatures &^ (1 << 39),
+		"OSDMonFeatures":     OSDMonFeatures &^ (1<<31 | 1<<39),
 		"OSDPublicFeatures":  OSDPublicFeatures,
-		"offlineMonFeatures": mon &^ (mapEncoding | 1<<36 | 1<<30 | 1<<21 | 1<<39),
+		"offlineMonFeatures": mon &^ (1<<31 | mapEncoding | 1<<36 | 1<<30 | 1<<21 | 1<<39),
 	}
 	if strings.Count(string(data), "constexpr std::uint64_t ") != len(masks) {
 		t.Fatal("native feature set differs from policy table")

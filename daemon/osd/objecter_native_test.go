@@ -15,6 +15,11 @@ import (
 	proto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
+// The recorded request carries its original negotiated feature word.
+// The peer predates primary overrides and versioned cluster shares.
+const vectorObjecterFeatures = policy.OSDObjecterFeatures &^ (1 << ceph.FeatureServerReef)
+const vectorClusterFeatures = policy.OSDClusterFeatures &^ (1<<ceph.FeatureServerReef | 1<<ceph.FeatureOSDMapEnc)
+
 func objecterVectors(t *testing.T) map[string]map[string]any {
 	data, err := os.ReadFile("../../internal/proto/osd/testdata/osd-objecter-native-provenance.json")
 	if err != nil {
@@ -28,7 +33,7 @@ func objecterVectors(t *testing.T) map[string]map[string]any {
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Objecter != fmt.Sprintf("%x", policy.OSDObjecterFeatures) || result.Cluster != fmt.Sprintf("%x", policy.OSDClusterFeatures) {
+	if result.Objecter != fmt.Sprintf("%x", vectorObjecterFeatures) || result.Cluster != fmt.Sprintf("%x", vectorClusterFeatures) {
 		t.Fatal("native session masks differ")
 	}
 	return result.Fixtures
@@ -60,7 +65,7 @@ func TestOSDObjectRequestFlags(t *testing.T) {
 				in.Operations = append(in.Operations, osdConversions.RequestOperation(op))
 			}
 			r.adjust(&in)
-			m, err := proto.EncodeRequest(in, policy.OSDObjecterFeatures, 1<<20)
+			m, err := proto.EncodeRequest(in, vectorObjecterFeatures, 1<<20)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -236,7 +236,7 @@ var releaseFeatureBits = [64]featureBit{
 	28: {"SERVER_MIMIC", 2, "base, with its bit-57 marker; supplies the incarnation-3 marker of bit 2, not a release claim"},
 	29: {"MDSENC", 1, "EnableMDSMaps and the MDS role add and require it on MON and MDS-peer sessions, for current MDS maps; the MDS role to a client admits MClientReconnect 3 with it; fresh MDS transport does not inherit it; a MON acceptor advertises it to client and MDS peers for the current MMDSMap form it writes; MGR role to MON selects raw FSMap encoding"},
 	30: {"OSDHASHPSPOOL", 1, "MON map admission for clients and daemon roles, MON to OSD admission, modern OSD profiles and MDS to OSD admission; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
-	31: {"SERVER_REEF", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; MGR role to MON selects raw OSDMap encoding"},
+	31: {"SERVER_REEF", 3, "quorum admission, client and daemon MON maps and OSD cluster shares preserve primary overrides, targeted OSD sessions leave primary selection to the caller"},
 	32: {"STRETCH_MODE", 3, ""},
 	33: {"SERVER_QUINCY", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
 	34: {"RANGE_BLOCKLIST", 3, ""},

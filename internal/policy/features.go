@@ -25,19 +25,24 @@ const crushV2AdmissionFeature uint64 = 1 << ceph.FeatureCrushV2
 // Ceph v20.2.4 src/messages/MOSDMap.h and src/osd/osd_types.cc.
 const clientMapFeatures uint64 = 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 
+// SERVER_REEF admits maps with pg_upmap_primaries. The base mask carries
+// both incarnation markers. Only OSDMAP_ENC sessions receive the overrides
+// in the raw map. On every path the consumer supplies the effective target.
+const primaryUpmapFeature uint64 = 1 << ceph.FeatureServerReef
+
 func featuresForRole(role uint8) uint64 {
 	if role == uint8(ceph.EntityTypeMon) {
 		// PGID64 selects 64-bit PGs. Pair CRUSH_CHOOSE_ARGS (21) with
 		// OSDMAP_ENC (39) so CrushWrapper::encode can preserve per-pool
 		// weight sets in full maps. The client delivers opaque map bytes.
-		return Features | monAdmissionFeatures | clientMapFeatures | 1<<ceph.FeatureOSDMapEnc
+		return Features | primaryUpmapFeature | monAdmissionFeatures | clientMapFeatures | 1<<ceph.FeatureOSDMapEnc
 	}
 	if role == uint8(ceph.EntityTypeOSD) {
 		// Implemented OSD object-locator and PGID64 encodings. In particular,
 		// omit CRUSH, upmap, resend-on-split and new OSD reply encoding bits,
 		// except the CRUSH_V2 admission bit erasure-code rules require. A
 		// caller that evaluates default CRUSH maps adds defaultCrushFeatures.
-		return Features | 1<<ceph.FeatureObjectLocator | clientMapFeatures | crushV2AdmissionFeature
+		return Features | primaryUpmapFeature | 1<<ceph.FeatureObjectLocator | clientMapFeatures | crushV2AdmissionFeature
 	}
 	return Features
 }

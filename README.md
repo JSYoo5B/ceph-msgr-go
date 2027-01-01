@@ -151,6 +151,11 @@ Daemon roles have their own entry points.
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers`, `OpenOSD` and `Cluster` | its own `osd.Options` |
 | Act as an MDS daemon | `mds.Dial`, then `Monitor`, `DialManager`, `OpenOSD` and `Serve` | its own `mds.Options` |
 
+On Reef and later, MON and targeted OSD sessions offer SERVER_REEF for
+`pg-upmap-primary` admission. Use the effective primary from the current
+map, including overrides. The classic maps shared by OSDs omit overrides.
+Obtain the versioned maps from the MON before calculating placement.
+
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
