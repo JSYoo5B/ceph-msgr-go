@@ -85,3 +85,26 @@ func TestServerReplyAndNotifyRefusals(t *testing.T) {
 		t.Fatal(e, err)
 	}
 }
+
+func TestServerReplyFieldBounds(t *testing.T) {
+	base := ServerReply{PG: PG{Pool: 1}, Operations: []cephosd.ReplyOperation{{Code: ceph.OSDOpStat}}}
+	if _, err := EncodeServerReply(base, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*ServerReply){
+		"pool":            func(r *ServerReply) { r.PG.Pool = 1 << 63 },
+		"attempt":         func(r *ServerReply) { r.RetryAttempt = -2 },
+		"operation count": func(r *ServerReply) { r.Operations = make([]cephosd.ReplyOperation, 1<<16) },
+		"empty redirect":  func(r *ServerReply) { r.Redirect = &Redirect{Locator: cephosd.Locator{Pool: -1, Hash: -1}} },
+		"negative hash":   func(r *ServerReply) { r.Redirect = &Redirect{Locator: cephosd.Locator{Pool: 2, Hash: -2}} },
+		"hash and key":    func(r *ServerReply) { r.Redirect = &Redirect{Locator: cephosd.Locator{Pool: 2, Hash: 1, Key: "k"}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := base
+			change(&bad)
+			if _, err := EncodeServerReply(bad, 1, 0); !errors.Is(err, ErrRequest) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

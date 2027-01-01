@@ -3,8 +3,10 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -79,12 +81,16 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 			t.Fatal("truncated page admitted", n)
 		}
 	}
-	for _, bad := range [][]byte{append(bytes.Clone(data), 0), func() []byte { v := bytes.Clone(data); binary.LittleEndian.PutUint32(v[45:], ^uint32(0)); return v }()} {
+	for _, bad := range [][]byte{append(bytes.Clone(data), 0), func() []byte {
+		v := bytes.Clone(data)
+		binary.LittleEndian.PutUint32(v[6+len(initialPGCursor()):], ^uint32(0))
+		return v
+	}()} {
 		if _, err := DecodePGList(bad, 2); err == nil {
 			t.Fatal("malformed page admitted")
 		}
 	}
-	if _, err := DecodePGList(data, 1); err == nil {
+	if _, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("server exceeded requested count")
 	}
 	r := pgListNativeRequest()
@@ -92,13 +98,42 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 	if err := ValidatePGListReply(r, reply, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, edit := range []func(*Reply){func(r *Reply) { r.Result = 2 }, func(r *Reply) { r.Object = "x" }, func(r *Reply) { r.PG.Seed++ }, func(r *Reply) { r.RetryAttempt = 1 }, func(r *Reply) { r.Operations[0].Flags = 1 }, func(r *Reply) { r.Operations[0].Length |= 1 << 32 }, func(r *Reply) { r.Operations[0].TruncateSize = 1 }, func(r *Reply) { r.Operations[0].Result = 1 }, func(r *Reply) { r.Operations[0].PayloadLength-- }} {
-		bad := reply
-		bad.Operations = append([]OperationResult(nil), reply.Operations...)
-		edit(&bad)
-		if err := ValidatePGListReply(r, bad, false); err == nil {
-			t.Fatal("invalid reply admitted", bad)
-		}
+	for _, tc := range []struct {
+		name, reason string
+		edit         func(*Reply)
+	}{
+		{"result", "completion result", func(r *Reply) { r.Result = 2 }},
+		{"object", "identity", func(r *Reply) { r.Object = "x" }},
+		{"seed", "identity", func(r *Reply) { r.PG.Seed++ }},
+		{"retry", "identity", func(r *Reply) { r.RetryAttempt = 1 }},
+		{"count", "identity", func(r *Reply) { r.Operations = nil }},
+		{"opcode", "union", func(r *Reply) { r.Operations[0].Code = ceph.OSDOpRead }},
+		{"flags", "union", func(r *Reply) { r.Operations[0].Flags = 1 }},
+		{"offset", "union", func(r *Reply) { r.Operations[0].Offset++ }},
+		{"epoch", "union", func(r *Reply) { r.Operations[0].Length |= 1 << 32 }},
+		{"truncate size", "union", func(r *Reply) { r.Operations[0].TruncateSize = 1 }},
+		{"truncate sequence", "union", func(r *Reply) { r.Operations[0].TruncateSequence = 1 }},
+		{"op result", "completion result", func(r *Reply) { r.Operations[0].Result = 1 }},
+		{"payload", "union", func(r *Reply) { r.Operations[0].PayloadLength-- }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := reply
+			bad.Operations = append([]OperationResult(nil), reply.Operations...)
+			tc.edit(&bad)
+			if err := ValidatePGListReply(r, bad, false); err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatal(err)
+			}
+		})
+	}
+	other := r
+	other.Namespace = "other"
+	if err := ValidatePGListReply(other, reply, false); err == nil || !strings.Contains(err.Error(), "namespace") {
+		t.Fatal(err)
+	}
+	small := r
+	small.MaxOutputBytes = uint32(len(data) - 1)
+	if err := ValidatePGListReply(small, reply, false); err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatal(err)
 	}
 	if err := ValidatePGListReply(r, reply, true); err == nil {
 		t.Fatal("redirect returned inventory")

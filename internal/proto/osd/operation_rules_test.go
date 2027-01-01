@@ -3,6 +3,7 @@ package osd
 import (
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -119,5 +120,61 @@ func TestRegisteredOperationContracts(t *testing.T) {
 				t.Errorf("missing object operation contract for %#x", code)
 			}
 		}
+	}
+}
+
+// Fields of a different union must not be accepted as the operation's
+// successful echo. Keep each mutation independent of the output checks.
+func TestOperationReplyUnionFields(t *testing.T) {
+	copyOp := copyFromOperation(ceph.OSDOpCopyFrom)
+	copyEcho := CopyFromResult{Snap: cephosd.NoSnap, Version: copyOp.CopyFrom.Version}
+	rollback := Operation{Code: ceph.OSDOpRollback, Snap: 4}
+	watch := watchNativeOperation("register")
+	same := Operation{Code: ceph.OSDOpWriteSame, Offset: 8, Length: 12, Data: []byte("abcd")}
+	for _, tc := range []struct {
+		name   string
+		op     Operation
+		echo   OperationResult
+		reason string
+	}{
+		{"write same", same, OperationResult{Code: same.Code, Offset: 8, Length: 12, WriteSamePatternLength: 4}, "writesame reply differs"},
+		{"copy", copyOp, OperationResult{Code: copyOp.Code, CopyFrom: copyEcho}, "copy-from reply differs"},
+		{"rollback", rollback, OperationResult{Code: rollback.Code, Snap: rollback.Snap}, "rollback reply differs"},
+		{"watch", watch, OperationResult{Code: watch.Code, Watch: watch.Watch}, "watch operation reply differs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := func(o OperationResult) error { return validateReplyOutput(tc.op, o, outputPolicy{success: true}) }
+			if err := check(tc.echo); err != nil {
+				t.Fatal(err)
+			}
+			changes := map[string]func(*OperationResult){
+				"opcode":            func(o *OperationResult) { o.Code = ceph.OSDOpRead },
+				"offset":            func(o *OperationResult) { o.Offset++ },
+				"length":            func(o *OperationResult) { o.Length++ },
+				"truncate size":     func(o *OperationResult) { o.TruncateSize++ },
+				"truncate sequence": func(o *OperationResult) { o.TruncateSequence++ },
+			}
+			if tc.op.Code != ceph.OSDOpWatch {
+				changes["xattr"] = func(o *OperationResult) { o.Xattr.NameLength = 1 }
+				changes["class"] = func(o *OperationResult) { o.Class.ClassLength = 1 }
+				changes["allocation"] = func(o *OperationResult) { o.AllocHint.Flags = 1 }
+				changes["output"] = func(o *OperationResult) { o.Data = []byte{1} }
+				changes["payload"] = func(o *OperationResult) { o.PayloadLength = 1 }
+			}
+			if tc.op.Code == ceph.OSDOpCopyFrom || tc.op.Code == ceph.OSDOpWriteSame {
+				changes["checksum"] = func(o *OperationResult) { o.Checksum.Type = 1 }
+				changes["snapshot"] = func(o *OperationResult) { o.Snap = 1 }
+				changes["pattern"] = func(o *OperationResult) { o.WriteSamePatternLength++ }
+			}
+			for name, change := range changes {
+				t.Run(name, func(t *testing.T) {
+					bad := tc.echo
+					change(&bad)
+					if err := check(bad); err == nil || !strings.Contains(err.Error(), tc.reason) {
+						t.Fatal(err)
+					}
+				})
+			}
+		})
 	}
 }

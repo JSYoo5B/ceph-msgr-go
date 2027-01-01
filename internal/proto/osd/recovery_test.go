@@ -83,7 +83,8 @@ func TestRecoveryAggregateLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary.LittleEndian.PutUint32(m.Front[21:], maxPushCount+1)
+	const batchCount = 17 + 4 // pg_t and map epoch
+	binary.LittleEndian.PutUint32(m.Front[batchCount:], maxPushCount+1)
 	if _, err := DecodeOSDPGPush(m, 1024); !errors.Is(err, c.ErrRecoveryPushCount) {
 		t.Fatal(err)
 	}
