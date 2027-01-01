@@ -1163,22 +1163,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		return r
 	}
 	keep := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			e.Inputs = append(e.Inputs, rbdOperationInputEvidence{Code: uint16(op.Code), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: digest(op.Data),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)})
-		}
-		for _, op := range reply.Operations {
-			e.Operations = append(e.Operations, rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: digest(op.Data)})
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdLostAppendRecord.writeEvidence(label, r, req, reply, err)
 		record.Requests = append(record.Requests, e)
 	}
 	// The subject keeps one connection per OSD it talks to. On the single-OSD

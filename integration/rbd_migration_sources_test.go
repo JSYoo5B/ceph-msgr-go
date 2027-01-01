@@ -59,12 +59,7 @@ func decodeRBDMirrorImage(data []byte) (rbdMirrorImage, error) {
 // rbdMigrationSourcesPattern is the native driver's pattern for one image's
 // write.
 func rbdMigrationSourcesPattern(token, key string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-migration-sources:%s:%s:%d:%d", token, key, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("migration-sources:"+token+":"+key, offset, length)
 }
 
 // TestRBDMigrationSourcesTestOnlyEncodings checks the decoders against
@@ -477,11 +472,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	// native librados exec's result code and output for the same input.
 	call := func(t *testing.T, label string, pool int64, n nativeRBDGroupCall, object, class, method string, input []byte) []byte {
 		t.Helper()
-		if n.Object != object || n.Class != class || n.Method != method || n.InputHex != hex.EncodeToString(input) {
-			t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
-		}
-		reply, err := send(t, label, pool, object, 0, osd.Operation{Code: osd.Call, Data: input,
-			Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
+		n.checkInput(t, label, object, class, method, input)
+		reply, err := send(t, label, pool, object, 0, rbdClassOp(class, method, osd.CallRead, input, 8192))
 		if n.Code != 0 {
 			var server *osd.Error
 			if !errors.As(err, &server) || server.Code != n.Code || reply.Code != n.Code {
@@ -492,9 +484,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatalf("%s: Go CALL %s.%s: %v (native answered 0)", label, class, method, err)
 		}
-		if got := reply.Operations[0].Data; hex.EncodeToString(got) != n.OutputHex {
-			t.Fatalf("%s: Go CALL %s.%s output differs from native librados exec: native=%s go=%x", label, class, method, n.OutputHex, got)
-		}
+		n.checkOutput(t, label, reply.Operations[0].Data)
 		return reply.Operations[0].Data
 	}
 	ids := map[string]string{}
@@ -522,7 +512,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				t.Fatal("native RBD migration-sources image view differs", label)
 			}
 			st := rbdMigrationSourcesState{IDSource: v.IDSource}
-			out := call(t, label+"_dir_get_id", pool, v.Calls[0], "rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, nameOf[key]))
+			directoryCall, calls := v.Calls[0], v.Calls[1:]
+			out := call(t, label+"_dir_get_id", pool, directoryCall, "rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, nameOf[key]))
 			if out != nil {
 				d := &rbdDecoder{data: out}
 				st.ImageID = d.str()
@@ -542,13 +533,15 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			}
 			ids[key] = v.ImageID
 			header := "rbd_header." + v.ImageID
-			calls := v.Calls[1:]
 			next := func(object, class, method string, input []byte) []byte {
 				t.Helper()
 				if len(calls) == 0 {
 					t.Fatalf("%s: native observation lacks %s.%s", label, class, method)
 				}
 				n := calls[0]
+				if method == "mirror_image_get" {
+					st.MirrorCode = n.Code
+				}
 				calls = calls[1:]
 				return call(t, label+"_"+method, pool, n, object, class, method, input)
 			}
@@ -591,8 +584,6 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				}
 			}
 			if key == "j" || key == "j2" {
-				mirrorCall := calls[0]
-				st.MirrorCode = mirrorCall.Code
 				if out := next("rbd_mirroring", "rbd", "mirror_image_get", rbdGroupString(nil, v.ImageID)); out != nil {
 					m, err := decodeRBDMirrorImage(out)
 					if err != nil {
@@ -605,7 +596,6 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				}
 			}
 			if slices.Contains([]string{"s", "s2", "m", "m2"}, key) {
-				st.MirrorCode = calls[0].Code
 				if out := next("rbd_mirroring", "rbd", "mirror_image_get", rbdGroupString(nil, v.ImageID)); out != nil {
 					m, err := decodeRBDMirrorImage(out)
 					if err != nil {

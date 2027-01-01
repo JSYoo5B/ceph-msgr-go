@@ -557,48 +557,20 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Extents: op.SparseRead.Extents, Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			if op.Code == osd.ListSnapshots {
-				list := op.Snapshots
-				o.Snapshots = &list
-			}
-			e.Operations = append(e.Operations, o)
-		}
+		e.Operations = rbdBaseRecord.outputs(reply)
 		if err != nil {
 			e.Error = err.Error()
 		}
 		evidence.Requests = append(evidence.Requests, e)
 	}
-	// checkReply asserts request identity, the raw-hash PG echo and the epoch.
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
-		t.Helper()
-		checkRBDReply(t, c.Snapshot().GlobalID, r, reply, code, false)
-	}
+	consumer := rbdIO{ctx: ctx, gid: c.Snapshot().GlobalID, record: record}
 	call := func(t *testing.T, label, object, method string, input []byte) ([]byte, osd.Reply) {
 		t.Helper()
 		r, o := route(t, object)
-		op := osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: "rbd", Method: method, Mode: osd.CallRead, MaxOutputBytes: 4096}}
-		req := rbdRequest(r, op)
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatalf("Go CALL rbd.%s: %v", method, err)
-		}
-		checkReply(t, r, reply, 0)
-		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != 3 || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) || got.Class.OutputLength != uint64(len(got.Data)) {
-			t.Fatalf("CALL rbd.%s per-op result or union echo differs: %+v", method, got.Class)
-		}
-		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
-		return got.Data, reply
+		reply := consumer.call(t, label, r, o, rbdClassOp("rbd", method, osd.CallRead, input, 4096), 0)
+		data := reply.Operations[0].Data
+		evidence.ClassOutputs[label] = hex.EncodeToString(data)
+		return data, reply
 	}
 	// sameAsNative compares the Go input and raw output with the native
 	// librados exec of the same method on the same object.
@@ -718,7 +690,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				if !errors.As(err, &server) || server.Code != -2 {
 					t.Fatalf("%s object %d: native librados reports ENOENT, Go %v", label, i, err)
 				}
-				checkReply(t, r, reply, -2)
+				checkRBDReply(t, c.Snapshot().GlobalID, r, reply, -2, false)
 				if !bytes.Equal(extent, make([]byte, objectSize)) {
 					t.Fatalf("%s object %d is absent but native librbd reads non-zero bytes", label, i)
 				}
@@ -727,7 +699,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s object %d: %v", label, i, err)
 			}
-			checkReply(t, r, reply, 0)
+			checkRBDReply(t, c.Snapshot().GlobalID, r, reply, 0, false)
 			stat, data := reply.Operations[0], reply.Operations[1].Data
 			if stat.Result != 0 || len(stat.Data) != 16 || binary.LittleEndian.Uint64(stat.Data) != view.Size || uint64(len(data)) != view.Size || reply.Operations[1].Result != 0 {
 				t.Fatalf("%s object %d stat/read size differs from native librados: native %d", label, i, view.Size)
@@ -778,7 +750,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatalf("object %d SPARSE_READ %+v: %v", i, span, err)
 				}
-				checkReply(t, r, reply, 0)
+				checkRBDReply(t, c.Snapshot().GlobalID, r, reply, 0, false)
 				got := reply.Operations[0].SparseRead
 				end := min(span.Offset+span.Length, view.Size)
 				expanded, cursor, total := make([]byte, end-span.Offset), span.Offset, uint64(0)
@@ -862,14 +834,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		r, o := route(t, header)
 		listWatchers := func(t *testing.T, label string) []cephosd.Watcher {
 			t.Helper()
-			req := rbdRequest(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
-			reply, err := o.Request(ctx, req)
-			record(label, r, req, reply, err)
-			if err != nil {
-				t.Fatal(label, err)
-			}
-			checkReply(t, r, reply, 0)
-			return reply.Operations[0].Watchers
+			return consumer.listWatchers(t, label, r, o)
 		}
 		if watchers := listWatchers(t, "list_watchers_closed"); len(watchers) != 0 {
 			t.Fatal("header has watchers while no client has the image open", watchers)
@@ -1002,7 +967,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("Go acknowledgement of the librbd notify", err)
 		}
-		checkReply(t, r, ack, 0)
+		checkRBDReply(t, c.Snapshot().GlobalID, r, ack, 0, false)
 		resized, err := waitRBDWatchState(ctx, statePath, "resized-acknowledged", controlDone, &controlErr)
 		if err != nil {
 			t.Fatal(err)

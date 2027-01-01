@@ -328,12 +328,7 @@ func rbdExpandSparse(extents []cephosd.Extent, data []byte, base, length uint64)
 // rbdClonePattern restates the native clone driver's token-bound SHA-256
 // stream.
 func rbdClonePattern(token, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-clone:%s:%s:%d:%d", token, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("clone:"+token+":"+phase, offset, length)
 }
 
 // rbdTraceMessage is one parsed native Messenger line: an MOSDOp sent
@@ -904,57 +899,8 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	defer router.close()
 	route := router.inPool(oracle.Pool.ID)
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.SnapContext.Sequence != 0 || len(req.SnapContext.Snapshots) != 0 {
-			snapc := req.SnapContext
-			e.SnapContext = &snapc
-		}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			sum := sha256.Sum256(op.Data)
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			} else if op.Code == osd.Call {
-				// The copy-up input's extent map and data length prefix.
-				in.DataHex = hex.EncodeToString(op.Data[:min(len(op.Data), 4+16*int(binary.LittleEndian.Uint32(op.Data))+4)])
-			}
-			if op.Code == osd.SetAllocHint {
-				hint := op.AllocHint
-				in.AllocHint = &hint
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Extents: op.SparseRead.Extents}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			if op.Code == osd.ListSnapshots {
-				list := op.Snapshots
-				o.Snapshots = &list
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdCloneRecord.writeEvidence(label, r, req, reply, err)
 		evidence.Requests = append(evidence.Requests, e)
-	}
-	// checkReply asserts request identity, the raw-hash PG echo and the epoch;
-	// a successful mutation also carries ONDISK and a user version.
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
-		t.Helper()
-		checkRBDReply(t, gid, r, reply, code, mutation)
 	}
 	enoent := func(err error) bool {
 		var server *osd.Error
@@ -997,7 +943,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Go CALL vector %s: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, write)
+		checkRBDReply(t, gid, r, reply, 0, write)
 		var outputs [][]byte
 		for i, got := range reply.Operations {
 			s := specs[i]
@@ -1026,13 +972,13 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 			return cephosd.SparseReadResult{}, false
 		}
 		if err != nil {
 			t.Fatalf("%s read: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		got := reply.Operations[0]
 		if got.Result != 0 || got.Offset != offset || got.Length != uint64(len(got.SparseRead.Data)) || len(got.Data) != 8+16*len(got.SparseRead.Extents)+len(got.SparseRead.Data) {
 			t.Fatalf("%s SPARSE_READ echo or encoding differs: %+v", label, got.SparseRead.Extents)
@@ -1049,13 +995,13 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 			return nil, false
 		}
 		if err != nil {
 			t.Fatalf("%s STAT+READ: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		data := reply.Operations[1].Data
 		if len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(data)) {
 			t.Fatalf("%s stat size differs from the read length", label)
@@ -1072,14 +1018,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			evidence.ListSnaps[label] = map[string]any{}
 		}
 		if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 			evidence.ListSnaps[label][object] = "ENOENT"
 			return osd.SnapshotList{}, false
 		}
 		if err != nil {
 			t.Fatalf("%s LIST_SNAPS: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		evidence.ListSnaps[label][object] = reply.Operations[0].Snapshots
 		return reply.Operations[0].Snapshots, true
 	}
@@ -1188,9 +1134,9 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err == nil {
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 		} else if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 		}
 		return reply, err
 	}
@@ -1397,7 +1343,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		if !enoent(err) {
 			t.Fatal("never-written clone object read did not fail with ENOENT", err)
 		}
-		checkReply(t, r, reply, -2, false)
+		checkRBDReply(t, gid, r, reply, -2, false)
 		r, o = route(t, parentNames[last])
 		req = rbdRequest(r, osd.Operation{Code: osd.Read, Offset: small.Offset, Length: small.Length})
 		req.ReadSnapshot = parentSnapID
@@ -1406,7 +1352,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("parent snapshot read", err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		lo := last*objectSize + small.Offset
 		if !bytes.Equal(reply.Operations[0].Data, setupViews["clone_head"][lo:lo+small.Length]) || bytes.Equal(reply.Operations[0].Data, parentHead[lo:lo+small.Length]) {
 			t.Fatal("small parent read differs from the native clone extent")
@@ -1458,7 +1404,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: copy-up vector: %v", label, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			ev.CopyupResults, ev.UserVersion = results(reply), reply.UserVersion
 			got := reply.Operations
 			if len(got) != 3 || got[0].Result != 0 || got[0].Class.InputLength != uint32(len(input)) || got[0].Class.OutputLength != 0 || len(got[0].Data) != 0 ||
@@ -1473,7 +1419,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: copy-up under an empty SnapContext: %v", label, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			ev.CopyupResults = results(reply)
 			if got := reply.Operations; len(got) != 2 || got[0].Result != 0 || got[0].Class.InputLength != uint32(len(input)) || len(got[0].Data) != 0 || got[1].Result != 0 {
 				t.Fatalf("%s: copy-up per-op results differ: %+v", label, ev.CopyupResults)
@@ -1485,7 +1431,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: write after the copy-up: %v", label, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			ev.WriteResults, ev.UserVersion = results(reply), reply.UserVersion
 			if reply.Operations[0].Result != 0 || reply.Operations[0].Length != w.Length {
 				t.Fatalf("%s: write per-op result differs: %+v", label, ev.WriteResults)
@@ -1601,7 +1547,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("second %s on the existing object: %v", form.method, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			after, _ := objectState(t, "second_"+form.method+"_readback", cloneNames[number], 0)
 			noop := rbdNoopCopyupEvidence{Label: "second_" + form.method, Method: form.method, InputLength: len(form.input), Result: reply.Operations[0].Result,
 				UserVersionBefore: ev.UserVersion, UserVersionAfter: reply.UserVersion, ReplayVersion: reply.ReplayVersion, ObjectUnchanged: bytes.Equal(after, data), ReplyFlags: reply.Flags}

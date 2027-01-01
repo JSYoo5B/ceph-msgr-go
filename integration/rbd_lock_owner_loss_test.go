@@ -1342,30 +1342,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	}
 	var recordMu sync.Mutex
 	keep := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: digest(op.Data),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			out := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: digest(op.Data), Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				out.DataHex = hex.EncodeToString(op.Data)
-			}
-			e.Operations = append(e.Operations, out)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdOwnerLossRecord.writeEvidence(label, r, req, reply, err)
 		recordMu.Lock()
 		record.Requests = append(record.Requests, e)
 		recordMu.Unlock()
@@ -1421,7 +1398,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		return rbdLockOwnerLossOutcome(label, reply, err)
 	}
 	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
+		return rbdClassOp(class, method, mode, input, 4096)
 	}
 	lockInfo := func(t *testing.T, p *party, label, object, tag string) ([]byte, []rbdLockOwnerLossLocker) {
 		t.Helper()
@@ -1462,18 +1439,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// blocklist reads the OSDMap blocklist through p's MON session.
 	blocklist := func(t *testing.T, p *party, label string) (uint32, []rbdLockOwnerLossBlock) {
 		t.Helper()
-		result, err := p.client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
-		if err != nil {
-			t.Fatal("MON osd dump", label, err)
-		}
-		var dump struct {
-			Epoch     uint32            `json:"epoch"`
-			Blocklist map[string]string `json:"blocklist"`
-			Range     map[string]string `json:"range_blocklist"`
-		}
-		if err := json.Unmarshal(result.Data, &dump); err != nil || dump.Epoch == 0 {
-			t.Fatal("MON osd dump decoding", label, err)
-		}
+		dump := readRBDBlocklist[string](t, ctx, p.client, label)
 		blocks := []rbdLockOwnerLossBlock{}
 		for i, entries := range []map[string]string{dump.Blocklist, dump.Range} {
 			for address, until := range entries {

@@ -684,12 +684,7 @@ func rbdJournalHexdump(s string) ([]byte, error) {
 }
 
 func rbdJournalPattern(token, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-journal:%s:%s:%d:%d", token, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("journal:"+token+":"+phase, offset, length)
 }
 
 // rbdJournalTagListInput is tag_list(start_after 0, JOURNAL_MAX_RETURN,
@@ -1040,47 +1035,12 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	defer router.close()
 	route := router.inPool(oracle.Pool.ID)
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			sum := sha256.Sum256(op.Data)
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if op.Code == osd.SetAllocHint {
-				hint := op.AllocHint
-				in.AllocHint = &hint
-			}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdMetadataRecord.writeEvidence(label, r, req, reply, err)
 		evidenceMu.Lock()
 		evidence.Requests = append(evidence.Requests, e)
 		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
-		t.Helper()
-		checkRBDReply(t, gid, r, reply, code, mutation)
-	}
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// onMutation, when set, receives every mutation vector's reply and error
 	// right after the raw record and before any assertion, so a classified
 	// outcome is kept even when the vector then fails the test.
@@ -1110,7 +1070,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Go %s: %v", label, err)
 		}
-		checkReply(t, r, reply, code, mutation)
+		checkRBDReply(t, gid, r, reply, code, mutation)
 		if len(reply.Operations) != len(ops) {
 			t.Fatal(label, "per-op results missing")
 		}
@@ -1130,23 +1090,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	readRaw := func(t *testing.T, label, object string, limit uint64) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: limit})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		var server *osd.Error
-		if errors.As(err, &server) && server.Code == -2 {
-			checkReply(t, r, reply, -2, false)
-			return nil
-		}
-		if err != nil {
-			t.Fatal(label, err)
-		}
-		checkReply(t, r, reply, 0, false)
-		data := reply.Operations[1].Data
-		if binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(data)) {
-			t.Fatal(label, "STAT size differs from the READ length")
-		}
-		return data
+		return consumer.readRaw(t, label, r, o, limit)
 	}
 
 	// headerReads sends librbd's journal-header vectors and compares every
@@ -2073,7 +2017,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 				t.Fatal("Go notify", label, err)
 			}
 			defer cleanuptest.Close(n)
-			checkReply(t, r, reply, 0, false)
+			checkRBDReply(t, gid, r, reply, 0, false)
 			notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 			wait, stop := context.WithTimeout(ctx, 20*time.Second)
 			defer stop()
@@ -2304,7 +2248,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			if s.err != nil {
 				t.Fatalf("Go concurrent append %d: %v (recorded, not resent)", j+1, s.err)
 			}
-			checkReply(t, s.route, s.reply, 0, true)
+			checkRBDReply(t, gid, s.route, s.reply, 0, true)
 			if len(s.reply.Operations) != 1 || s.reply.Operations[0].Result != 0 || s.reply.Operations[0].Class.OutputLength != 0 {
 				t.Fatal("concurrent append per-op results differ", s.reply.Operations)
 			}

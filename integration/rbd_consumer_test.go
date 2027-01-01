@@ -2,8 +2,12 @@ package integration_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,7 +210,7 @@ func rbdNow() osd.Time {
 }
 
 func rbdJournalClassOp(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-	return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	return rbdClassOp(class, method, mode, input, 65536)
 }
 
 func checkRBDReply(t *testing.T, gid uint64, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
@@ -274,4 +278,203 @@ func requestRBDAction(t *testing.T, ctx context.Context, dir, driver, token, act
 		t.Fatal("native RBD", driver, action, err)
 	}
 	return begun
+}
+
+// Preserve the evidence selected by each driver. In particular, the lost
+// append record keeps digests without embedding the bytes under test.
+type rbdEvidenceKind int
+
+const (
+	rbdBaseRecord rbdEvidenceKind = iota
+	rbdGroupRecord
+	rbdWriteRecord
+	rbdCloneRecord
+	rbdMetadataRecord
+	rbdOwnerLossRecord
+	rbdLostAppendRecord
+)
+
+func (kind rbdEvidenceKind) outputs(reply osd.Reply) []rbdOperationEvidence {
+	var outputs []rbdOperationEvidence
+	for _, op := range reply.Operations {
+		o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: rbdDigest(op.Data)}
+		if kind != rbdLostAppendRecord {
+			if len(op.Data) <= 512 {
+				o.DataHex = hex.EncodeToString(op.Data)
+			}
+			if op.Code == osd.Call && kind != rbdOwnerLossRecord {
+				o.ClassOutput = op.Class.OutputLength
+			}
+			if kind != rbdGroupRecord && kind != rbdCloneRecord {
+				o.Watchers = op.Watchers
+			}
+		}
+		if kind == rbdBaseRecord || kind == rbdCloneRecord || kind == rbdWriteRecord {
+			o.Extents = op.SparseRead.Extents
+			if op.Code == osd.ListSnapshots {
+				list := op.Snapshots
+				o.Snapshots = &list
+			}
+		}
+		outputs = append(outputs, o)
+	}
+	return outputs
+}
+
+func rbdDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (kind rbdEvidenceKind) writeEvidence(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) rbdWriteRequestEvidence {
+	e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
+		MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion,
+		Operations: kind.outputs(reply)}
+	if kind == rbdWriteRecord || kind == rbdCloneRecord {
+		e.ReadSnapshot = req.ReadSnapshot
+		if req.SnapContext.Sequence != 0 || len(req.SnapContext.Snapshots) != 0 {
+			snapc := req.SnapContext
+			e.SnapContext = &snapc
+		}
+	}
+	if req.ModificationTime != (osd.Time{}) {
+		mtime := req.ModificationTime
+		e.ModificationTime = &mtime
+	}
+	for _, op := range req.Operations {
+		in := rbdOperationInputEvidence{Code: uint16(op.Code), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: rbdDigest(op.Data),
+			Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
+		if kind != rbdLostAppendRecord {
+			in.Flags = uint32(op.Flags)
+			if len(op.Data) <= 512 {
+				in.DataHex = hex.EncodeToString(op.Data)
+			} else if kind == rbdCloneRecord && op.Code == osd.Call {
+				// Keep the copy-up extent map and data length prefix.
+				in.DataHex = hex.EncodeToString(op.Data[:min(len(op.Data), 4+16*int(binary.LittleEndian.Uint32(op.Data))+4)])
+			}
+			if op.Code == osd.SetAllocHint && kind != rbdOwnerLossRecord {
+				hint := op.AllocHint
+				in.AllocHint = &hint
+			}
+		}
+		e.Inputs = append(e.Inputs, in)
+	}
+	if err != nil {
+		e.Error = err.Error()
+	}
+	return e
+}
+
+func rbdGroupRequestRecord(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) rbdGroupRequestEvidence {
+	e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
+		MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, Operations: rbdGroupRecord.outputs(reply)}
+	if len(req.Operations) == 1 && req.Operations[0].Code == osd.Call {
+		e.InputHex = hex.EncodeToString(req.Operations[0].Data)
+	}
+	if err != nil {
+		e.Error = err.Error()
+	}
+	return e
+}
+
+func rbdPattern(seed string, offset, length uint64) []byte {
+	var data []byte
+	for counter := 0; uint64(len(data)) < length; counter++ {
+		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-%s:%d:%d", seed, offset, counter))
+		data = append(data, sum[:]...)
+	}
+	return data[:length]
+}
+
+func rbdClassOp(class, method string, mode osd.CallMode, input []byte, limit uint32) osd.Operation {
+	return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: limit}}
+}
+
+type rbdIO struct {
+	ctx    context.Context
+	gid    uint64
+	record func(string, rbdRoute, osd.Request, osd.Reply, error)
+}
+
+// Keep the request and the raw reply before checking the expected outcome.
+func (c rbdIO) send(label string, r rbdRoute, o *osd.Connection, req osd.Request) (osd.Reply, error) {
+	reply, err := o.Request(c.ctx, req)
+	c.record(label, r, req, reply, err)
+	return reply, err
+}
+
+// Send a single metadata CALL without a snapshot context. Writes carry a
+// modification time and must report an on-disk version.
+func (c rbdIO) call(t *testing.T, label string, r rbdRoute, o *osd.Connection, op osd.Operation, code int32) osd.Reply {
+	t.Helper()
+	req := rbdRequest(r, op)
+	write := op.Class.Mode == osd.CallWrite
+	if write {
+		req.ModificationTime = rbdNow()
+	}
+	reply, err := c.send(label, r, o, req)
+	var server *osd.Error
+	if code == 0 && err != nil || code != 0 && (!errors.As(err, &server) || server.Code != code) {
+		t.Fatalf("Go CALL %s.%s (%s): want %d, got %v", op.Class.Class, op.Class.Method, label, code, err)
+	}
+	checkRBDReply(t, c.gid, r, reply, code, write)
+	if code != 0 {
+		return reply
+	}
+	got := reply.Operations[0]
+	if got.Result != 0 || got.Class.ClassLength != uint8(len(op.Class.Class)) || got.Class.MethodLength != uint8(len(op.Class.Method)) ||
+		got.Class.InputLength != uint32(len(op.Data)) || got.Class.OutputLength != uint64(len(got.Data)) || write && len(got.Data) != 0 {
+		t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", op.Class.Class, op.Class.Method, got.Class)
+	}
+	return reply
+}
+
+func (c rbdIO) readRaw(t *testing.T, label string, r rbdRoute, o *osd.Connection, limit uint64) []byte {
+	t.Helper()
+	req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: limit})
+	reply, err := c.send(label, r, o, req)
+	var server *osd.Error
+	if errors.As(err, &server) && server.Code == -2 {
+		checkRBDReply(t, c.gid, r, reply, -2, false)
+		return nil
+	}
+	if err != nil {
+		t.Fatal(label, err)
+	}
+	checkRBDReply(t, c.gid, r, reply, 0, false)
+	data := reply.Operations[1].Data
+	if binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(data)) {
+		t.Fatal(label, "STAT size differs from the READ length")
+	}
+	return data
+}
+
+func (c rbdIO) listWatchers(t *testing.T, label string, r rbdRoute, o *osd.Connection) []cephosd.Watcher {
+	t.Helper()
+	req := rbdRequest(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
+	reply, err := c.send(label, r, o, req)
+	if err != nil {
+		t.Fatal(label, err)
+	}
+	checkRBDReply(t, c.gid, r, reply, 0, false)
+	return reply.Operations[0].Watchers
+}
+
+type rbdBlocklistDump[V any] struct {
+	Epoch     uint32       `json:"epoch"`
+	Blocklist map[string]V `json:"blocklist"`
+	Range     map[string]V `json:"range_blocklist"`
+}
+
+func readRBDBlocklist[V any](t *testing.T, ctx context.Context, c *control.Client, label string) rbdBlocklistDump[V] {
+	t.Helper()
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	if err != nil {
+		t.Fatal("MON osd dump", label, err)
+	}
+	var dump rbdBlocklistDump[V]
+	if err := json.Unmarshal(result.Data, &dump); err != nil || dump.Epoch == 0 {
+		t.Fatal("MON osd dump decoding", label, err)
+	}
+	return dump
 }

@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -472,12 +471,7 @@ func decodeRBDObjectMap(raw []byte) (rbdObjectMap, error) {
 
 // rbdLockPattern restates the native lock driver's token-bound data stream.
 func rbdLockPattern(token, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-lock:%s:%s:%d:%d", token, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("lock:"+token+":"+phase, offset, length)
 }
 
 // rbdDiffObjects lists the objects a whole-object diff reports as data.
@@ -1296,120 +1290,38 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	route := router.inPool(oracle.Pool.ID)
 	var recordMu sync.Mutex
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			sum := sha256.Sum256(op.Data)
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.SetAllocHint {
-				hint := op.AllocHint
-				in.AllocHint = &hint
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdMetadataRecord.writeEvidence(label, r, req, reply, err)
 		recordMu.Lock()
 		evidence.Requests = append(evidence.Requests, e)
 		recordMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
-		t.Helper()
-		checkRBDReply(t, gid, r, reply, code, mutation)
-	}
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// call sends one CALL alone in its request (write mode with a
 	// modification time and no SnapContext, as librados sends librbd's
 	// metadata operations) and requires result 0.
 	call := func(t *testing.T, label, object, class, method string, mode osd.CallMode, input []byte) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}})
-		if mode == osd.CallWrite {
-			req.ModificationTime = rbdNow()
-		}
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
-		}
-		checkReply(t, r, reply, 0, mode == osd.CallWrite)
-		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != uint8(len(class)) || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) ||
-			got.Class.OutputLength != uint64(len(got.Data)) || mode == osd.CallWrite && len(got.Data) != 0 {
-			t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", class, method, got.Class)
-		}
-		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
-		return got.Data
+		reply := consumer.call(t, label, r, o, rbdClassOp(class, method, mode, input, 4096), 0)
+		data := reply.Operations[0].Data
+		evidence.ClassOutputs[label] = hex.EncodeToString(data)
+		return data
 	}
 	listWatchers := func(t *testing.T, label, object string) []cephosd.Watcher {
 		t.Helper()
 		r, o := route(t, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatal(label, err)
-		}
-		checkReply(t, r, reply, 0, false)
-		return reply.Operations[0].Watchers
+		return consumer.listWatchers(t, label, r, o)
 	}
 	readRaw := func(t *testing.T, label, object string) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		var server *osd.Error
-		if errors.As(err, &server) && server.Code == -2 {
-			checkReply(t, r, reply, -2, false)
-			return nil
-		}
-		if err != nil {
-			t.Fatal(label, err)
-		}
-		checkReply(t, r, reply, 0, false)
-		data := reply.Operations[1].Data
-		if binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(data)) {
-			t.Fatal(label, "STAT size differs from the READ length")
-		}
-		return data
+		return consumer.readRaw(t, label, r, o, objectSize)
 	}
 	// blocklist reads the OSDMap blocklist through the MON (raw osd dump): an
 	// ownership break would add the owner's address.
 	blocklist := func(t *testing.T, label string) rbdBlocklistView {
 		t.Helper()
-		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
-		if err != nil {
-			t.Fatal("MON osd dump", label, err)
-		}
-		var dump struct {
-			Epoch     uint32                     `json:"epoch"`
-			Blocklist map[string]json.RawMessage `json:"blocklist"`
-			Range     map[string]json.RawMessage `json:"range_blocklist"`
-		}
-		if err := json.Unmarshal(result.Data, &dump); err != nil || dump.Epoch == 0 {
-			t.Fatal("MON osd dump decoding", label, err)
-		}
+		dump := readRBDBlocklist[json.RawMessage](t, ctx, c, label)
 		view := rbdBlocklistView{Label: label, Epoch: dump.Epoch, Entries: []string{}}
 		for addr := range dump.Blocklist {
 			view.Entries = append(view.Entries, addr)
@@ -1533,7 +1445,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			if code == 0 && err != nil || code != 0 && (!errors.As(err, &server) || server.Code != code) {
 				t.Fatal(label, "librbd-form set_id result differs", err)
 			}
-			checkReply(t, r, reply, code, true)
+			checkRBDReply(t, gid, r, reply, code, true)
 			if len(reply.Operations) != 2 || reply.Operations[0].Result != code || reply.Operations[1].Result != 0 || len(reply.Operations[0].Data) != 0 || len(reply.Operations[1].Data) != 0 ||
 				reply.Operations[1].Class.ClassLength != 3 || reply.Operations[1].Class.MethodLength != 6 || reply.Operations[1].Class.InputLength != uint32(len(input)) || reply.Operations[1].Class.OutputLength != 0 {
 				t.Fatalf("%s per-op results differ: %+v", label, reply.Operations)
@@ -1689,38 +1601,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	responderStarted := time.Now()
 	go func() {
 		defer close(responderDone)
-		// The OSD expires a watch without pings for its timeout; notify
-		// acknowledgements do not renew it.
-		lastPing := time.Now()
-		for {
-			if time.Since(lastPing) >= rbdLockPingInterval {
-				_, err := w.Ping(respondCtx, hr.Epoch)
-				if respondCtx.Err() != nil {
-					return
-				}
-				lastPing = time.Now()
-				responder.mu.Lock()
-				responder.pings++
-				if err != nil {
-					responder.pingErrors = append(responder.pingErrors, err.Error())
-				}
-				responder.mu.Unlock()
-			}
-			wait, stop := context.WithDeadline(respondCtx, lastPing.Add(rbdLockPingInterval))
-			event, err := w.Next(wait)
-			stop()
-			if respondCtx.Err() != nil {
-				return
-			}
-			if errors.Is(err, context.DeadlineExceeded) {
-				continue
-			}
-			if err != nil {
-				responder.fail(fmt.Errorf("header watch ended: %w", err))
-				return
-			}
-			responder.handle(respondCtx, w, hr.Epoch, goID, responderStarted, event)
-		}
+		runRBDLockResponder(respondCtx, w, hr.Epoch, goID, responder, responderStarted)
 	}()
 	var watching, headerLockSent, headerUnlocked, mapLockSent, mapUnlocked = true, false, false, false, false
 	stopResponder := func() {
@@ -1767,28 +1648,11 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	}()
 	waitNotification := func(t *testing.T, from int, label string, match func(rbdLockNotification) bool) rbdLockNotification {
 		t.Helper()
-		deadline := time.After(20 * time.Second)
-		for {
-			responder.mu.Lock()
-			for _, n := range responder.events[min(from, len(responder.events)):] {
-				if match(n) {
-					responder.mu.Unlock()
-					return n
-				}
-			}
-			changed, failure := responder.changed, responder.failure
-			responder.mu.Unlock()
-			if failure != nil {
-				t.Fatal(label, "header watch responder:", failure)
-			}
-			select {
-			case <-changed:
-			case <-deadline:
-				t.Fatal(label, "notification not received")
-			case <-ctx.Done():
-				t.Fatal(label, ctx.Err())
-			}
+		n, err := waitRBDLockNotification(ctx, responder, from, 20*time.Second, match)
+		if err != nil {
+			t.Fatal(label, "header watch responder:", err)
 		}
+		return n
 	}
 	notifications := func() int {
 		responder.mu.Lock()
@@ -1811,7 +1675,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatal("Go notify", label, err)
 		}
 		defer cleanuptest.Close(n)
-		checkReply(t, hr, reply, 0, false)
+		checkRBDReply(t, gid, hr, reply, 0, false)
 		notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
@@ -1981,7 +1845,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		// lock.assert_locked is registered read-only (CLS_METHOD_RD) and goes
 		// in read mode: the client admits a CALL only after read-mode CALLs.
 		mapCall := func(mode osd.CallMode, class, method string, input []byte) osd.Operation {
-			return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 64}}
+			return rbdClassOp(class, method, mode, input, 64)
 		}
 		echoed := func(t *testing.T, label string, reply osd.Reply, inputs [][]byte, results ...int32) {
 			t.Helper()
@@ -2014,7 +1878,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		if !errors.As(err, &server) || server.Code != nn.Code {
 			t.Fatal("non-matching-cookie object-map update differs from native", err, nn.Code)
 		}
-		checkReply(t, mr, reply, nn.Code, true)
+		checkRBDReply(t, gid, mr, reply, nn.Code, true)
 		echoed(t, "object_map_update_wrong_cookie", reply, [][]byte{wrong, stale}, nn.Code, 0)
 		if got := readRaw(t, "object_map_read_after_wrong_cookie", mapObject); !bytes.Equal(got, mapBeforeWrong) {
 			t.Fatal("refused object-map update changed the object map")
@@ -2035,7 +1899,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatal("librbd-form object-map update", err)
 		}
 		evidence.CompoundObjectMapCall = "sent"
-		checkReply(t, mr, reply, 0, true)
+		checkRBDReply(t, gid, mr, reply, 0, true)
 		echoed(t, "object_map_update_librbd_form", reply, [][]byte{rbdLockAssertInput("", ""), update}, 0, 0)
 		goMap = readRaw(t, "object_map_read_go_updated", mapObject)
 		objectMap(t, "go_updated_raw", goMap, true, 1, 1, 1, 0, 0)
@@ -2060,7 +1924,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal("Go RBD data write", err)
 				}
-				checkReply(t, r, reply, 0, true)
+				checkRBDReply(t, gid, r, reply, 0, true)
 				if reply.Operations[0].Result != 0 || reply.Operations[1].Result != 0 || reply.Operations[1].Length != length {
 					t.Fatal("Go RBD data write per-op results differ", reply.Operations)
 				}

@@ -401,12 +401,7 @@ func decodeRBDLockInfo(data []byte) (rbdLockInfo, error) {
 
 // rbdWritePattern restates the native driver's token-bound SHA-256 stream.
 func rbdWritePattern(token, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-write:%s:%s:%d:%d", token, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("write:"+token+":"+phase, offset, length)
 }
 
 // rbdCloneModel predicts one data object's snapset under self-managed
@@ -688,91 +683,22 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	defer router.close()
 	route := router.inPool(oracle.Pool.ID)
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.SnapContext.Sequence != 0 || len(req.SnapContext.Snapshots) != 0 {
-			snapc := req.SnapContext
-			e.SnapContext = &snapc
-		}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			sum := sha256.Sum256(op.Data)
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.SetAllocHint {
-				hint := op.AllocHint
-				in.AllocHint = &hint
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Extents: op.SparseRead.Extents, Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			if op.Code == osd.ListSnapshots {
-				list := op.Snapshots
-				o.Snapshots = &list
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdWriteRecord.writeEvidence(label, r, req, reply, err)
 		evidence.Requests = append(evidence.Requests, e)
 	}
-	// checkReply asserts request identity, the raw-hash PG echo and the epoch;
-	// a successful mutation also carries ONDISK and a user version.
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
-		t.Helper()
-		checkRBDReply(t, gid, r, reply, code, mutation)
-	}
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// call sends one CALL alone in its request. Write-mode methods carry a
 	// modification time as librados would, and no SnapContext: librbd sends
 	// header operations through its metadata context without one.
 	call := func(t *testing.T, label, object, class, method string, mode osd.CallMode, input []byte) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		op := osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
-		req := rbdRequest(r, op)
-		if mode == osd.CallWrite {
-			req.ModificationTime = rbdNow()
-		}
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatalf("Go CALL %s.%s: %v", class, method, err)
-		}
-		checkReply(t, r, reply, 0, mode == osd.CallWrite)
-		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != uint8(len(class)) || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) || got.Class.OutputLength != uint64(len(got.Data)) ||
-			mode == osd.CallWrite && len(got.Data) != 0 {
-			t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", class, method, got.Class)
-		}
-		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
-		return got.Data
+		reply := consumer.call(t, label, r, o, rbdClassOp(class, method, mode, input, 4096), 0)
+		data := reply.Operations[0].Data
+		evidence.ClassOutputs[label] = hex.EncodeToString(data)
+		return data
 	}
-	listWatchers := func(t *testing.T, label string, r rbdRoute, o *osd.Connection) []cephosd.Watcher {
-		t.Helper()
-		req := rbdRequest(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatal(label, err)
-		}
-		checkReply(t, r, reply, 0, false)
-		return reply.Operations[0].Watchers
-	}
+	listWatchers := consumer.listWatchers
 
 	var imageID, prefix, header string
 	var snapc osd.SnapContext
@@ -851,14 +777,14 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 				if !errors.As(err, &server) || server.Code != -2 {
 					t.Fatalf("%s object %d: absent object LIST_SNAPS %v, want ENOENT", label, i, err)
 				}
-				checkReply(t, r, reply, -2, false)
+				checkRBDReply(t, gid, r, reply, -2, false)
 				into[objectNames[i]] = "ENOENT"
 				return
 			}
 			if err != nil {
 				t.Fatalf("%s object %d LIST_SNAPS: %v", label, i, err)
 			}
-			checkReply(t, r, reply, 0, false)
+			checkRBDReply(t, gid, r, reply, 0, false)
 			got, want := reply.Operations[0].Snapshots, m.listing(snapc.Sequence)
 			into[objectNames[i]] = got
 			if !sameSnapshotList(got, want) {
@@ -903,7 +829,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Go RBD data write %s: %v", label, err)
 				}
-				checkReply(t, r, reply, 0, true)
+				checkRBDReply(t, gid, r, reply, 0, true)
 				if reply.Operations[0].Result != 0 || reply.Operations[0].AllocHint != req.Operations[0].AllocHint || reply.Operations[1].Result != 0 || reply.Operations[1].Length != length {
 					t.Fatalf("Go RBD data write %s per-op results differ", label)
 				}
@@ -951,14 +877,14 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 					if !errors.As(err, &server) || server.Code != -2 {
 						t.Fatalf("%s object %d: model says absent, Go %v", label, i, err)
 					}
-					checkReply(t, r, reply, -2, false)
+					checkRBDReply(t, gid, r, reply, -2, false)
 					goObjects[label] = append(goObjects[label], nil)
 					continue
 				}
 				if err != nil {
 					t.Fatalf("%s object %d: %v", label, i, err)
 				}
-				checkReply(t, r, reply, 0, false)
+				checkRBDReply(t, gid, r, reply, 0, false)
 				data := reply.Operations[1].Data
 				extent := image[uint64(i)*objectSize : uint64(i+1)*objectSize]
 				if binary.LittleEndian.Uint64(reply.Operations[0].Data) != size || uint64(len(data)) != size || !bytes.Equal(data, extent[:size]) || !bytes.Equal(extent[size:], make([]byte, objectSize-size)) {
@@ -1223,7 +1149,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 			t.Fatal("Go header-update notify", err)
 		}
 		defer cleanuptest.Close(n)
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()

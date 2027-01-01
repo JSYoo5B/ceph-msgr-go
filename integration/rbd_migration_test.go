@@ -197,12 +197,7 @@ func decodeRBDGroupImageList(data []byte) ([]rbdGroupImage, error) {
 // rbdMigrationPattern restates the native driver's deterministic contents of
 // one write.
 func rbdMigrationPattern(token, image, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-migration:%s:%s:%s:%d:%d", token, image, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("migration:"+token+":"+image+":"+phase, offset, length)
 }
 
 func TestRBDMigrationTestOnlyEncodings(t *testing.T) {
@@ -627,64 +622,28 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 	defer router.close()
 	route := router.route
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		if len(req.Operations) == 1 && req.Operations[0].Code == osd.Call {
-			e.InputHex = hex.EncodeToString(req.Operations[0].Data)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:])}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdGroupRequestRecord(label, r, req, reply, err)
 		evidenceMu.Lock()
 		evidence.Requests = append(evidence.Requests, e)
 		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
-		t.Helper()
-		checkRBDReply(t, gid, r, reply, code, false)
-	}
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// call sends one read-mode CALL alone in its request and requires the
 	// native result code n.Code; on success the output must equal native
 	// librados exec's for the same input, which it returns.
 	call := func(t *testing.T, label string, pool int64, n nativeRBDGroupCall, object, class, method string, input []byte) []byte {
 		t.Helper()
-		if n.Object != object || n.Class != class || n.Method != method || n.InputHex != hex.EncodeToString(input) {
-			t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
-		}
+		n.checkInput(t, label, object, class, method, input)
 		r, o := route(t, pool, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
+		reply := consumer.call(t, label, r, o, rbdClassOp(class, method, osd.CallRead, input, 8192), n.Code)
 		if n.Code != 0 {
-			var server *osd.Error
-			if !errors.As(err, &server) || server.Code != n.Code || n.OutputHex != "" {
-				t.Fatalf("%s: Go CALL %s.%s: native result %d, Go %v", label, class, method, n.Code, err)
+			if n.OutputHex != "" {
+				t.Fatal(label, "native error returned output")
 			}
-			checkReply(t, r, reply, n.Code)
 			return nil
 		}
-		if err != nil {
-			t.Fatalf("%s: Go CALL %s.%s: %v (native answered 0)", label, class, method, err)
-		}
-		checkReply(t, r, reply, 0)
 		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != uint8(len(class)) || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) || got.Class.OutputLength != uint64(len(got.Data)) {
-			t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", class, method, got.Class)
-		}
-		if hex.EncodeToString(got.Data) != n.OutputHex {
-			t.Fatalf("%s: Go CALL %s.%s output differs from native librados exec: native=%s go=%x", label, class, method, n.OutputHex, got.Data)
-		}
+		n.checkOutput(t, label, reply.Operations[0].Data)
 		evidenceMu.Lock()
 		evidence.ClassOutputs[label] = n.OutputHex
 		evidenceMu.Unlock()
@@ -835,13 +794,13 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 						if !errors.As(err, &server) || server.Code != -2 {
 							t.Fatalf("%s %s %s object %d: native librados reports ENOENT, Go %v", phase, key, view.Label, j, err)
 						}
-						checkReply(t, r, reply, -2)
+						checkRBDReply(t, gid, r, reply, -2, false)
 						continue
 					}
 					if err != nil {
 						t.Fatalf("%s %s %s object %d: %v", phase, key, view.Label, j, err)
 					}
-					checkReply(t, r, reply, 0)
+					checkRBDReply(t, gid, r, reply, 0, false)
 					stat, data := reply.Operations[0], reply.Operations[1].Data
 					if stat.Result != 0 || len(stat.Data) != 16 || binary.LittleEndian.Uint64(stat.Data) != object.Size || uint64(len(data)) != object.Size || reply.Operations[1].Result != 0 {
 						t.Fatalf("%s %s %s object %d stat/read size differs from native librados: native %d", phase, key, view.Label, j, object.Size)
@@ -1342,4 +1301,16 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 			absent(t, "cleanup_"+image.Key+"_dir_get_id", pool, "rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, image.Name))
 		}
 	})
+}
+
+func (n nativeRBDGroupCall) checkInput(t *testing.T, label, object, class, method string, input []byte) {
+	t.Helper()
+	n.checkInput(t, label, object, class, method, input)
+}
+
+func (n nativeRBDGroupCall) checkOutput(t *testing.T, label string, data []byte) {
+	t.Helper()
+	if hex.EncodeToString(data) != n.OutputHex {
+		t.Fatalf("%s: Go CALL %s.%s output differs from native librados exec: native=%s go=%x", label, n.Class, n.Method, n.OutputHex, data)
+	}
 }

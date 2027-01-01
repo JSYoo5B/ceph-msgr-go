@@ -171,12 +171,7 @@ func rbdGroupImageSnapName(pool int64, groupID, snapID string) string {
 // rbdGroupPattern restates the native driver's deterministic contents of one
 // member image's write.
 func rbdGroupPattern(token, image, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-group:%s:%s:%s:%d:%d", token, image, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("group:"+token+":"+image+":"+phase, offset, length)
 }
 
 func TestRBDGroupTestOnlyEncodings(t *testing.T) {
@@ -1476,35 +1471,11 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	router := newRBDRouter(t, ctx, c, poolNames)
 	defer router.close()
 	route := router.route
-	var evidenceMu sync.Mutex
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		if len(req.Operations) == 1 && req.Operations[0].Code == osd.Call {
-			e.InputHex = hex.EncodeToString(req.Operations[0].Data)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:])}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
-		evidenceMu.Lock()
+		e := rbdGroupRequestRecord(label, r, req, reply, err)
 		evidence.Requests = append(evidence.Requests, e)
-		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
-		t.Helper()
-		checkRBDReply(t, gid, r, reply, code, false)
-	}
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// call sends one read-mode CALL alone in its request and requires the
 	// given result; it returns the class output of a success.
 	// write sends one write-mode CALL alone in its request, which must
@@ -1512,15 +1483,14 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	write := func(t *testing.T, label string, pool int64, object, class, method string, input []byte) {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallWrite, MaxOutputBytes: 8192}})
-		now := time.Now()
-		req.ModificationTime = osd.Time{Seconds: uint32(now.Unix()), Nanoseconds: uint32(now.Nanosecond())}
+		req := rbdRequest(r, rbdClassOp(class, method, osd.CallWrite, input, 8192))
+		req.ModificationTime = rbdNow()
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err != nil {
 			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
 		}
-		checkReply(t, r, reply, 0)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		if reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatalf("Go CALL %s.%s (%s) was not applied on disk", class, method, label)
 		}
@@ -1528,28 +1498,12 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	call := func(t *testing.T, label string, pool int64, object, class, method string, input []byte, code int32) []byte {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
+		reply := consumer.call(t, label, r, o, rbdClassOp(class, method, osd.CallRead, input, 8192), code)
 		if code != 0 {
-			var server *osd.Error
-			if !errors.As(err, &server) || server.Code != code {
-				t.Fatalf("Go CALL %s.%s (%s): want server result %d, got %v", class, method, label, code, err)
-			}
-			checkReply(t, r, reply, code)
 			return nil
 		}
-		if err != nil {
-			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
-		}
-		checkReply(t, r, reply, 0)
 		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != uint8(len(class)) || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) || got.Class.OutputLength != uint64(len(got.Data)) {
-			t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", class, method, got.Class)
-		}
-		evidenceMu.Lock()
 		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
-		evidenceMu.Unlock()
 		return got.Data
 	}
 	sameCall := func(t *testing.T, label string, n nativeRBDGroupCall, object, class, method string, input, output []byte) {
@@ -1762,7 +1716,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 						if !errors.As(err, &server) || server.Code != -2 {
 							t.Fatalf("%s %s object %d: native librados reports ENOENT, Go %v", image.Key, view.Label, j, err)
 						}
-						checkReply(t, r, reply, -2)
+						checkRBDReply(t, gid, r, reply, -2, false)
 						if !bytes.Equal(extent, make([]byte, objectSize)) {
 							t.Fatalf("%s %s object %d is absent but native librbd reads non-zero bytes", image.Key, view.Label, j)
 						}
@@ -1771,7 +1725,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s %s object %d: %v", image.Key, view.Label, j, err)
 					}
-					checkReply(t, r, reply, 0)
+					checkRBDReply(t, gid, r, reply, 0, false)
 					stat, data := reply.Operations[0], reply.Operations[1].Data
 					if stat.Result != 0 || len(stat.Data) != 16 || binary.LittleEndian.Uint64(stat.Data) != object.Size || uint64(len(data)) != object.Size || reply.Operations[1].Result != 0 {
 						t.Fatalf("%s %s object %d stat/read size differs from native librados: native %d", image.Key, view.Label, j, object.Size)
