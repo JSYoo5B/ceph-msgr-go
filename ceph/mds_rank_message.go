@@ -16,7 +16,7 @@ const (
 	MDSPingMessage uint16 = 0x502
 	// MDSMetricsMessage is sent and received between MDS ranks with header 1/1.
 	MDSMetricsMessage uint16 = 0x501
-	// MDSScrubMessage carries inter-rank scrub operations under 1/1 or 2/2.
+	// MDSScrubMessage is sent and received between MDS ranks with header 1/1 or 2/2.
 	MDSScrubMessage uint16 = 135
 	// MDSScrubStatsMessage is sent and received between MDS ranks with header 2/1.
 	MDSScrubStatsMessage uint16 = 0x503

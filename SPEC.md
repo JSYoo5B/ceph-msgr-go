@@ -726,6 +726,17 @@ and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even dur
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
 
+The MDS role admits Quincy CephFS client messages on Tentacle and
+Umbrella clusters. This does not lower the minimum release for daemon
+peers. MClientSession 5/1 lacks cap authorizations and the oldest client
+TID. MClientRequest 5/1 and MClientCaps 11/1 lack both fscrypt fields.
+The accepting role exposes the header version on each ClientMessage and
+selects reply formats per session generation. Consumers supply compatible
+opaque reply bytes. Stored 17.2.8 vectors verify both directions.
+A 17.2.8 ceph-fuse mount exercised session open, metadata requests,
+transport resumption and rank failover with a Go MDS on a 20.2.6
+cluster over IPv4 AES/CRC. Standalone caps traffic is vector-only.
+
 Umbrella v21.2.2 appends a subvolume inode number to MClientCaps 13/1
 and InodeStat 9/1. Presence distinguishes zero from the earlier layouts.
 Sessions retain the capability layout observed in pushes for subsequent
