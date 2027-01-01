@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // These synthetic peers exercise negotiated wire policy and authenticated
@@ -106,8 +107,13 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				if !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("profile silently downgraded", err)
 				}
-				if got := <-advertised; got != full|1<<11|1<<13|crushV2AdmissionFeature {
-					t.Fatal("peer did not receive fixed profile", got)
+				select {
+				case got := <-advertised:
+					if got != full|1<<11|1<<13|crushV2AdmissionFeature {
+						t.Fatal("peer did not receive fixed profile", got)
+					}
+				case <-ctx.Done():
+					t.Fatal("missing ClientIdent", ctx.Err())
 				}
 				if err := <-done; err != nil {
 					t.Fatal("rejected handshake transmitted application traffic", err)

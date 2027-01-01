@@ -1,9 +1,14 @@
 package osd
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"testing"
 	"time"
+
+	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -224,5 +229,61 @@ func TestOSDMonitorLogUnacknowledgedAfterSessionLoss(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatal("log sends", count)
+	}
+}
+
+func sendMonitorRequest[T any](t *testing.T, ctx context.Context, input T, send func(context.Context, T) error, encode func(T, uint32) (message.Message, error)) message.Message {
+	t.Helper()
+	want, err := encode(input, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := send(ctx, input); err != nil {
+		t.Fatalf("send %T: %v", input, err)
+	}
+	return want
+}
+
+func TestOSDMonitorSendsControlRequestsInOrder(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	o := dialTestOSDDaemon(t, f, "3")
+	ctx := daemontest.Bounded(t)
+	m, err := o.Monitor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []cephmon.SubscribeItem{{What: "osdmap"}}
+	subscribe, err := mon.SubscribeItems(items, "", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Subscribe(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.GetOSDMaps(ctx, osdclient.MapRequest{FullFirst: 1, FullLast: 3, IncrementalFirst: 4, IncrementalLast: 6}); err != nil {
+		t.Fatal(err)
+	}
+	want := []message.Message{
+		subscribe, mon.GetOSDMaps(1, 3, 4, 6),
+		sendMonitorRequest(t, ctx, cephosd.OSDAlive{Want: 4}, m.SendAlive, osdproto.EncodeOSDAlive),
+		sendMonitorRequest(t, ctx, cephosd.OSDFailure{FSID: f.Fsid, TargetOSD: 3, TargetAddrs: testOSDPublic, Epoch: 41}, m.SendFailure, osdproto.EncodeOSDFailure),
+		sendMonitorRequest(t, ctx, cephosd.OSDMarkMeDead{FSID: f.Fsid, TargetOSD: 3, Epoch: 4}, m.SendMarkMeDead, osdproto.EncodeOSDMarkMeDead),
+		sendMonitorRequest(t, ctx, cephosd.OSDBeacon{ReportInterval: 5}, m.SendBeacon, osdproto.EncodeOSDBeacon),
+		sendMonitorRequest(t, ctx, cephosd.OSDPGCreated{PaxosVersion: 1}, m.SendPGCreated, osdproto.EncodeOSDPGCreated),
+		sendMonitorRequest(t, ctx, cephosd.OSDPGReadyToMerge{Ready: true}, m.SendPGReadyToMerge, osdproto.EncodeOSDPGReadyToMerge),
+		sendMonitorRequest(t, ctx, cephosd.MonGetPurgedSnaps{Start: 1, Last: 5}, m.GetPurgedSnaps, osdproto.EncodeMonGetPurgedSnaps),
+	}
+	receivedByMon(t, f, want[len(want)-1].Type)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if len(f.Received) < len(want) {
+		t.Fatal("missing requests", len(f.Received))
+	}
+	// Exclude the automatic monmap subscription made during bootstrap.
+	for i, got := range f.Received[len(f.Received)-len(want):] {
+		w := want[i]
+		if got.Type != w.Type || got.Version != w.Version || got.CompatVersion != w.CompatVersion || !bytes.Equal(got.Front, w.Front) {
+			t.Errorf("request %d: got %d v%d/%d %x, want %d v%d/%d %x", i, got.Type, got.Version, got.CompatVersion, got.Front, w.Type, w.Version, w.CompatVersion, w.Front)
+		}
 	}
 }

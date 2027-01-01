@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"reflect"
@@ -283,7 +284,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	addresses := listener.State().Advertised
 	// The MGR publishes its side before the OSD checks SERVER_IDENT; the
 	// OSD then drops the connection.
-	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); err == nil {
+	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("a MGR naming another global ID was admitted")
 	}
 	stale, err := listener.Accept(daemontest.Bounded(t))
@@ -415,7 +416,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	p := newHeartbeatPair(t, "7", allowHeartbeat)
 	// The listener publishes its side before the dialer checks
 	// SERVER_IDENT; the dialer then drops the connection.
-	if _, err := p.client.DialHeartbeat(daemontest.Bounded(t), HeartbeatBack, 4, p.address, testHeartbeatSelf); err == nil {
+	if _, err := p.client.DialHeartbeat(daemontest.Bounded(t), HeartbeatBack, 4, p.address, testHeartbeatSelf); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("a peer naming another OSD ID was admitted")
 	}
 	stale, err := p.listener.Accept(daemontest.Bounded(t))
@@ -754,6 +755,28 @@ func TestRejectV1PeerTargets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if err := dial(); err == nil || !strings.Contains(err.Error(), "msgr2") || attempts.Load() != 0 {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestDaemonMinimumRelease(t *testing.T) {
+	for _, major := range []byte{19, 20, 21} {
+		t.Run(fmt.Sprint(major), func(t *testing.T) {
+			f := newFakeOSDMon(t, "3", "3")
+			f.SetRelease(major)
+			d, err := Dial(daemontest.Bounded(t), Options{Monitors: f.Options().Monitors, Key: f.Options().Key, Identity: "osd.3", PublicAddresses: testOSDPublic, DialContext: f.Options().DialContext})
+			if d != nil {
+				defer func() { _ = d.Close() }()
+			}
+			if major < 20 {
+				if !errors.Is(err, ceph.ErrRelease) || d != nil {
+					t.Fatal("unsupported MON minimum", err)
+				}
+				return
+			}
+			if err != nil || d.Identity().GlobalID != f.Gids[0] {
+				t.Fatal("daemon admission", err)
 			}
 		})
 	}

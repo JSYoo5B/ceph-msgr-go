@@ -13,6 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -833,11 +834,12 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 			err  error
 		}
 		results := make(chan result, callers+1)
-		dial := func() {
-			p, err := c.Dial(daemontest.Bounded(t), serverAddress)
+		dial := func(ctx context.Context) {
+			p, err := c.Dial(ctx, serverAddress)
 			results <- result{p, err}
 		}
-		go dial()
+		ctx := daemontest.Bounded(t)
+		go dial(ctx)
 		select {
 		case <-entered:
 		case <-daemontest.Bounded(t).Done():
@@ -846,10 +848,11 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 		if !c.lossless.Live(serverAddress) {
 			t.Fatal("the link being established is not live")
 		}
+		ready := make(chan struct{}, callers)
 		for range callers {
-			go dial()
+			go dial(clienttest.ObserveWait(ctx, ready))
 		}
-		close(release)
+		daemontest.ReleaseAfterWaiters(t, ctx, ready, release)
 		var first *ClusterPeer
 		for range callers + 1 {
 			var r result
@@ -948,13 +951,15 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 			err  error
 		}
 		results := make(chan result, callers)
+		ctx := daemontest.Bounded(t)
+		ready := make(chan struct{}, callers)
 		for range callers {
 			go func() {
-				p, err := server.Dial(daemontest.Bounded(t), clientAddress)
+				p, err := server.Dial(clienttest.ObserveWait(ctx, ready), clientAddress)
 				results <- result{p, err}
 			}()
 		}
-		close(listener.Resume)
+		daemontest.ReleaseAfterWaiters(t, ctx, ready, listener.Resume)
 		var first *ClusterPeer
 		for range callers {
 			var r result

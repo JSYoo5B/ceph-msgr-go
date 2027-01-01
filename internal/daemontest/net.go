@@ -60,3 +60,17 @@ func Bounded(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+// ReleaseAfterWaiters releases a held handshake once every joining Dial
+// has reached the lossless admission select. Allocate one slot per joiner.
+func ReleaseAfterWaiters(t *testing.T, ctx context.Context, ready <-chan struct{}, release chan struct{}) {
+	t.Helper()
+	defer close(release)
+	for i := range cap(ready) {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			t.Fatalf("only %d of %d callers joined the pending handshake: %v", i, cap(ready), ctx.Err())
+		}
+	}
+}

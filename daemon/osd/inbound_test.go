@@ -14,8 +14,7 @@ import (
 // receive path delivers it raw.
 const daemonInboundRawType = 0x7f1
 
-// Every OSD daemon-role receive path (the MDS role's are tested in
-// package daemon/mds) queues a message of exactly
+// The manager, public and MON receive paths each queue a message of exactly
 // MaxFrameSize when nothing is undelivered, with MaxInboundBytes equal to
 // the frame limit (the smallest bound validation accepts), and refuses a
 // second one behind it.
@@ -25,7 +24,7 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	largest := message.Message{Sequence: 1, Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: make([]byte, frame-41)}
+	largest := message.Message{Sequence: 1, Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: make([]byte, frame-message.HeaderSize)}
 	if largest.FrameSize() != frame {
 		t.Fatalf("frame size %d", largest.FrameSize())
 	}
