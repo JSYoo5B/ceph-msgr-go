@@ -31,3 +31,17 @@ func TestNeedsCeph(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableLiveReleaseCannotChooseAnOlderBranch(t *testing.T) {
+	t.Setenv("CEPH_MSGR_CONTROL_DIR", t.TempDir())
+	for name, check := range map[string]func() bool{"version": func() bool { return RunsCeph(19) }, "receipt": func() bool { return FixtureSource("missing") }} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("missing live release was accepted")
+				}
+			}()
+			check()
+		})
+	}
+}

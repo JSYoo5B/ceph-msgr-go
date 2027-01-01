@@ -65,7 +65,8 @@ import json
 import sys
 sys.path.insert(0, "/out")
 import native_env
-pin = native_env.selected_release("/out")
+with open("/out/daemon-releases.json") as releases:
+    daemons = json.load(releases)["daemons"]
 
 # Pinned admin_socket.cc VersionHook emits these three top-level strings;
 # version.cc supplies the build version, release name, and release type.
@@ -85,6 +86,8 @@ for path in sys.argv[1:]:
            or not field.isascii() or any(ord(char) < 32 or ord(char) == 127 for char in field)
            for field in value.values()):
         raise SystemExit("Tell oracle version fields must be bounded printable strings")
+    role = "mgr" if path.endswith("-mgr.json") else "mon"
+    pin = daemons[role + ".a"]
     if not native_env.names_release(pin, value["version"], value["release"]):
         raise SystemExit("Tell oracle daemon differs from selected release")
 PY

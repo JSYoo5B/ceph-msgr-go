@@ -527,7 +527,7 @@ type dockerShardHistory struct {
 func (e *dockerShardHistory) reader(ctx context.Context) (shardHistoryReader, bool, error) {
 	started, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image: e.cluster.profile.image, Entrypoint: []string{"/usr/bin/sleep"}, Cmd: []string{"infinity"},
+			Image: e.cluster.profile.roleRelease(osdCeph).Image, Entrypoint: []string{"/usr/bin/sleep"}, Cmd: []string{"infinity"},
 			Labels:             map[string]string{shardHistoryReaderLabel: "true"},
 			HostConfigModifier: func(host *container.HostConfig) { host.NetworkMode = "none" },
 		}, Started: true,

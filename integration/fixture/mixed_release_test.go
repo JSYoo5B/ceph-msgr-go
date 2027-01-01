@@ -1,0 +1,15 @@
+package main
+
+import "testing"
+
+func TestMixedReleaseAdmission(t *testing.T) {
+	for _, v := range []string{"21.2.2", "18.2.0", "17.2.8", "invalid"} {
+		if _, err := loadEnvironmentProfile([]string{cephEnv + "=20.2.6", osdCeph.variable + "=" + v}); err == nil {
+			t.Errorf("accepted OSD %s", v)
+		}
+	}
+	p, err := loadEnvironmentProfile([]string{cephEnv + "=19.2.8", peersCeph.variable + "=17.2.8", oracleCeph.variable + "=18.2.7"})
+	if err != nil || p.roleRelease(mgrCeph).Number != 17 || p.roleRelease(oracleCeph).Number != 18 || p.keyType != "aes" || p.serviceCipher != "aes" {
+		t.Fatalf("mixed release selection: %v", err)
+	}
+}

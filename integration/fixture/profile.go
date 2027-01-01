@@ -209,6 +209,16 @@ func admitProfile(p profile, getenv func(string) string) (profile, error) {
 			}
 		}
 	}
+	oldest, err := p.checkReleases()
+	if err != nil {
+		return profile{}, err
+	}
+	if getenv("CEPH_MSGR_TEST_KEY_TYPE") == "" {
+		p.keyType = oldest.keyTypes()[0]
+	}
+	if getenv("CEPH_MSGR_TEST_SERVICE_CIPHER") == "" {
+		p.serviceCipher = p.keyType
+	}
 	capabilities, err := parseCapabilities(p.capabilities, p.testRun)
 	if err != nil {
 		return profile{}, err
@@ -218,8 +228,8 @@ func admitProfile(p profile, getenv func(string) string) (profile, error) {
 		name, value string
 		allowed     []string
 	}{
-		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, p.release().keyTypes()},
-		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, p.release().keyTypes()},
+		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, oldest.keyTypes()},
+		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, oldest.keyTypes()},
 		{"CEPH_MSGR_TEST_RUNTIME", p.runtime, []string{"container", "host"}},
 		{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection, []string{"", "mon", "mgr"}},
 		{"CEPH_MSGR_TEST_CONNECTION_MODE", p.connectionMode, []string{"secure", "crc"}},

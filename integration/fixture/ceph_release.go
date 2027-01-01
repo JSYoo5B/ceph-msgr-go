@@ -87,7 +87,7 @@ func (s cephReleaseSet) selectRelease(version string) (cephRelease, error) {
 	return cephRelease{}, fmt.Errorf("%s=%s is not a patch of a supported Ceph release", cephEnv, version)
 }
 
-// release is the release that this fixture's daemons run.
+// release is the declared MON release.
 func (p profile) release() cephRelease {
 	if p.ceph.Number == 0 {
 		return cephReleases.reference()

@@ -914,7 +914,7 @@ func (c *fixtureCluster) mdsCephFSCompletionConfig(ctx context.Context) (map[str
 	for _, name := range mdsCephFSCompletionConfigNames {
 		// Quincy and Reef have no async directory operation switch. Multi-reconnect
 		// does not change it, so there is no value to read or restore.
-		if name == "mds_allow_async_dirops" && c.profile.release().Number < 19 {
+		if name == "mds_allow_async_dirops" && c.profile.roleRelease(mdsCeph).Number < 19 {
 			continue
 		}
 		data, err := c.mdsCephFSCompletionAsok(ctx, 15*time.Second, "config", "get", name)
@@ -1049,7 +1049,7 @@ func (c *fixtureCluster) prepareMDSCephFSCompletion(ctx context.Context, out str
 	b := x.baselineConfig
 	if b["ms_blackhole_client"] != "false" || b["mds_early_reply"] != "true" || b["mds_log_pause"] != "false" || b["mds_deny_all_reconnect"] != "false" ||
 		b["mds_session_blocklist_on_timeout"] != "true" || b["mds_session_blocklist_on_evict"] != "true" ||
-		(c.profile.release().Number >= 19 && b["mds_allow_async_dirops"] != "true") || b["mds_client_delegate_inos_pct"] != "50" || mdsCephFSCompletionSeconds(b["mds_reconnect_timeout"]) <= mdsCephFSCompletionSeconds(mdsCephFSCompletionWindow) {
+		(c.profile.roleRelease(mdsCeph).Number >= 19 && b["mds_allow_async_dirops"] != "true") || b["mds_client_delegate_inos_pct"] != "50" || mdsCephFSCompletionSeconds(b["mds_reconnect_timeout"]) <= mdsCephFSCompletionSeconds(mdsCephFSCompletionWindow) {
 		return errors.New("MDS CephFS completion acceptance refuses to adopt non-default daemon settings")
 	}
 	entries, err := observe(c.cluster).Configuration(ctx)

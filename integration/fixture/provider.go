@@ -397,7 +397,15 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	clusterConfig := ceph.ClusterConfig{}.WithMonitorCount(3)
 	networkConfig := ceph.NetworkConfig{}.WithMessengerMode(ceph.MessengerV2Only).WithMessengerPolicy(policy)
 	opts := []testcontainers.ContainerCustomizer{ceph.WithStartupTimeout(fixtureStartupTimeout), ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CephxCipher(p.keyType), ServiceCipher: ceph.CephxCipher(p.serviceCipher), MonTicketTTL: authTTL, ServiceTicketTTL: ttl}), ceph.WithConfigFile(cfgPath)}
-	if p.mgrCount == "0" {
+	boot := p.roleRelease(osdCeph)
+	delayedManagers := p.mgrCount == "2" && p.roleRelease(mgrCeph) != boot
+	if boot != p.release() {
+		opts = append(opts, ceph.WithMonitorStorage(ceph.MonitorStorage{}.WithVolume()))
+	}
+	if mds := p.roleRelease(mdsCeph); mds != boot {
+		opts = append(opts, ceph.WithImageOptions(ceph.ImageOptions{}.WithCephFSImage(mds.Image)))
+	}
+	if p.mgrCount == "0" || delayedManagers {
 		clusterConfig = clusterConfig.WithNoInitialManagers()
 	} else {
 		clusterConfig = clusterConfig.WithManagerCount(2)
@@ -430,13 +438,25 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		clusterConfig = clusterConfig.WithNoInitialOSDs()
 	}
 	opts = append(opts, ceph.WithClusterConfig(clusterConfig), ceph.WithNetworkConfig(networkConfig))
-	cluster, err := ceph.Run(ctx, p.image, opts...)
+	cluster, err := ceph.Run(ctx, boot.Image, opts...)
 	if cluster == nil {
 		return nil, err
 	}
 	c := &fixtureCluster{cluster: cluster, profile: p}
 	if err != nil {
 		return c, err
+	}
+	if boot != p.release() {
+		if err = c.upgradeMonitors(ctx); err != nil {
+			return c, err
+		}
+	}
+	if delayedManagers {
+		for _, name := range []string{"a", "b"} {
+			if _, err = cluster.AddManager(ctx, name, ceph.DaemonOptions{}.WithImage(p.roleRelease(mgrCeph).Image)); err != nil {
+				return c, err
+			}
+		}
 	}
 	if err = c.waitReady(ctx, p.mgrCount == "2"); err != nil {
 		return c, err
@@ -588,7 +608,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 		}
 		clientOpts = append(clientOpts, attach)
 	}
-	err = c.adoptClient(testcontainers.Run(ctx, p.image, clientOpts...))
+	err = c.adoptClient(testcontainers.Run(ctx, p.roleRelease(oracleCeph).Image, clientOpts...))
 	if err != nil {
 		return c, err
 	}
@@ -654,6 +674,9 @@ func (c *fixtureCluster) startControls(ctx context.Context, p profile, out strin
 		if err = c.prepareMDSCephFSData(ctx, out); err != nil {
 			return err
 		}
+	}
+	if err = c.observeReleases(ctx, out); err != nil {
+		return err
 	}
 	if err = c.launch(ctx, "sh", "-c", "sh /out/cluster.sh > /out/native-oracles.log 2>&1 &"); err != nil {
 		return err

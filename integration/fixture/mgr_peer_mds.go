@@ -227,6 +227,9 @@ func (c *fixtureCluster) mgrPeerMDSStart(ctx context.Context, s *mgrPeerMDSScope
 	if len(status.Active) != 1 || len(status.Standby) != 0 || len(s.fs.MDSs()) != 1 || s.fs.MDSs()[0].DaemonName != status.Active[0].Name {
 		return fmt.Errorf("the owned filesystem does not have exactly its one active MDS: %+v", status)
 	}
+	if err := c.recordMDSRelease(ctx, s.out, s.fs.MDSs()[0]); err != nil {
+		return err
+	}
 	s.started = true
 	return nil
 }
