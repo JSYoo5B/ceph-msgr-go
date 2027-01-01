@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"runtime"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -164,25 +165,24 @@ func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 	return nil
 }
 
-// One shared zstd encoder and decoder serve every connection. EncodeAll and
-// DecodeAll are safe for concurrent use and run on the calling goroutine, so no
-// streaming writer fans a frame across goroutines (msgr frames are small). The
-// decoder's window is bounded, and DecodeAll never decodes past the capacity of
-// the destination, which decompressSegment sizes from the checked prefix.
+// EncodeAll and DecodeAll borrow bounded codec workspaces. Permit a
+// second independent frame on multicore hosts without retaining one
+// workspace per connection or per CPU. Bound each decoder's window and
+// output separately from this process-wide concurrency limit.
 var (
 	zstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
 		return zstd.NewWriter(nil,
-			zstd.WithEncoderConcurrency(1),
+			zstd.WithEncoderConcurrency(min(2, runtime.GOMAXPROCS(0))),
 			zstd.WithEncoderLevel(zstd.SpeedDefault))
 	})
 	zstdDecoder = sync.OnceValues(func() (*zstd.Decoder, error) {
 		return zstd.NewReader(nil,
-			zstd.WithDecoderConcurrency(1),
+			zstd.WithDecoderConcurrency(min(2, runtime.GOMAXPROCS(0))),
 			zstd.WithDecoderMaxWindow(16<<20),
 			zstd.WithDecodeAllCapLimit(true))
 	})
-	// zstdLarge admits one large segment at a time. The encoder runs one call
-	// at a time anyway, and a caller that has yet to run holds no output.
+	// zstdLarge admits one large segment at a time. Wait before sampling or
+	// allocating its output. Small segments can still use the other slot.
 	zstdLarge sync.Mutex
 )
 

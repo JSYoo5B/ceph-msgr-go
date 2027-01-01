@@ -717,8 +717,8 @@ func (c *authenticatedChannel) verifyTranscripts(rx *recordingReader, tx *record
 	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expectedSig, f.Segments[0]) {
 		return transport.ErrAuthentication
 	}
-	rx.data.Reset()
-	tx.data.Reset()
+	rx.data = bytes.Buffer{}
+	tx.data = bytes.Buffer{}
 	return nil
 }
 

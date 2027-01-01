@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"errors"
@@ -574,8 +575,8 @@ func (a *acceptor) verifyTranscripts() error {
 	sig := key.Signature(a.rx.data.Bytes())
 	expected := key.Signature(a.tx.data.Bytes())
 	a.rx.active, a.tx.active = false, false
-	a.rx.data.Reset()
-	a.tx.data.Reset()
+	a.rx.data = bytes.Buffer{}
+	a.tx.data = bytes.Buffer{}
 	if err := a.write(transport.AuthSignature, sig); err != nil {
 		return err
 	}
