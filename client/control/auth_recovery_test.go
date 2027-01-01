@@ -20,11 +20,18 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	options.ConnectTimeout = 10 * time.Second
 	dial := options.DialContext
+	options.Monitors = []string{renewalSeedMON, renewalOtherMON}
 	var rejecting atomic.Bool
-	rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
+	rejection := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
+	other := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		if rejecting.Load() && strings.HasSuffix(endpoint, ":3300") {
-			return nil, rejection
+		if rejecting.Load() {
+			switch endpoint {
+			case renewalSeedMON:
+				return nil, rejection
+			case renewalOtherMON:
+				return nil, other
+			}
 		}
 		return dial(ctx, network, endpoint)
 	}
@@ -45,11 +52,14 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	rejecting.Store(true)
 	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, rejection) || errors.As(err, &unknown) {
+	if !errors.Is(err, rejection) || !errors.Is(err, other) || errors.As(err, &unknown) {
 		t.Fatal("waiting call lost explicit renewal rejection", err)
 	}
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, rejection) {
 		t.Fatal("new MON call used a rejected authentication state", err)
+	}
+	if state := c.Snapshot(); state.Monitor.Ready || state.AuthRejection == nil || state.AuthRejection.Code != rejection.Code {
+		t.Fatal("unanimous MON refusal did not revoke readiness", state)
 	}
 	rejecting.Store(false)
 	c.core.WakeMonitor()
@@ -66,6 +76,9 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 			t.Fatal(ctx.Err())
 		case <-time.After(time.Millisecond):
 		}
+	}
+	if state := c.Snapshot(); !state.Monitor.Ready || !state.Manager.Ready || state.AuthRejection != nil {
+		t.Fatal("recovery did not clear the rejection", state)
 	}
 }
 
