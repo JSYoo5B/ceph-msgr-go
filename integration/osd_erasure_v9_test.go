@@ -34,7 +34,7 @@ func TestCephOSDErasureV9Integration(t *testing.T) {
 			t.Error("EC pool still present")
 		}
 	})
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 8, "hashpspool": true, "erasure": true, "width": erasureK2M1.name})
+	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 8, "hashpspool": isReplicatedPGFixtureProfile(), "erasure": true, "width": erasureK2M1.name})
 	options := integrationOptions(t)
 	options.EnableOSD, options.OSDProfile = true, control.OSDProfileReplicatedPGRequestV9ReplyV8
 	c, err := control.Dial(ctx, options)
