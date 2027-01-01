@@ -353,6 +353,7 @@ type mdsPeerEvent struct {
 // cache: its resolve claims those subtrees, its strong rejoin and rejoin
 // acks name no replica, and its import acks name no imported capability.
 type mdsPeerConsumer struct {
+	workers   sync.WaitGroup
 	t         *testing.T
 	label     string
 	messenger *mds.Messenger
@@ -402,7 +403,7 @@ func (c *mdsPeerConsumer) adopt(ctx context.Context, p *mds.Peer) (int, bool) {
 	}
 	c.sessions = append(c.sessions, p)
 	index := len(c.sessions) - 1
-	go c.read(ctx, index, p)
+	c.workers.Go(func() { c.read(ctx, index, p) })
 	return index, true
 }
 
@@ -691,6 +692,7 @@ func (r *mdsRoleRank) close() {
 	r.stop()
 	_ = r.messenger.Close()
 	_ = r.daemon.Close()
+	r.peers.workers.Wait()
 }
 
 // TestCephMDSRolePeerIntegration runs a Go MDS daemon
@@ -918,9 +920,9 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 				SysInfo: mdsSysInfo(t, addresses[0].Endpoint.String())}}}
 		peers := newMDSPeerConsumer(t, label, messenger, rank, claims)
 		run, stop := context.WithCancel(ctx)
-		go rank.run(run)
-		go rank.beacons(run)
-		go peers.accept(run, messenger)
+		peers.workers.Go(func() { rank.run(run) })
+		peers.workers.Go(func() { rank.beacons(run) })
+		peers.workers.Go(func() { peers.accept(run, messenger) })
 		t.Logf("%s: mds.%s GID %d messenger at %v", label, name, gid, addresses)
 		return &mdsRoleRank{daemon: daemon, messenger: messenger, rank: rank, peers: peers, addresses: addresses, stop: stop}
 	}
@@ -1073,7 +1075,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		first.rank.messenger = replacement
 		first.rank.mu.Unlock()
 		first.messenger, peers.messenger = replacement, replacement
-		go peers.accept(ctx, replacement)
+		peers.workers.Go(func() { peers.accept(ctx, replacement) })
 		type dialResult struct {
 			p   *mds.Peer
 			err error

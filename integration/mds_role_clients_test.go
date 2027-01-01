@@ -183,9 +183,10 @@ type stockClientEvent struct {
 // MDS daemon with the subset above. Everything it does is test code: the
 // library sends nothing on its own.
 type stockClientConsumer struct {
-	t      *testing.T
-	daemon string
-	epoch  func() uint32
+	workers sync.WaitGroup
+	t       *testing.T
+	daemon  string
+	epoch   func() uint32
 
 	mu       sync.Mutex
 	events   []stockClientEvent
@@ -217,7 +218,7 @@ func (c *stockClientConsumer) serve(ctx context.Context, mdsMessenger *mds.Messe
 		c.mu.Lock()
 		c.sessions = append(c.sessions, s)
 		c.mu.Unlock()
-		go c.session(ctx, s)
+		c.workers.Go(func() { c.session(ctx, s) })
 	}
 }
 
@@ -299,14 +300,14 @@ func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession)
 			// once the client acknowledged the CLOSE, or after 15 s: the
 			// client marks its connection down on CLOSE and may not have
 			// acknowledged it first.
-			go func() {
+			c.workers.Go(func() {
 				bound, stop := context.WithTimeout(ctx, 15*time.Second)
 				defer stop()
 				if err := sent.Result(bound); err != nil {
 					c.t.Logf("%s CLOSE to %s not acknowledged: %v", c.daemon, e.Entity, err)
 				}
 				_ = s.Close()
-			}()
+			})
 		}
 	}
 }
@@ -885,10 +886,10 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go g.rank.run(run)
-		go g.rank.beacons(run)
-		go g.clients.serve(run, g.messenger)
-		t.Cleanup(func() { stop(); _ = daemon.Close() })
+		g.clients.workers.Go(func() { g.rank.run(run) })
+		g.clients.workers.Go(func() { g.rank.beacons(run) })
+		g.clients.workers.Go(func() { g.clients.serve(run, g.messenger) })
+		t.Cleanup(func() { stop(); _ = daemon.Close(); g.clients.workers.Wait() })
 		// The MON may promote it in the epoch after its standby entry, so
 		// a later state counts too.
 		self := g.rank.await(t, ctx, "standby", func(self *cephmds.Daemon, null bool) bool {
