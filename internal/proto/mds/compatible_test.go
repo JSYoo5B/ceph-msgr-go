@@ -42,6 +42,19 @@ func TestMDSMapExtensionBoundaries(t *testing.T) {
 	}
 }
 
+func TestKnownCephFSMessageCompat(t *testing.T) {
+	id := uint64(123)
+	caps := EncodeCaps(cephmds.Caps{Op: cephmds.CapOpUpdate, SubvolumeID: &id}, 17)
+	caps.CompatVersion = 5
+	if _, err := DecodeCaps(caps, 0); err != nil {
+		t.Fatal("caps 13/5", err)
+	}
+	session := message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 3, Front: serverOpen(t)}
+	if _, err := DecodeClientSession(session, 0); err != nil {
+		t.Fatal("session 7/3", err)
+	}
+}
+
 func TestCephFSMessageExtensions(t *testing.T) {
 	id := uint64(123)
 	c := cephmds.Caps{Op: cephmds.CapOpUpdate, SubvolumeID: &id}

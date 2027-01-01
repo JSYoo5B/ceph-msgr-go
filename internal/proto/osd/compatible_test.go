@@ -12,6 +12,16 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+func TestKnownReplyVersionCompat(t *testing.T) {
+	m := syntheticReplyV8(0, false)
+	for _, compat := range []uint16{1, 2, 3, 8} {
+		m.CompatVersion = compat
+		if _, err := DecodeReplyV8(m, 0); err != nil {
+			t.Fatalf("8/%d: %v", compat, err)
+		}
+	}
+}
+
 func TestCompatibleOSDFronts(t *testing.T) {
 	block, err := EncodeBackoff(backoffRange(), 0)
 	if err != nil {

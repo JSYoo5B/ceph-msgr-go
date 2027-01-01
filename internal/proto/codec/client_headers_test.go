@@ -15,6 +15,19 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+func TestKnownControlMessageCompat(t *testing.T) {
+	configure := message.Message{Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 2, Front: make([]byte, 13)}
+	if _, err := mgr.DecodeMgrConfigure(configure, 0); err != nil {
+		t.Fatal("configure 4/2", err)
+	}
+	// MOSDMap keeps its fixed 4/3 header even within the client compat bound.
+	m := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 2, Front: make([]byte, 36)}
+	m.Front[0] = 1
+	if _, err := maps.DecodeOSDMessage(m, 0); !errors.Is(err, wire.ErrVersion) {
+		t.Fatal("map 4/2", err)
+	}
+}
+
 type checkHeader func(message.Message, uint32) error
 
 func checkDecode[T any](decode func(message.Message, uint32) (T, error)) checkHeader {
