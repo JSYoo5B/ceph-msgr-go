@@ -48,6 +48,7 @@ func TestFullMapEnvelopeAndBounds(t *testing.T) {
 		t.Fatal(err, got)
 	}
 	m.Front[4] = 9
+	m.Front[5] = 9
 	if got.RawFront[4] != 8 || got.RawMap[0] != 8 {
 		t.Fatal("input still aliases decoded map")
 	}
@@ -83,7 +84,7 @@ func TestFullMapStructVersions(t *testing.T) {
 	for _, tc := range []struct {
 		version, compat uint8
 		ok              bool
-	}{{6, 6, false}, {7, 6, true}, {8, 6, true}, {9, 6, false}, {7, 5, false}, {7, 7, false}, {8, 7, false}} {
+	}{{6, 6, false}, {7, 6, true}, {8, 6, true}, {9, 6, true}, {9, 9, false}, {7, 5, false}, {7, 7, false}, {8, 7, false}} {
 		got, err := DecodeFSMap(testFullMapVersion(tc.version, tc.compat), 0)
 		if tc.ok && (err != nil || got.Epoch != 37 || len(got.Filesystems) != 1 || got.RawMap[0] != tc.version) || !tc.ok && !errors.Is(err, wire.ErrVersion) {
 			t.Fatal(tc.version, tc.compat, err)

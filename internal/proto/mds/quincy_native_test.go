@@ -51,16 +51,34 @@ func TestQuincyNativeMDSMap(t *testing.T) {
 		}
 		want := reef.Map
 		want.BalanceRankMask, want.MaxXattrSize = "", 0
-		want.Compat = got.Map.Compat
+		want.Compat = quincyMapCompat(name == "empty")
 		for i := range want.Daemons {
-			want.Daemons[i].Compat = got.Map.Daemons[i].Compat
+			want.Daemons[i].Compat = want.Compat
 		}
-		if name == "empty" {
-			want.MaxXattrSize = got.Map.MaxXattrSize
-		}
+
 		if got.Map.MaxXattrSize != 0 || !reflect.DeepEqual(got.Map, want) {
 			t.Fatalf("%s\n got %+v\nwant %+v", name, got.Map, want)
 		}
+	}
+}
+
+// These masks and ordered pairs are the fields of the stored v17.2.8
+// map and mds_info_t records, including the unrecognized feature.
+func quincyMapCompat(empty bool) cephmds.CompatSet {
+	if empty {
+		set := cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}
+		return cephmds.CompatSet{Compatible: set, ReadOnlyCompatible: set, Incompatible: set}
+	}
+	return cephmds.CompatSet{
+		Compatible:         cephmds.FeatureSet{Mask: 1 << 59, Names: []cephmds.NamedFeature{{ID: 59, Name: "compat-sample"}}},
+		ReadOnlyCompatible: cephmds.FeatureSet{Mask: 1 << 60, Names: []cephmds.NamedFeature{{ID: 60, Name: "readonly-sample"}}},
+		Incompatible: cephmds.FeatureSet{Mask: 1<<62 | 0x77e, Names: []cephmds.NamedFeature{
+			{ID: 1, Name: "base v0.20"}, {ID: 2, Name: "client writeable ranges"},
+			{ID: 3, Name: "default file layouts on dirs"}, {ID: 4, Name: "dir inode in separate object"},
+			{ID: 5, Name: "mds uses versioned encoding"}, {ID: 6, Name: "dirfrag is stored in omap"},
+			{ID: 8, Name: "no anchor table"}, {ID: 9, Name: "file layout v2"},
+			{ID: 10, Name: "snaprealm v2"}, {ID: 62, Name: "opaque-wire-feature"},
+		}},
 	}
 }
 

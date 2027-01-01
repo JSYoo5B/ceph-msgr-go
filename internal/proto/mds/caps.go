@@ -128,7 +128,7 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 	return e.Data
 }
 
-// DecodeCaps decodes a v11, v12 or v13 MClientCaps; the xattr blob must exactly fill
+// DecodeCaps decodes MClientCaps v11 through v13 and compatible extensions. the xattr blob must exactly fill
 // the middle segment. Version 11 (messages/MClientCaps.h of v17.2.8) ends before
 // the fscrypt fields and leaves them nil. Older versions (connections without FLOCK/EXPORT_PEER) are
 // refused rather than silently missing fields such as the OSD epoch barrier.
@@ -144,8 +144,8 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	if m.Type != ceph.ClientCapsMessage || len(m.Data) != 0 {
 		return c, message.ErrFrame
 	}
-	if (m.Version < 11 || m.Version > 13) || m.CompatVersion != 1 {
-		return c, wire.ErrVersion
+	if err := codec.Compatible(m, 11, 13); err != nil {
+		return c, err
 	}
 	front := bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(front, uint32(len(front)))
@@ -184,11 +184,11 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	if m.Version >= 12 {
 		c.FscryptAuth, c.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
 	}
-	if m.Version == 13 {
+	if m.Version >= 13 {
 		id := d.U64()
 		c.SubvolumeID = &id
 	}
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 13); err != nil {
 		return cephmds.Caps{}, err
 	}
 	return c, nil
@@ -292,9 +292,9 @@ func DecodeQuota(m message.Message, limit uint32) (decoded cephmds.Quota, decode
 	}
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	q := cephmds.Quota{Ino: d.U64(), RCTime: decodeTime(d), RBytes: int64(d.U64()), RFiles: int64(d.U64()), RSubdirs: int64(d.U64())}
-	b := currentStruct(d, 1, 1)
+	bVersion, b := clientStruct(d, 1, 1, 1)
 	q.MaxBytes, q.MaxFiles = int64(b.U64()), int64(b.U64())
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 1, b)
 	if err := d.Done(); err != nil {
 		return cephmds.Quota{}, err
 	}

@@ -38,8 +38,20 @@ func frameFrontView(m message.Message, h codec.Header, limit uint32) ([]byte, er
 	return m.Front, nil
 }
 
-// currentStruct deliberately rejects schema extensions until their ordering
-// and semantics have been checked against a pinned current native producer.
+// clientStruct bounds the child before reading any fields. Known layouts
+// keep their canonical compat. Only a later layout can raise it.
+func clientStruct(d *wire.Decoder, first, known, compat uint8) (uint8, *wire.Decoder) {
+	v, c := d.U8(), d.U8()
+	payload := d.Bytes()
+	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+	b.Fail(d.Err())
+	if v < first || c < compat || c > known || v <= known && c != compat {
+		b.Fail(wire.ErrVersion)
+	}
+	return v, b
+}
+
+// currentStruct keeps daemon input exact where missing state cannot be ignored.
 func currentStruct(d *wire.Decoder, version, compat uint8) *wire.Decoder {
 	v, c := d.U8(), d.U8()
 	data := d.Bytes()
@@ -68,26 +80,26 @@ func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decode
 	d := wire.NewDecoderLimit(raw, limit)
 	result.Epoch = d.U32()
 	result.RawMap = raw[len(raw)-d.Remaining():]
-	body := currentStruct(d, 1, 1)
+	bodyVersion, body := clientStruct(d, 1, 1, 1)
 	innerEpoch := body.U32()
 	result.LegacyClientFSCID = int32(body.U32())
 	n := body.Count(14, MaxMapEntries)
 	result.Filesystems = make([]cephmds.Filesystem, n)
 	seen := make(map[int32]struct{}, n)
 	for i := range result.Filesystems {
-		entry := currentStruct(body, 1, 1)
+		entryVersion, entry := clientStruct(body, 1, 1, 1)
 		fs := cephmds.Filesystem{ID: int32(entry.U32()), Name: entry.String()}
 		if _, exists := seen[fs.ID]; exists {
 			entry.Fail(ErrMap)
 		}
 		seen[fs.ID] = struct{}{}
-		body.Fail(entry.Done())
+		codec.End(body, entryVersion, 1, entry)
 		result.Filesystems[i] = fs
 	}
 	if innerEpoch != result.Epoch {
 		body.Fail(ErrMap)
 	}
-	d.Fail(body.Done())
+	codec.End(d, bodyVersion, 1, body)
 	if err := d.Done(); err != nil {
 		return FSMapUser{}, err
 	}
@@ -101,7 +113,10 @@ func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decode
 func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
 	defer codec.WrapDecode("MDSMapMessage", &decodeErr)
 	var result MDSMapMessage
-	raw, err := frameFront(m, codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}, limit)
+	if err := codec.Compatible(m, 2, 2); err != nil {
+		return result, err
+	}
+	raw, err := frameFront(m, codec.Header{Type: ceph.MDSMapMessage, Version: m.Version, Compat: m.CompatVersion}, limit)
 	if err != nil {
 		return result, err
 	}
@@ -113,7 +128,7 @@ func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage
 	result.Epoch = d.U32()
 	mapBytes := d.Bytes()
 	result.MapFSName = d.String()
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 2); err != nil {
 		return MDSMapMessage{}, err
 	}
 	result.Map, err = decodeMDSMap(mapBytes, limit)
@@ -127,8 +142,8 @@ func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage
 	return result, nil
 }
 
-// DecodeMDSMap owns one raw MDSMap blob. Extensions 16, 18 and 19 are accepted,
-// which src/mds/MDSMap.cc of v17.2.8, v18.2.7 and v19.2.8 or later writes. A
+// DecodeMDSMap owns one raw MDSMap blob. Extensions 16 through 19 and the
+// known prefix of later extensions are accepted. A
 // field that an extension lacks keeps its zero value. It does not sanitize pool IDs, infer
 // rank availability, normalize compatibility masks or apply map transitions.
 func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
@@ -144,7 +159,7 @@ func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	var result cephmds.MDSMap
 	d := wire.NewDecoderLimit(data, limit)
-	body := currentStruct(d, 5, 4)
+	bodyVersion, body := clientStruct(d, 5, 5, 4)
 	result.Epoch = body.U32()
 	result.Flags = body.U32()
 	result.LastFailure = body.U32()
@@ -174,7 +189,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	}
 	result.CASPool = int64(body.U64())
 	extension := body.U16()
-	if extension != 16 && extension != 18 && extension != 19 {
+	if extension < 16 {
 		body.Fail(wire.ErrVersion)
 	}
 	result.Compat = decodeCompat(body)
@@ -219,11 +234,14 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 		body.Fail(wire.ErrLimit)
 	}
 	result.RequiredClientFeatures = body.Raw(featureBytes)
-	if extension >= 18 {
+	// Reef v18.2.2 src/mds/MDSMap.cc MDSMap::encode ends after the mask.
+	if extension >= 17 {
 		result.BalanceRankMask = body.String()
+	}
+	if extension >= 18 {
 		result.MaxXattrSize = body.U64()
 	}
-	if extension == 19 {
+	if extension >= 19 {
 		result.QuiesceLeader = body.U64()
 		n = body.Count(8, MaxMapEntries)
 		result.QuiesceMembers = make([]uint64, n)
@@ -237,7 +255,11 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 			result.QuiesceMembers[i] = gid
 		}
 	}
-	d.Fail(body.Done())
+	if extension > 19 {
+		d.Fail(body.Err())
+	} else {
+		codec.End(d, bodyVersion, 5, body)
+	}
 	if err := d.Done(); err != nil {
 		return cephmds.MDSMap{}, err
 	}
@@ -245,7 +267,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 }
 
 func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
-	body := currentStruct(d, 10, 4)
+	bodyVersion, body := clientStruct(d, 10, 10, 4)
 	result := cephmds.Daemon{GID: body.U64(), Name: body.String(), Rank: int32(body.U32()), Incarnation: int32(body.U32()), State: int32(body.U32()), StateSequence: body.U64()}
 	result.Addresses = codec.DecodeAddresses(body)
 	result.LaggySince = decodeTime(body)
@@ -257,7 +279,7 @@ func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
 	result.StandbyReplay = body.Bool()
 	result.Flags = body.U64()
 	result.Compat = decodeCompat(body)
-	d.Fail(body.Done())
+	codec.End(d, bodyVersion, 10, body)
 	return result
 }
 

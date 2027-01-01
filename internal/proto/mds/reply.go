@@ -90,13 +90,7 @@ func DecodeReaddir(raw []byte) (cephmds.Readdir, error) {
 
 func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	var s cephmds.InodeStat
-	version, compat := d.U8(), d.U8()
-	payload := d.Bytes()
-	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
-	b.Fail(d.Err())
-	if (version < 6 || version > 9) || compat != 1 {
-		b.Fail(wire.ErrVersion)
-	}
+	version, b := clientStruct(d, 6, 9, 1)
 	s.Ino, s.SnapID, s.Rdev, s.Version, s.XattrVersion = b.U64(), b.U64(), b.U32(), b.U64(), b.U64()
 	s.Cap = cephmds.ReplyCap{Caps: b.U32(), Wanted: b.U32(), CapID: b.U64(), Seq: b.U32(), MSeq: b.U32(), Realm: b.U64(), Flags: b.U8()}
 	s.Layout = cephmds.FileLayout{StripeUnit: b.U32(), StripeCount: b.U32(), ObjectSize: b.U32(), CASHash: b.U32(), ObjectStripeUnit: b.U32(), Unused: b.U32(), Pool: int32(b.U32())}
@@ -119,9 +113,9 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	s.Xattrs = cloneOrNil(b.Bytes())
 	s.InlineVersion = b.U64()
 	s.InlineData = cloneOrNil(b.Bytes())
-	quota := currentStruct(b, 1, 1)
+	quotaVersion, quota := clientStruct(b, 1, 1, 1)
 	s.QuotaMaxBytes, s.QuotaMaxFiles = int64(quota.U64()), int64(quota.U64())
-	b.Fail(quota.Done())
+	codec.End(b, quotaVersion, 1, quota)
 	s.Layout.PoolNamespace = b.String()
 	s.BTime, s.ChangeAttr = decodeTime(b), b.U64()
 	s.DirPin = int32(b.U32())
@@ -142,17 +136,17 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 			b.Fail(wire.ErrVersion)
 		}
 		s.OptionalMetadata = cloneOrNil(b.Bytes())
-		if version == 9 {
+		if version >= 9 {
 			id := b.U64()
 			s.SubvolumeID = &id
 		}
 	}
-	d.Fail(b.Done())
+	codec.End(d, version, 9, b)
 	return s
 }
 
 func decodeDirStat(d *wire.Decoder) cephmds.DirStat {
-	b := currentStruct(d, 1, 1)
+	bVersion, b := clientStruct(d, 1, 1, 1)
 	s := cephmds.DirStat{Frag: b.U32(), Auth: int32(b.U32())}
 	n := b.Count(4, MaxTraceDistribution)
 	if n != 0 {
@@ -164,14 +158,14 @@ func decodeDirStat(d *wire.Decoder) cephmds.DirStat {
 			b.Fail(ErrRequest) // std::set is strictly ordered
 		}
 	}
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 1, b)
 	return s
 }
 
 func decodeLeaseStat(d *wire.Decoder) cephmds.LeaseStat {
-	b := currentStruct(d, 2, 1)
+	bVersion, b := clientStruct(d, 2, 2, 1)
 	s := cephmds.LeaseStat{Mask: b.U16(), DurationMS: b.U32(), Seq: b.U32(), AlternateName: cloneOrNil(b.Bytes())}
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 2, b)
 	return s
 }
 
@@ -186,13 +180,7 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 			break
 		}
 		// src/common/snap_types.cc in v21.2.2 appends a flags word.
-		version, compat := d.U8(), d.U8()
-		payload := d.Bytes()
-		b := wire.NewDecoderLimit(payload, uint32(len(payload)))
-		b.Fail(d.Err())
-		if (version != 1 && version != 2) || compat != 1 {
-			b.Fail(wire.ErrVersion)
-		}
+		version, b := clientStruct(d, 1, 2, 1)
 		r := cephmds.SnapRealm{Ino: b.U64(), Created: b.U64(), Parent: b.U64(), ParentSince: b.U64(), Seq: b.U64()}
 		snaps, prior := b.U32(), b.U32()
 		if snaps > MaxRealmSnaps || prior > MaxRealmSnaps || (uint64(snaps)+uint64(prior))*8 > uint64(b.Remaining()) {
@@ -201,11 +189,11 @@ func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) {
 		}
 		r.Snaps, r.PriorParentSnaps = readU64s(b, snaps), readU64s(b, prior)
 		r.LastModified, r.ChangeAttr = decodeTime(b), b.U64()
-		if version == 2 {
+		if version >= 2 {
 			flags := b.U32()
 			r.Flags = &flags
 		}
-		d.Fail(b.Done())
+		codec.End(d, version, 2, b)
 		realms = append(realms, r)
 	}
 	if err := d.Done(); err != nil {

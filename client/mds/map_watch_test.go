@@ -578,6 +578,7 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 				invalid.Front[0] ^= 1
 			case "version":
 				invalid.Version++
+				invalid.CompatVersion = invalid.Version
 			}
 			p.send(t, ctx, invalid)
 			if got, err := fs.Next(ctx); err != nil || got.Epoch != 1 {

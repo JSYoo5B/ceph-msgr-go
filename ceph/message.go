@@ -70,7 +70,8 @@ const (
 
 // CephFS client and MDS daemon messages.
 const (
-	// ClientCapsMessage is sent and received with header 12/1 or 13/1.
+	// ClientCapsMessage is sent as 12/1 or 13/1. Clients read versions 11
+	// through 13 and compatible extensions.
 	ClientCapsMessage uint16 = 0x310
 	// ClientLeaseMessage is sent and received with header 1/1.
 	ClientLeaseMessage uint16 = 0x311
@@ -176,8 +177,8 @@ const (
 	// ClientMetricsMessage is sent by clients and received by the MDS role
 	// with header 1/1.
 	ClientMetricsMessage uint16 = 29
-	// ClientSessionMessage is sent and received with header version 1 or 7 and
-	// compat 1.
+	// ClientSessionMessage is sent as 1/1 or 7/1. Clients also read 5/1
+	// and compatible extensions of 7/1.
 	ClientSessionMessage uint16 = 22
 	// FSMapUserMessage is sent and received: MFSMapUser
 	// (messages/MFSMapUser.h). The MON role sends it with header 1/1; a client

@@ -2,6 +2,7 @@ package mds
 
 import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -33,7 +34,7 @@ func DecodeCreateExtra(raw []byte) (cephmds.CreateExtra, error) {
 		c := cephmds.CreateExtra{Ino: d.U64()}
 		return c, d.Done()
 	}
-	b := currentStruct(d, 1, 1)
+	bVersion, b := clientStruct(d, 1, 1, 1)
 	c := cephmds.CreateExtra{Ino: b.U64(), Delegation: true}
 	n := b.Count(16, MaxDelegatedInodeRanges)
 	if n != 0 {
@@ -54,7 +55,7 @@ func DecodeCreateExtra(raw []byte) (cephmds.CreateExtra, error) {
 		}
 		c.Delegated[i], end = r, next
 	}
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 1, b)
 	if err := d.Done(); err != nil {
 		return cephmds.CreateExtra{}, err
 	}
