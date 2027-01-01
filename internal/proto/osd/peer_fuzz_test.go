@@ -103,6 +103,12 @@ func FuzzPeerMessages(f *testing.F) {
 			prototest.CheckRoundTrip(t, m, DecodeOSDPGLeaseAck, EncodeOSDPGLeaseAck)
 		case ceph.OSDPGLogMessage:
 			prototest.CheckRoundTrip(t, m, DecodeOSDPGLog, EncodeOSDPGLog)
+			if log, err := DecodeOSDPGLog(m, prototest.PeerLimit); err == nil {
+				target, err := PGLogSPG(log)
+				if err != nil && target != (cephosd.SPGID{}) || err == nil && target.Shard != log.To {
+					t.Fatal("inconsistent PG log target", target, err)
+				}
+			}
 		case ceph.OSDPGNotify2Message:
 			prototest.CheckRoundTrip(t, m, DecodeOSDPGNotify2, EncodeOSDPGNotify2)
 		case ceph.OSDPGPCTMessage:

@@ -43,7 +43,7 @@ func TestPeerDecodersHaveFuzzCallers(t *testing.T) {
 					if strings.HasPrefix(name, "Fuzz") {
 						pending = append(pending, name)
 					}
-				} else if strings.HasPrefix(name, "Decode") || name == "CommandReply" || name == "TargetReply" || name == "TakeReply" || name == "PingReply" {
+				} else if strings.HasPrefix(name, "Decode") || name == "CommandReply" || name == "TargetReply" || name == "TakeReply" || name == "PingReply" || name == "PGInfoPG" || name == "PGLogSPG" {
 					decoders = append(decoders, name)
 				}
 			}
