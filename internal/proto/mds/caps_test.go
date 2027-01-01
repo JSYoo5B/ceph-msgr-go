@@ -150,9 +150,8 @@ func TestQuincyCapsEndAfterSubdirs(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(got, err)
 	}
-	// The MDS role does not serve clients that write this version.
-	if _, _, err := DecodeClientInbound(m, serverTestFeatures, 0); err == nil {
-		t.Error("MDS role accepted version 11")
+	if in, known, err := DecodeClientInbound(m, serverTestFeatures, 0); !known || err != nil || !reflect.DeepEqual(in.Caps, &want) {
+		t.Fatalf("accepting MDS: %+v %v", in.Caps, err)
 	}
 	for name, c := range map[string]struct {
 		version uint16

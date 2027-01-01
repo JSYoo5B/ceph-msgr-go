@@ -17,6 +17,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+var currentFormats ClientFormats
+
 // serverTestFeatures is a client session with every bit the forms here
 // depend on: FLOCK, MDSENC, EXPORT_PEER, MDS_INLINE_DATA, FS_BTIME/MSG_ADDR2
 // and the SERVER_NAUTILUS mask.
@@ -74,6 +76,22 @@ func encodeInbound(t testing.TB, in ClientInbound) message.Message {
 	}
 	m.Transaction = in.TID
 	m.Priority = 127
+	return m
+}
+
+// A decoded request or capability does not retain its outer header.
+// Rebuild the older trailers only when the input selected them.
+func reencodeInbound(t testing.TB, in ClientInbound, version uint16) message.Message {
+	t.Helper()
+	m := encodeInbound(t, in)
+	if in.Request != nil && version == 5 {
+		m.Version = 5
+		m.Front = bytes.TrimSuffix(m.Front, []byte(quincyFscryptTail))
+	}
+	if in.Caps != nil && version == 11 {
+		m.Version = 11
+		m.Front = encodeCapsFront(*in.Caps, 11)
+	}
 	return m
 }
 
@@ -161,13 +179,21 @@ func TestDecodeClientInboundUnknownType(t *testing.T) {
 func TestDecodeClientInboundRefusesOtherVersions(t *testing.T) {
 	for name, in := range sampleInbound() {
 		m := encodeInbound(t, in)
-		for _, h := range [][2]uint16{{m.Version + 1, m.CompatVersion}, {m.Version, m.CompatVersion + 1}, {m.Version - 1, m.CompatVersion}, {4, 1}, {2, 1}} {
-			if h == [2]uint16{m.Version, m.CompatVersion} || name == "session-renewcaps" && h == [2]uint16{7, 1} || name == "session-open" && h == [2]uint16{1, 1} ||
-				in.Reconnect != nil && (h == [2]uint16{3, 3} || h == [2]uint16{5, 4}) {
+		// Exercise both sides of every admitted range and gaps inside it.
+		headers := [][2]uint16{{m.Version, m.CompatVersion + 1}, {m.Version, 0}, {4, 1}, {2, 1}}
+		switch m.Type {
+		case ceph.ClientSessionMessage:
+			headers = append(headers, [2]uint16{0, 1}, [2]uint16{6, 1}, [2]uint16{8, 1})
+		case ceph.ClientRequestMessage:
+			headers = append(headers, [2]uint16{7, 1})
+		case ceph.ClientCapsMessage:
+			headers = append(headers, [2]uint16{10, 1}, [2]uint16{14, 1})
+		default:
+			headers = append(headers, [2]uint16{m.Version - 1, m.CompatVersion}, [2]uint16{m.Version + 1, m.CompatVersion})
+		}
+		for _, h := range headers {
+			if h == [2]uint16{m.Version, m.CompatVersion} {
 				continue
-			}
-			if in.Caps != nil && h == [2]uint16{13, 1} {
-				h[0] = 14
 			}
 			other := m
 			other.Version, other.CompatVersion = h[0], h[1]
@@ -418,7 +444,7 @@ func TestEncodeClientOutboundRoundTrip(t *testing.T) {
 		ceph.ClientLeaseMessage: {1, 1}, ceph.ClientSnapMessage: {1, 1}, ceph.ClientQuotaMessage: {1, 1}, ceph.ClientReclaimReplyMessage: {1, 1}}
 	for name, o := range sampleOutbound() {
 		t.Run(name, func(t *testing.T) {
-			m, err := EncodeClientOutbound(o, serverTestFeatures, 0)
+			m, err := currentFormats.EncodeClientOutbound(o, serverTestFeatures, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -436,10 +462,10 @@ func TestEncodeClientOutboundRoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(got, o) {
 				t.Fatalf("decoded\n%+v\nwant\n%+v", got, o)
 			}
-			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize())); err != nil {
+			if _, err := currentFormats.EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize())); err != nil {
 				t.Fatal("exact frame limit", err)
 			}
-			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize()-1)); !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+			if _, err := currentFormats.EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize()-1)); !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
 				t.Fatal("frame limit not enforced", err)
 			}
 		})
@@ -448,17 +474,17 @@ func TestEncodeClientOutboundRoundTrip(t *testing.T) {
 
 func TestEncodeClientOutboundRefusals(t *testing.T) {
 	out := sampleOutbound()
-	if _, err := EncodeClientOutbound(cephmds.ClientOutbound{}, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
+	if _, err := currentFormats.EncodeClientOutbound(cephmds.ClientOutbound{}, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	two := out["reply"]
 	two.Lease = out["lease"].Lease
-	if _, err := EncodeClientOutbound(two, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
+	if _, err := currentFormats.EncodeClientOutbound(two, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	withTID := out["lease"]
 	withTID.TID = 1
-	if _, err := EncodeClientOutbound(withTID, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
+	if _, err := currentFormats.EncodeClientOutbound(withTID, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	grant := *out["caps-grant"].Caps
@@ -485,7 +511,7 @@ func TestEncodeClientOutboundRefusals(t *testing.T) {
 		"caps export with size":       {cephmds.ClientOutbound{Caps: &cephmds.Caps{Op: cephmds.CapOpExport, Size: 1}}, serverTestFeatures, false},
 		"caps grant with peer":        {cephmds.ClientOutbound{Caps: &cephmds.Caps{Op: cephmds.CapOpGrant, Peer: cephmds.CapPeer{MDS: 1}}}, serverTestFeatures, false},
 	} {
-		_, err := EncodeClientOutbound(c.o, c.features, 0)
+		_, err := currentFormats.EncodeClientOutbound(c.o, c.features, 0)
 		if c.version && !errors.Is(err, cephmds.ErrServerMessageVersion) || !c.version && !errors.Is(err, cephmds.ErrServerMessageContent) {
 			t.Fatal(name, err)
 		}
@@ -498,7 +524,7 @@ func TestEncodeClientOutboundRefusals(t *testing.T) {
 	}
 	// Inline data without MDS_INLINE_DATA is fine once empty.
 	grant.InlineData = nil
-	if _, err := EncodeServerCaps(grant, 0, serverTestFeatures&^featureMDSInlineData, 0); err != nil {
+	if _, err := currentFormats.EncodeServerCaps(grant, 0, serverTestFeatures&^featureMDSInlineData, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -532,7 +558,7 @@ func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
 	grant := *sampleOutbound()["caps-grant"].Caps
 	grant.Layout.PoolNamespace = path
 	refusedWithoutCopy("caps pool namespace", func() error {
-		_, err := EncodeServerCaps(grant, 0, serverTestFeatures, 4096)
+		_, err := currentFormats.EncodeServerCaps(grant, 0, serverTestFeatures, 4096)
 		return err
 	})
 	refusedWithoutCopy("lease dentry", func() error {
@@ -549,5 +575,33 @@ func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
 			_, err := EncodeServerSession(s, 4096)
 			return err
 		})
+	}
+}
+
+func TestOlderClientOutboundRefusesUnsupportedFields(t *testing.T) {
+	f := ClientFormats{Session5: true, Caps11: true}
+	id := uint64(0)
+	for name, o := range map[string]cephmds.ClientOutbound{
+		"cap auths":      {Session: &cephmds.ClientSession{SupportedFeatures: ClientFeatures, CapAuths: []cephmds.CapAuth{{}}}},
+		"oldest TID":     {Session: &cephmds.ClientSession{SupportedFeatures: ClientFeatures, OldestClientTID: 17}},
+		"fscrypt auth":   {Caps: &cephmds.Caps{FscryptAuth: []byte{1}}},
+		"fscrypt file":   {Caps: &cephmds.Caps{FscryptFile: []byte{2}}},
+		"subvolume zero": {Caps: &cephmds.Caps{SubvolumeID: &id}},
+	} {
+		if _, err := currentFormats.EncodeClientOutbound(o, serverTestFeatures, 0); err != nil {
+			t.Fatal(name, "current client", err)
+		}
+		if got, err := f.EncodeClientOutbound(o, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) || !reflect.DeepEqual(got, message.Message{}) {
+			t.Fatal(name, got, err)
+		}
+	}
+	for _, bit := range []uint64{featureFlock, featureExportPeer} {
+		if _, err := f.EncodeServerCaps(cephmds.Caps{}, 0, serverTestFeatures&^bit, 0); !errors.Is(err, cephmds.ErrServerMessageVersion) {
+			t.Fatal("legacy caps without required feature", bit, err)
+		}
+	}
+	open := cephmds.ClientSession{Version: 7, SupportedFeatures: ClientFeatures}
+	if _, err := f.EncodeClientOutbound(cephmds.ClientOutbound{Session: &open}, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageVersion) {
+		t.Fatal("incompatible explicit session version", err)
 	}
 }

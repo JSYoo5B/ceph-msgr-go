@@ -194,7 +194,7 @@ func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 		if !jsonEqual(t, v.Decoded, receipts[name]) {
 			t.Fatal(name, "native receipt", string(v.Decoded))
 		}
-		got, err := EncodeClientOutbound(o, v.Features, 0)
+		got, err := currentFormats.EncodeClientOutbound(o, v.Features, 0)
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -212,7 +212,7 @@ func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 	}
 	withInline := grant
 	withInline.InlineData = []byte("dropped")
-	if _, err := EncodeServerCaps(withInline, 0, v.Features, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
+	if _, err := currentFormats.EncodeServerCaps(withInline, 0, v.Features, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	// The same bytes decode as a client's caps message on that session.
