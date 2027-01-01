@@ -47,7 +47,7 @@ func (c *fixtureCluster) prepareMDSCommands(ctx context.Context, out string) err
 	}
 	c.profile.mdsCommandsIdentity = "client." + name
 	return writeMDSFreshJSON(out, "mds-commands-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID,
 		"fs_name": s.name, "mds_gid": s.oracle.MDS.GID, "client_identity": c.profile.mdsCommandsIdentity,
 		"readonly_identity": s.oracle.ClientIdentity, "command_json": map[string]string{"version": mdsCommandVersionJSON, "invalid": mdsCommandInvalidJSON}, "input_hex": mdsCommandInputHex,
 	})
@@ -181,7 +181,7 @@ func (c *fixtureCluster) nativeMDSCommands(ctx context.Context, out string, fiel
 		return err
 	}
 	commandScope.lastRequestID = id
-	receipt := mdsNativeCommandResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: s.oracle.MDS.GID, Identity: action.identity, Command: action.command, Input: mdsCommandInputHex}
+	receipt := mdsNativeCommandResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name, MDSGID: s.oracle.MDS.GID, Identity: action.identity, Command: action.command, Input: mdsCommandInputHex}
 	defer func() {
 		if resultErr != nil {
 			receipt.Error = resultErr.Error()

@@ -60,7 +60,7 @@ func (c *fixtureCluster) mdsCephFSDataWriteTarget() error {
 		restarts = 1
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-data-target.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds": x.current, "adopted_restarts": restarts,
 	})
 }

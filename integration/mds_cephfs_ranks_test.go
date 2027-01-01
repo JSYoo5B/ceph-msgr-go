@@ -387,7 +387,7 @@ func (x *mdsCephFSRanksControl) request(ctx context.Context, action string, args
 	}
 	x.receipts = append(x.receipts, result)
 	o := x.oracle
-	if !testcluster.FixtureSource(result.Source) || result.Token != o.Token || result.RequestID <= x.last || result.Action != action || result.FSID != o.FSID || result.FSCID != o.FSCID ||
+	if result.Source == "" || result.Source != o.Source || result.Token != o.Token || result.RequestID <= x.last || result.Action != action || result.FSID != o.FSID || result.FSCID != o.FSCID ||
 		result.FSName != o.FSName || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS ranks receipt scope differs: %s", result.Error)
 	}
@@ -670,7 +670,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	sc.plan, sc.topo = sc.oracle.Plan, sc.oracle.Topology
 	_, tokenErr := hex.DecodeString(sc.oracle.Token)
 	fsName := sc.fresh.FSName
-	if !testcluster.FixtureSource(sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
+	if !sc.fresh.matchesSources(t, sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
 		sc.oracle.FSCID != sc.fresh.FSCID || sc.oracle.FSName != fsName || sc.identity != "client.mds-cephfs-ranks-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity ||
 		sc.oracle.NativeIdentity != "client.mds-cephfs-ranks-native-"+sc.oracle.Token || sc.oracle.ClientCaps["mon"] != "allow r" || sc.oracle.ClientCaps["mds"] != "allow rw fsname="+fsName ||
 		sc.oracle.ClientCaps["osd"] != "" || sc.oracle.NativeCaps["mds"] != "allow rwp fsname="+fsName || sc.oracle.NativeCaps["osd"] != "" ||
@@ -710,7 +710,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			OSDDials      uint32                         `json:"osd_dials"`
 			CaseMillis    map[string]int64               `json:"case_ms"`
 			ElapsedMillis int64                          `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, sc.oracle, sc.opens, sc.requests, sc.migrations, sc.takeover, sc.snapshots(), sc.facts, sc.pushes, sc.nativeControl.receipts, sc.dials.attempts(), sc.dials.OSD.Load(), sc.caseTimes,
+		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.opens, sc.requests, sc.migrations, sc.takeover, sc.snapshots(), sc.facts, sc.pushes, sc.nativeControl.receipts, sc.dials.attempts(), sc.dials.OSD.Load(), sc.caseTimes,
 			time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 12<<20 {
 			err = errors.New("MDS CephFS ranks evidence exceeds bound")

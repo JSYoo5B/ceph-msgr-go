@@ -319,7 +319,7 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	s.removeFilesystem = func(call context.Context) error { return removeOwnedFilesystem(call, c.cluster, s.name) }
 	c.mdsFresh = s
 	// Record names before the first mutation, including partial Start errors.
-	if err := writeMDSFreshJSON(out, "mds-fresh-owned.json", map[string]any{"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name}); err != nil {
+	if err := writeMDSFreshJSON(out, "mds-fresh-owned.json", map[string]any{"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name}); err != nil {
 		return err
 	}
 	s.fs, err = cephfs.Start(ctx, c.cluster, mdsFreshFilesystemConfig(c.profile, s.name))
@@ -514,7 +514,7 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 		Sessions   []cephfssession.Session `json:"sessions"`
 		Filesystem json.RawMessage         `json:"filesystem"`
 		FSDump     json.RawMessage         `json:"fs_dump"`
-	}{c.profile.release().Commit, s.token, id, current.FSID, current.FSCID, current.FSName, current.MDS.GID, current.MDS.Rank, gid, gids, presentIDs, present, sessions, current.Filesystem, current.FSDump}
+	}{c.profile.roleRelease(mdsCeph).Commit, s.token, id, current.FSID, current.FSCID, current.FSName, current.MDS.GID, current.MDS.Rank, gid, gids, presentIDs, present, sessions, current.Filesystem, current.FSDump}
 	if err := writeMDSFreshJSON(out, "mds-fresh-session-result.json", result); err != nil {
 		return err
 	}
@@ -592,7 +592,7 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 		return s.cleanupErr
 	}
 	s.cleanupAttempted = true
-	receipt := freshCleanup{Source: c.profile.release().Commit, Token: s.token, FSID: c.profile.fsid, FSName: s.name, FSCID: s.oracle.FSCID, MetadataPool: s.oracle.MetadataPool, DataPools: s.oracle.DataPools, Attempted: true, RemovePending: true}
+	receipt := freshCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSID: c.profile.fsid, FSName: s.name, FSCID: s.oracle.FSCID, MetadataPool: s.oracle.MetadataPool, DataPools: s.oracle.DataPools, Attempted: true, RemovePending: true}
 	if err := writeMDSFreshJSON(s.out, "mds-fresh-cleanup.json", receipt); err != nil {
 		s.cleanupErr = err
 		return err

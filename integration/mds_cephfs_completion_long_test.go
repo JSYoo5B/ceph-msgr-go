@@ -259,7 +259,7 @@ func (x *mdsCephFSCompletionControl) request(ctx context.Context, action string,
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if !testcluster.FixtureSource(result.Source) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS completion receipt scope differs: %s", result.Error)
 	}
@@ -565,7 +565,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 	// Quincy and Reef have no switch for async directory operations. The
 	// fixture requires it on every later release.
 	sc.asyncDirops, sc.hasAsyncSwitch = sc.oracle.BaselineConfig["mds_allow_async_dirops"]
-	if !testcluster.FixtureSource(sc.oracle.Source) || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
+	if !sc.fresh.matchesSources(t, sc.oracle.Source) || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
 		sc.oracle.FSCID != sc.fresh.FSCID || sc.oracle.FSName != fsName || sc.oracle.MDSGID != sc.fresh.MDS.GID || sc.fresh.MDS.Rank != 0 || sc.fresh.MDS.State != "up:active" ||
 		sc.identity != "client.mds-cephfs-completion-"+sc.oracle.Token || sc.oracle.ClientIdentity != sc.identity || sc.oracle.NativeIdentity != "client.mds-cephfs-completion-native-"+sc.oracle.Token ||
 		sc.oracle.ClientCaps["mon"] != "allow r" || sc.oracle.ClientCaps["mds"] != "allow rw fsname="+fsName || sc.oracle.ClientCaps["osd"] != "allow r tag cephfs data="+fsName ||
@@ -573,7 +573,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 		!slices.Equal(sc.plan.Children, []string{"lease", "replayed", "lost-file", "lost-dir", "fenced", "ro-file", "ro-dir", "snap", "deleg-plain", "deleg-grant", "deleg-held", "deleg-prime", "deleg-zero"}) ||
 		!slices.Equal(sc.plan.Grandchildren, []string{"lease/leased", "snap/snap-file"}) || sc.plan.Snapshot != "completion-"+sc.oracle.Token[:8] || sc.plan.ReconnectTimeout != "5" ||
 		payloadErr != nil || len(sc.payload) != 5000 || sc.oracle.DataPoolName != fsName+"-data" || sc.oracle.DataPool < 0 ||
-		!testcluster.FixtureSource(current.Source) || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != sc.fresh.MDS.GID || current.MDS.Nonce != sc.fresh.MDS.Nonce ||
+		current.Source != sc.oracle.Source || current.Token != sc.oracle.Token || current.Adopted != 0 || current.MDS.GID != sc.fresh.MDS.GID || current.MDS.Nonce != sc.fresh.MDS.Nonce ||
 		sc.oracle.BaselineConfig["ms_blackhole_client"] != "false" || sc.oracle.BaselineConfig["mds_early_reply"] != "true" || sc.oracle.BaselineConfig["mds_log_pause"] != "false" ||
 		sc.oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || sc.hasAsyncSwitch && sc.asyncDirops != "true" {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
@@ -612,7 +612,7 @@ func runCephFSCompletion(t *testing.T, extensions bool) {
 			Native       []nativeMDSCephFSCompletionReceipt `json:"native"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, sc.oracle, current, sc.requests, sc.leaseEv, sc.lostEv, sc.denyEv, sc.windowEv, sc.roEv, sc.snapEv, snapshots, sc.facts, sc.findings, sc.nativeControl.receipts, sc.caseTimes,
+		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, current, sc.requests, sc.leaseEv, sc.lostEv, sc.denyEv, sc.windowEv, sc.roEv, sc.snapEv, snapshots, sc.facts, sc.findings, sc.nativeControl.receipts, sc.caseTimes,
 			time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS completion evidence exceeds bound")

@@ -84,7 +84,7 @@ func readMDSCephFSTarget(dir string, fresh nativeMDSFresh) (nativeMDSCephFSTarge
 		return target, err
 	}
 	m := target.MDS
-	if !testcluster.FixtureSource(target.Source) || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
+	if target.Source != fresh.MDSSource || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
 		m.Name != fresh.MDS.Name || m.Rank != 0 || m.State != "up:active" || m.GID == 0 || m.Nonce == 0 || m.Endpoint == "" || target.Adopted < 0 || target.Adopted > 1 ||
 		target.Adopted == 0 && (m.GID != fresh.MDS.GID || m.Nonce != fresh.MDS.Nonce || m.Endpoint != fresh.MDS.Endpoint) ||
 		target.Adopted == 1 && (m.GID == fresh.MDS.GID || m.Nonce == fresh.MDS.Nonce) {
@@ -196,7 +196,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if !testcluster.FixtureSource(result.Source) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS recovery receipt scope differs: %s", result.Error)
 	}
@@ -817,7 +817,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	sc.payload, payloadErr = hex.DecodeString(sc.plan.FencedPayloadHex)
 	_, tokenErr := hex.DecodeString(sc.oracle.Token)
 	fsName := sc.fresh.FSName
-	if !testcluster.FixtureSource(sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
+	if !sc.fresh.matchesSources(t, sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
 		sc.oracle.FSCID != sc.fresh.FSCID || sc.oracle.FSName != fsName || sc.oracle.MDSGID != sc.fresh.MDS.GID || sc.fresh.MDS.Rank != 0 || sc.fresh.MDS.State != "up:active" ||
 		sc.identity != "client.mds-cephfs-recovery-"+sc.oracle.Token || sc.oracle.RecoveryIdentity != sc.identity ||
 		sc.oracle.RecoveryCaps["mon"] != "allow r" || sc.oracle.RecoveryCaps["mds"] != "allow rw fsname="+fsName || sc.oracle.RecoveryCaps["osd"] != "allow r tag cephfs data="+fsName ||
@@ -866,7 +866,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			Native       []nativeMDSCephFSReceipt   `json:"native"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{testcluster.FixtureRelease(t).Commit, sc.oracle, sc.current, sc.requests, sc.flushes, sc.fencing, sc.restart, sc.openR, snapshot(sc.agentR), snapshot(sc.agentR2), snapshot(sc.agentF), dialLog, sc.facts, sc.nativeControl.receipts, sc.caseTimes,
+		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.current, sc.requests, sc.flushes, sc.fencing, sc.restart, sc.openR, snapshot(sc.agentR), snapshot(sc.agentR2), snapshot(sc.agentF), dialLog, sc.facts, sc.nativeControl.receipts, sc.caseTimes,
 			time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS recovery evidence exceeds bound")
