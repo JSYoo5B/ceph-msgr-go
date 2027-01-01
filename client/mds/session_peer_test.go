@@ -114,7 +114,7 @@ func mdsOpenTestSession(t *testing.T, ctx context.Context, m *Connection, peer *
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true))
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -134,5 +134,16 @@ func mdsWaitState(t *testing.T, s *Session, state SessionState) {
 			t.Fatalf("session state = %d, want %d", s.Status().State, state)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+func awaitSessionOpen(t *testing.T, ctx context.Context, pending <-chan mdsSessionOpenResult) mdsSessionOpenResult {
+	t.Helper()
+	select {
+	case result := <-pending:
+		return result
+	case <-ctx.Done():
+		t.Fatal("waiting for MDS session open", ctx.Err())
+		return mdsSessionOpenResult{}
 	}
 }

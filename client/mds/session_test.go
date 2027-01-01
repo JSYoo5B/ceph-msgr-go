@@ -48,7 +48,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 		t.Fatal("second session on one connection", err)
 	}
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true))
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -130,7 +130,7 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(mdsproto.SessionReject, 0, map[string]string{"error_string": "blocklisted (blacklisted)"}, mdsproto.SessionFlagBlocklisted, false))
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	var rejected *SessionRejectedError
 	if got.session != nil || !errors.As(got.err, &rejected) || rejected.Reason != "blocklisted (blacklisted)" || !rejected.Blocklisted || rejected.Flags != 1 {
 		t.Fatal("reject", got.err)
@@ -138,14 +138,14 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	pending = mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionReply(mdsproto.SessionReject, 0))
-	got = <-pending
+	got = awaitSessionOpen(t, ctx, pending)
 	if !errors.As(got.err, &rejected) || rejected.Reason != "" || rejected.Blocklisted {
 		t.Fatal("head-only reject", got.err)
 	}
 	pending = mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionReply(cephmds.SessionClose, 0))
-	if got = <-pending; got.session != nil || !errors.Is(got.err, ErrSessionClosed) {
+	if got = awaitSessionOpen(t, ctx, pending); got.session != nil || !errors.Is(got.err, ErrSessionClosed) {
 		t.Fatal("close before open", got.err)
 	}
 	// Confirmed refusals leave no unresolved state; the connection stays usable.
@@ -159,7 +159,7 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	pending := mdsStartSession(m, short, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	cancel()
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	var unknown *messenger.OutcomeUnknownError
 	if got.session == nil || !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.session.Status().State != SessionOpening {
 		t.Fatal("canceled open must return the opening handle", got)
@@ -255,30 +255,29 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 }
 
 func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
-	for name, send := range map[string][]message.Message{
-		"recall before open": {mdsSessionReply(cephmds.SessionRecallState, 0)},
-		"flush before open":  {mdsSessionReply(cephmds.SessionFlushMessage, 0)},
-		"renew before open":  {mdsSessionReply(cephmds.SessionRenewCaps, 1)},
-		"stale before open":  {mdsSessionReply(cephmds.SessionStale, 0)},
-		"client operation":   {mdsSessionReply(cephmds.SessionRequestOpen, 0)},
-		"unknown operation":  {mdsSessionReply(99, 0)},
-		"malformed":          {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(cephmds.SessionOpen, 0).Data}},
-		"capability":         {{Type: ceph.ClientCapsMessage, Version: 1, CompatVersion: 1}},
+	for _, tc := range []struct {
+		name   string
+		push   message.Message
+		want   error
+		detail string
+	}{
+		{"recall before open", mdsSessionReply(cephmds.SessionRecallState, 0), message.ErrFrame, "session control before OPEN"},
+		{"flush before open", mdsSessionReply(cephmds.SessionFlushMessage, 0), message.ErrFrame, "session control before OPEN"},
+		{"renew before open", mdsSessionReply(cephmds.SessionRenewCaps, 1), message.ErrFrame, "RENEWCAPS before OPEN"},
+		{"stale before open", mdsSessionReply(cephmds.SessionStale, 0), message.ErrFrame, "STALE before OPEN"},
+		{"client operation", mdsSessionReply(cephmds.SessionRequestOpen, 0), message.ErrFrame, "unexpected MDS session operation"},
+		{"unknown operation", mdsSessionReply(99, 0), message.ErrFrame, "unexpected MDS session operation"},
+		{"malformed", message.Message{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(cephmds.SessionOpen, 0).Data}, message.ErrFrame, "invalid MDS session message"},
+		{"capability", message.Message{Type: ceph.ClientCapsMessage, Version: 1, CompatVersion: 1}, ceph.ErrFeatures, "unsupported MDS message"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			_, m, peer, ctx, _ := mdsTestOpen(t)
 			peer.sessions.Store(true)
 			pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
-			peer.next(t)
-			for _, message := range send {
-				peer.send(t, message)
-			}
-			got := <-pending
-			want := message.ErrFrame
-			if name == "capability" {
-				want = ceph.ErrFeatures
-			}
-			if got.session != nil || !errors.Is(got.err, want) {
+			mdsSessionNext(t, peer, cephmds.SessionRequestOpen)
+			peer.send(t, tc.push)
+			got := awaitSessionOpen(t, ctx, pending)
+			if got.session != nil || !errors.Is(got.err, tc.want) || !strings.Contains(got.err.Error(), tc.detail) {
 				t.Fatal("protocol violation", got.err)
 			}
 			select {
@@ -296,7 +295,11 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour, MaxEvents: 1})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
-	s := (<-pending).session
+	opened := awaitSessionOpen(t, ctx, pending)
+	if opened.err != nil {
+		t.Fatal(opened.err)
+	}
+	s := opened.session
 	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
 	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
 	select {
@@ -394,7 +397,7 @@ func TestMDSOpenLossAfterRequestFencesAddress(t *testing.T) {
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	_ = peer.conn.Close()
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	var unknown *messenger.OutcomeUnknownError
 	if got.session != nil || !errors.As(got.err, &unknown) || !errors.Is(got.err, m.session.Err()) {
 		t.Fatal("queued OPEN lost its transport cause or uncertainty", got.err)
@@ -419,7 +422,7 @@ func waitOpenDuringClose(t *testing.T, admit bool) {
 	pending := mdsStartSession(m, short, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	cancel()
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	if got.session == nil || got.session.Status().State != SessionOpening {
 		t.Fatal(got.err)
 	}
@@ -482,7 +485,7 @@ func TestSessionControlLimits(t *testing.T) {
 	profile := clienttest.Profile(20)
 	profile.CephFS &^= 1 << ceph.CephFSFeatureLuminous
 	p.send(t, sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, profile))
-	got := <-pending
+	got := awaitSessionOpen(t, ctx, pending)
 	if got.err != nil {
 		t.Fatal(got.err)
 	}

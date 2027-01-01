@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,7 +71,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, typ := range []uint16{0x2b, 0x62} {
+	for _, typ := range []uint16{ceph.OSDOpReplyMessage, ceph.TellCommandReplyMessage} {
 		for _, pair := range [][2]*HeartbeatSession{{server, client}, {client, server}} {
 			raw := message.Message{Type: typ, Version: 1, CompatVersion: 1, Transaction: 17, Front: []byte("raw")}
 			if err := pair[0].peer.send(daemontest.Bounded(t), raw); err != nil {
@@ -160,22 +161,31 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
 	address := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6802")}}
-	for name, options := range map[string]HeartbeatListenerOptions{
-		"no channel":   {Addresses: address},
-		"no addresses": {Channel: HeartbeatFront},
-		"timeouts":     {Channel: HeartbeatFront, Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second},
-		"pending":      {Channel: HeartbeatFront, Addresses: address, MaxPeers: 1, MaxPendingPeers: 2},
+	for _, tc := range []struct {
+		name    string
+		options HeartbeatListenerOptions
+		want    string
+	}{
+		{"no channel", HeartbeatListenerOptions{Addresses: address}, "unknown heartbeat channel"},
+		{"no addresses", HeartbeatListenerOptions{Channel: HeartbeatFront}, "address vector needs 1 to 16 addresses"},
+		{"timeouts", HeartbeatListenerOptions{Channel: HeartbeatFront, Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second}, "invalid listener timeouts"},
+		{"pending", HeartbeatListenerOptions{Channel: HeartbeatFront, Addresses: address, MaxPeers: 1, MaxPendingPeers: 2}, "MaxPendingPeers must be between 1 and MaxPeers"},
 	} {
+		options := tc.options
 		bound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
 		options.Listener = bound
-		if _, err := o.ListenHeartbeat(options); err == nil {
-			t.Fatal(name, "accepted")
+		if l, err := o.ListenHeartbeat(options); l != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			_ = bound.Close()
+			t.Fatal(tc.name, err, "want", tc.want)
 		}
-		if _, err := bound.Accept(); err == nil {
-			t.Fatal(name, "left the listener open")
+		// A missed close must fail instead of hanging in Accept.
+		_ = bound.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second))
+		if _, err := bound.Accept(); !errors.Is(err, net.ErrClosed) {
+			_ = bound.Close()
+			t.Fatal(tc.name, "listener after refusal", err)
 		}
 	}
 }

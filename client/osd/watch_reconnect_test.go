@@ -243,9 +243,22 @@ func TestOSDWatchReconnectFencesOldSessionAndPreservesAcceptedEvents(t *testing.
 	if err != nil || newEvent.NotifyID != 92 || newEvent.SessionGeneration != next.generation || newEvent.Source.ID != 1 || !bytes.Equal(newEvent.Payload, []byte{0, 255}) {
 		t.Fatal("new-source event identity lost", newEvent, err)
 	}
-	if _, err := got.watch.Acknowledge(ctx, 11, oldEvent, nil); err == nil {
-		t.Fatal("old-generation event acknowledged through new owner")
+	for name, event := range map[string]WatchEvent{
+		"old owner": oldEvent, "wrong source": newEvent, "wrong generation": newEvent, "wrong identity": newEvent,
+	} {
+		switch name {
+		case "wrong source":
+			event.Source = oldEvent.Source
+		case "wrong generation":
+			event.SessionGeneration = oldEvent.SessionGeneration
+		case "wrong identity":
+			event.GlobalID++
+		}
+		if reply, err := got.watch.Acknowledge(ctx, 11, event, nil); !errors.Is(err, cephosd.ErrRequest) || reply.Submission != (Submission{}) {
+			t.Fatal(name, "acknowledgement", reply.Submission, err)
+		}
 	}
+	nextPeer.requireNoRequest(t, next)
 	if w, r, e := old.ReconnectWatch(ctx, got.watch, watchTestRoute()); w != nil || r.Submission != (Submission{}) || !errors.Is(e, ErrWatchReconnect) {
 		t.Fatal("cookie returned to an already-used physical session", e)
 	}

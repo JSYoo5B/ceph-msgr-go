@@ -115,21 +115,27 @@ func dialOSDWithLimit(t *testing.T, f *daemontest.FakeMon, id string, limit uint
 
 func TestDialOSDDaemonRefusesInvalidIdentities(t *testing.T) {
 	key, _ := clienttest.CredentialKey(t)
-	for name, options := range map[string]Options{
-		"not an OSD":       {Identity: "mgr.x", PublicAddresses: testOSDPublic},
-		"leading zero":     {Identity: "osd.07", PublicAddresses: testOSDPublic},
-		"negative":         {Identity: "osd.-1", PublicAddresses: testOSDPublic},
-		"no address":       {Identity: "osd.1"},
-		"blank address":    {Identity: "osd.1", PublicAddresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}},
-		"bad address type": {Identity: "osd.1", PublicAddresses: []ceph.Address{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}},
+	base := Options{Monitors: []string{daemontest.FakeMonEndpoint}, Key: key}
+	for _, tc := range []struct {
+		name, identity string
+		addresses      []ceph.Address
+		want           string
+	}{
+		{"not an OSD", "mgr.x", testOSDPublic, "identity must be osd.<id>"},
+		{"leading zero", "osd.07", testOSDPublic, "identity must be osd.<id>"},
+		{"negative", "osd.-1", testOSDPublic, "identity must be osd.<id>"},
+		{"no address", "osd.1", nil, "address vector needs 1 to 16 addresses"},
+		{"blank address", "osd.1", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}, "address needs type 1 or 2 and a specific endpoint"},
+		{"bad address type", "osd.1", []ceph.Address{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}, "address needs type 1 or 2 and a specific endpoint"},
 	} {
-		options.Monitors, options.Key = []string{daemontest.FakeMonEndpoint}, key
+		options := base
+		options.Identity, options.PublicAddresses = tc.identity, tc.addresses
 		options.DialContext = func(context.Context, string, string) (net.Conn, error) {
-			t.Fatal(name, "dialed")
-			return nil, nil
+			t.Error(tc.name, "dialed")
+			return nil, errors.New("unexpected dial")
 		}
-		if _, err := Dial(context.Background(), options); err == nil {
-			t.Fatal(name, "accepted")
+		if d, err := Dial(daemontest.Bounded(t), options); d != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(tc.name, err, "want", tc.want)
 		}
 	}
 }

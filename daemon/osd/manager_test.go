@@ -72,7 +72,11 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-stale.Done()
+	select {
+	case <-stale.Done():
+	case <-daemontest.Bounded(t).Done():
+		t.Fatal("wrong-ID MGR connection remained open")
+	}
 	s, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: manager.Identity().GlobalID, Addresses: addresses})
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +173,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 // not change the fallback.
 func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	f := newFakeOSDMon(t, "3", "3")
+	refused := errors.New("refused")
 	addresses := []ceph.Address{
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.6:6800")},
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")},
@@ -188,15 +193,15 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 			dialed = append(dialed, endpoint)
 			mu.Unlock()
 			addresses[1].Endpoint = netip.MustParseAddrPort("192.0.2.8:6800")
-			return nil, errors.New("refused")
+			return nil, refused
 		}}
 	o, err := Dial(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = o.Close() })
-	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); err == nil {
-		t.Fatal("MGR session over refused addresses")
+	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); !errors.Is(err, refused) {
+		t.Fatal("MGR dial cause", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
