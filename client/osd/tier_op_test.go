@@ -112,10 +112,6 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 					switch name {
 					case "flags", "with-reference", "compound":
 						want = cephosd.ErrOperation
-					case "erasure":
-						if profile.RequestV9() {
-							want = cephosd.ErrOperation
-						}
 					}
 					requirePreflightRefusal(t, o, r, edit, want)
 				})

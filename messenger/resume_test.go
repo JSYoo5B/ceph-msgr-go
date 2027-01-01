@@ -66,7 +66,7 @@ func TestResumeScriptObservesUnexpectedClientIdent(t *testing.T) {
 }
 
 func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
-	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: testFeatures, GlobalID: 42}
+	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: testFeatures, peerSupported: ^uint64(0), GlobalID: 42}
 	nativeWait := messengertest.NativeWaitFrame(t)
 	for name, tc := range map[string]struct {
 		answers []func(reconnectFields) (transport.Tag, []byte)
@@ -166,7 +166,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.check(t, seen)
-			if tr.PeerSequence != tc.peer || tr.Resume.ConnectSeq != 6 || tr.Resume.GlobalSeq != 501 || tr.GlobalID != 42 || tr.Features != testFeatures {
+			if tr.PeerSequence != tc.peer || tr.Resume.ConnectSeq != 6 || tr.Resume.GlobalSeq != 501 || tr.GlobalID != 42 || tr.Features != testFeatures || tr.PeerSupported() != ^uint64(0) {
 				t.Fatal("resumed transport", tr.PeerSequence, tr.Resume)
 			}
 			// The peer's RETRY_GLOBAL moved the client instance, not only

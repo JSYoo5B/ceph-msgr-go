@@ -134,9 +134,8 @@ func TestQuincySessionEndsAfterFlags(t *testing.T) {
 	if !reflect.DeepEqual(got, want) || got.Flags != cephmds.SessionFlagBlocklisted {
 		t.Fatalf("v5 = %+v, want %+v", got, want)
 	}
-	// The MDS role does not serve clients that write this version.
-	if _, _, err := DecodeClientInbound(open(5, full[:end]), serverTestFeatures, 0); err == nil {
-		t.Error("MDS role accepted version 5")
+	if in, known, err := DecodeClientInbound(open(5, full[:end]), serverTestFeatures, 0); !known || err != nil || !reflect.DeepEqual(in.Session, &want) {
+		t.Fatalf("accepting MDS: %+v %v", in.Session, err)
 	}
 	for name, m := range map[string]message.Message{"truncated": open(5, full[:end-1]), "trailing": open(5, full[:end+1]), "version 7 fields": open(5, full), "5 as 7": open(7, full[:end])} {
 		if _, err := DecodeClientSession(m, 0); err == nil {

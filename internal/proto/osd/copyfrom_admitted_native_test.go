@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,8 +115,7 @@ func copyFromAdmittedRequest(i int) Request {
 // source-read copy flags, read flags with truncate, truncate with a
 // SETXATTR/RMXATTR suffix under a write SnapContext and an erasure-coded shard
 // in spg_t) and, for the three shapes copy-from-native.json lacks, a v6
-// request. The v9 shard vector is retained as a codec fact for a request the
-// Go v9 codec refuses with ErrRequest: that profile is replicated only. Each is a fresh native ObjectOperation and MOSDOp of Ceph v20.2.4
+// request. Each is a fresh native ObjectOperation and MOSDOp of Ceph v20.2.4
 // through one canonical Message::encode, decoded into a separate object.
 //
 // The flagless COPY_FROM2 vectors keep the documented difference of
@@ -201,13 +199,6 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
 				case 9:
 					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
-				}
-				if version == 9 && shape.shard >= 0 {
-					// Retained codec fact: the v9 profile is replicated only.
-					if !errors.Is(err, ErrRequest) || len(got.Front) != 0 {
-						t.Fatal("the v9 codec encoded an erasure-coded shard", err)
-					}
-					return
 				}
 				if err != nil {
 					t.Fatal(err)

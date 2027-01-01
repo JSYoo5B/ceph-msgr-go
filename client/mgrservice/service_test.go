@@ -148,6 +148,9 @@ func testServiceRegistration(t *testing.T, mon, manager byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := svc.PeerSupported(); got != clienttest.Profile(manager).Supported {
+		t.Fatalf("service peer features %#x", got)
+	}
 	wantOpen, _ := mgr.MgrOpen("svc", "d1", map[string]string{"zone": "a"}, map[string]string{"state": "up"})
 	opens := peerMGR.messages(ceph.MgrOpenMessage)
 	if len(opens) != 1 || !bytes.Equal(opens[0].Front, wantOpen.Front) || opens[0].Version != 3 {

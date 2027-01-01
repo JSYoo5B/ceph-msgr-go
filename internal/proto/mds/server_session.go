@@ -11,12 +11,13 @@ import (
 )
 
 // MClientSession at an accepting MDS. The class writes ceph_mds_session_head
-// and, unless metadata and supported_features are both empty, the v7
+// and, unless metadata and supported_features are both empty, an extended
 // trailer: metadata (std::map, so keys ascend), supported_features and the
 // metric spec's metric_flags (feature_bitset_t: a u32 byte length that is a
-// multiple of 8, then little-endian 64-bit blocks), flags, cap_auths
+// multiple of 8, then little-endian 64-bit blocks), then flags. Version 5
+// ends here. Version 7 continues with cap_auths
 // (MDSCapAuth 1/1 around MDSCapMatch 1/1) and oldest_client_tid. A stock
-// client's REQUEST_OPEN carries metadata (7) and its other operations
+// client's REQUEST_OPEN carries metadata (5 or 7) and its other operations
 // neither (1); a stock MDS's OPEN replies set supported_features, the metric
 // spec and cap_auths (7), a REJECT carries an error_string in metadata (7)
 // or nothing (1), and RENEWCAPS, RECALL_STATE, STALE, FLUSHMSG, CLOSE and
@@ -37,6 +38,9 @@ func bitsetEmpty(raw []byte) bool {
 func sessionVersion(s cephmds.ClientSession) uint16 {
 	if len(s.Metadata) == 0 && bitsetEmpty(s.SupportedFeatures) {
 		return 1
+	}
+	if s.Version == 5 {
+		return 5
 	}
 	return 7
 }
@@ -62,6 +66,9 @@ func checkSession(s cephmds.ClientSession) error {
 			return serverContent("MClientSession header version 1 would drop its v7 fields")
 		}
 		return nil
+	}
+	if version == 5 && (len(s.CapAuths) != 0 || s.OldestClientTID != 0 && s.OldestClientTID != NoOldestClientTID) {
+		return serverContent("MClientSession 5 cannot carry cap auths or oldest client TID")
 	}
 	if uint32(len(s.Metadata)) > MaxSessionMetadata || uint32(len(s.CapAuths)) > MaxSessionCapAuths {
 		return serverContent("%d metadata entries, %d cap auths", len(s.Metadata), len(s.CapAuths))
@@ -93,7 +100,11 @@ func sessionFrontSize(s cephmds.ClientSession) uint64 {
 	}
 	size += 4 + uint64(len(s.SupportedFeatures))
 	size += 6 + 4 + uint64(len(s.MetricFlags)) // metric spec struct
-	size += 4 + 4                              // flags, cap_auths count
+	size += 4                                  // flags
+	if s.Version == 5 {
+		return size
+	}
+	size += 4 // cap_auths count
 	for _, auth := range s.CapAuths {
 		// MDSCapAuth struct around the MDSCapMatch struct: uid, gids,
 		// path, fs_name, root_squash; then readable and writeable.
@@ -119,6 +130,9 @@ func encodeSessionFront(s cephmds.ClientSession) []byte {
 	metric.Bytes(s.MetricFlags)
 	e.Struct(1, 1, metric.Data)
 	e.U32(s.Flags)
+	if s.Version == 5 {
+		return e.Data
+	}
 	e.U32(uint32(len(s.CapAuths)))
 	for _, auth := range s.CapAuths {
 		match := wire.Encoder{}
@@ -142,7 +156,8 @@ func encodeSessionFront(s cephmds.ClientSession) []byte {
 
 // EncodeServerSession builds the MClientSession an MDS sends a client:
 // header 1/1 when s has neither metadata nor (non-zero) supported features,
-// 7/1 otherwise, as encode_payload selects. s.Version may be 0 (selected) or
+// 5/1 when explicitly selected for extended content, 7/1 otherwise.
+// Version 5 refuses cap auths and a non-default oldest TID. s.Version may be 0 or
 // must equal the selected version. A version-1 message carries no v7 field,
 // so supported or metric features, flags, cap auths or an oldest client TID
 // other than 0 or NoOldestClientTID are refused there with
@@ -161,28 +176,25 @@ func EncodeServerSession(s cephmds.ClientSession, limit uint32) (message.Message
 	return serverMessage(message.Message{Type: ceph.ClientSessionMessage, Version: sessionVersion(s), CompatVersion: 1, Front: encodeSessionFront(s)}, limit)
 }
 
-// decodeServerSession decodes a client's MClientSession: header 1/1 or 7/1,
+// decodeServerSession decodes a client's MClientSession: header 1/1, 5/1 or 7/1,
 // the version matching the content as the pinned encoder selects it.
 // Metadata keys must ascend and bitsets be whole blocks, so an admitted
 // front re-encodes to the same bytes. Version is the header version; a
 // version-1 message has OldestClientTID NoOldestClientTID as the native
 // default. Empty metadata, bitsets and cap auths are nil.
 func decodeServerSession(m message.Message, limit uint32) (cephmds.ClientSession, error) {
-	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientSessionMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{1, 1}, {7, 1}}}); err != nil {
+	if err := serverEnvelope(m, envelopeSpec{typ: ceph.ClientSessionMessage, limit: limit, middle: false, data: false, versions: [][2]uint16{{1, 1}, {5, 1}, {7, 1}}}); err != nil {
 		return cephmds.ClientSession{}, err
 	}
 	s, err := DecodeClientSession(m, limit)
 	if err != nil {
 		return cephmds.ClientSession{}, serverDecoded(err)
 	}
-	if sessionVersion(s) != m.Version {
-		return cephmds.ClientSession{}, serverVersion("MClientSession content selects header version %d, not %d", sessionVersion(s), m.Version)
-	}
 	if err := checkSession(s); err != nil {
 		return cephmds.ClientSession{}, err
 	}
 	if !bytes.Equal(encodeSessionFront(s), m.Front) {
-		return cephmds.ClientSession{}, serverContent("MClientSession metadata keys do not ascend")
+		return cephmds.ClientSession{}, serverContent("noncanonical MClientSession encoding")
 	}
 	if len(s.Metadata) == 0 {
 		s.Metadata = nil

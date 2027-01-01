@@ -48,7 +48,8 @@ constexpr auto write_decoder_receipt =
 ceph::ref_t<MOSDOp> request(const std::string& kind) {
  ObjectOperation op;
  const bool writes = kind == "mutation" || kind == "snapshot";
- if (kind == "read") { op.stat(nullptr, nullptr, nullptr); op.read(2, 4, nullptr, nullptr, nullptr); }
+ if (kind == "ec") { op.read(2, 4, nullptr, nullptr, nullptr); }
+ else if (kind == "read") { op.stat(nullptr, nullptr, nullptr); op.read(2, 4, nullptr, nullptr, nullptr); }
  else if (kind == "mutation") { op.create(true); auto data = value(std::string("\x00\xff" "A\n",4)); op.write(2, data); }
  else if (kind == "snapshot") { auto data = value("snap"); op.write_full(data); }
  else if (kind == "checksum") { ceph::buffer::list seed; encode(uint32_t(0xffffffffU),seed); op.checksum(CEPH_OSD_CHECKSUM_OP_TYPE_CRC32C,seed,2,8,4,static_cast<ceph::buffer::list*>(nullptr),nullptr,nullptr); }
@@ -57,7 +58,7 @@ ceph::ref_t<MOSDOp> request(const std::string& kind) {
  const bool listing=kind=="pgnls";
  const hobject_t object(object_t(listing?"":"v9-codec"),listing?"":"route-key",CEPH_NOSNAP,
                         listing?0x44:0x11223344,7,"tenant");
- spg_t pg(pg_t(0x44,7),shard_id_t(-1));
+ spg_t pg(pg_t(0x44,7),shard_id_t(kind == "ec" ? 2 : -1));
  int flags=CEPH_OSD_FLAG_ONDISK | CEPH_OSD_FLAG_RETURNVEC;
  flags |= writes ? CEPH_OSD_FLAG_WRITE : CEPH_OSD_FLAG_READ;
  if (kind == "snapshot") flags |= CEPH_OSD_FLAG_ORDERSNAP;
@@ -130,10 +131,12 @@ void verify_feature_selection(const std::filesystem::path& root) {
 
 int main(int argc,char** argv) {
  try {
-  if (argc != 2) throw std::runtime_error("usage: native-v9-encoder OUTPUT_DIR");
+  const bool ec = argc == 3 && std::string_view(argv[2]) == "--ec";
+  if (argc != 2 && !ec) throw std::runtime_error("usage: native-v9-encoder OUTPUT_DIR [--ec]");
   const std::filesystem::path root(argv[1]); std::filesystem::create_directories(root);
   verify_feature_selection(root);
-  for (const auto& kind : {"read","mutation","snapshot","checksum","pgnls"}) {
+  for (const auto& kind : {"read","mutation","snapshot","checksum","pgnls","ec"}) {
+   if ((std::string_view(kind) == "ec") != ec) continue;
    const std::string name=std::string("request-v9-native-")+kind;
    auto req=request(kind); emit(root,name,*req); decode_request(root,name,*req);
   }

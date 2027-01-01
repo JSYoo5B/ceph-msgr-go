@@ -87,10 +87,6 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				switch name {
 				case "nonzero-offset", "failok", "compound", "without-reference":
 					want = cephosd.ErrOperation
-				case "erasure":
-					if profile.RequestV9() {
-						want = cephosd.ErrOperation
-					}
 				}
 				requirePreflightRefusal(t, o, r, edit, want)
 			})

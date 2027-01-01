@@ -52,8 +52,14 @@ func TestBeaconRoundTripsWithAndWithoutSysInfo(t *testing.T) {
 			t.Fatalf("state %d: %+v != %+v", state, got, b)
 		}
 		// The boot beacon carries a sys_info map the standby one has not.
-		other := testBeacon(cephmds.StateBoot + cephmds.StateStandby - state)
-		om, _ := EncodeBeacon(other, 0)
+		other := cephmds.StateBoot
+		if state == cephmds.StateBoot {
+			other = cephmds.StateStandby
+		}
+		om, err := EncodeBeacon(testBeacon(other), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if (state == cephmds.StateBoot) != (len(m.Front) > len(om.Front)) {
 			t.Fatalf("sys_info presence in state %d", state)
 		}
@@ -128,8 +134,8 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 		}
 	}
 	for n := range len(m.Front) {
-		if _, err := DecodeBeacon(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); err == nil {
-			t.Fatalf("truncation at %d accepted", n)
+		if _, err := DecodeBeacon(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); !errors.Is(err, message.ErrFrame) {
+			t.Fatalf("truncation at %d: want frame error, got %v", n, err)
 		}
 	}
 	if _, err := DecodeBeacon(m, 64); !errors.Is(err, wire.ErrLimit) {

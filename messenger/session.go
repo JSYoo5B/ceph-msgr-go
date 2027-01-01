@@ -205,6 +205,7 @@ type Config struct {
 // negotiated transport. Call Start to begin processing and Fail to shut down.
 type Session struct {
 	transport      *Transport
+	peerSupported  uint64
 	config         Config
 	mu             sync.Mutex
 	pending        map[uint64]*request
@@ -280,7 +281,7 @@ func New(t *Transport, config Config) *Session {
 	}
 	config.Replies = nil
 	s := &Session{
-		transport: t, config: config, replies: replies, replyTypes: replyTypes,
+		transport: t, peerSupported: t.PeerSupported(), config: config, replies: replies, replyTypes: replyTypes,
 		pending: make(map[uint64]*request), lastReceive: activityClock{base: time.Now()},
 		queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1),
 		done: make(chan struct{}), cleanupDone: make(chan struct{}), resumeState: t.Resume,
@@ -290,6 +291,10 @@ func New(t *Transport, config Config) *Session {
 	}
 	return s
 }
+
+// PeerSupported returns the full Messenger mask advertised at identification.
+// It stays fixed across transport resumes and after shutdown.
+func (s *Session) PeerSupported() uint64 { return s.peerSupported }
 
 // Resumes counts successful stateful transport resumes.
 func (s *Session) Resumes() uint64 { return s.resumes.Load() }

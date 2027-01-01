@@ -101,7 +101,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 					_ = tr.Conn.Close()
 				}
 				if tc.accept {
-					if err != nil || tr == nil || tr.Features != advertised&tc.supported {
+					if err != nil || tr == nil || tr.PeerSupported() != tc.supported || tr.Features != advertised&tc.supported {
 						t.Fatal("fixed v9 admission failed", err)
 					}
 				} else if tr != nil || !errors.Is(err, ceph.ErrFeatures) {

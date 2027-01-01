@@ -6,30 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
-
-type mdsServerVector struct {
-	Type     uint16          `json:"type"`
-	Version  uint16          `json:"version"`
-	Compat   uint16          `json:"compat"`
-	Priority uint16          `json:"priority"`
-	TID      uint64          `json:"tid"`
-	Features uint64          `json:"features"`
-	Header   string          `json:"header_hex"`
-	Front    string          `json:"front_hex"`
-	Middle   string          `json:"middle_hex"`
-	Data     string          `json:"data_hex"`
-	Decoded  json.RawMessage `json:"decoded"`
-}
 
 // mdsServerVectors loads testdata/mds-server-native-provenance.json: client
 // traffic an accepting MDS exchanges that the CLIENT-side vectors do not
@@ -47,55 +30,20 @@ type mdsServerVector struct {
 // Headers are an
 // offline MessageFrame projection (sequence 1, ACK 3), not a ProtocolV2
 // capture.
-func mdsServerVectors(t *testing.T) map[string]mdsServerVector {
+func mdsServerVectors(t *testing.T) map[string]mdsVector {
 	t.Helper()
-	var proof struct {
-		Commit       string                     `json:"ceph_commit"`
-		Image        string                     `json:"image"`
-		Architecture string                     `json:"build_architecture"`
-		Wrapper      string                     `json:"wrapper_sha256"`
-		Driver       string                     `json:"build_driver_sha256"`
-		Bootstrap    map[string]string          `json:"bootstrap_sources_sha256"`
-		Canonical    bool                       `json:"canonical_message_encode_verified"`
-		Decoder      bool                       `json:"native_payload_decoder_verified"`
-		Loader       bool                       `json:"matching_native_loader_verified"`
-		Fixtures     map[string]mdsServerVector `json:"fixtures"`
-	}
-	raw, err := os.ReadFile("testdata/mds-server-native-provenance.json")
-	if err != nil || json.Unmarshal(raw, &proof) != nil {
-		t.Fatal("native provenance", err)
-	}
-	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
-		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 8 {
-		t.Fatal("pinned native provenance missing")
-	}
-	producers := map[string]string{"mds_server_native_encoder.cc": proof.Wrapper, "mds_server_native_encoder.py": proof.Driver}
-	for _, path := range prototest.EncoderInputs {
-		producers[path] = proof.Bootstrap[path]
-	}
-	for path, want := range producers {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
-			t.Fatal("producer differs from retained proof", path)
-		}
-	}
-	return proof.Fixtures
+	return daemonVectors(t, "tentacle", "server", 8)
 }
 
 // nativeServerMessage frames a vector and checks its envelope against the
 // proof's shape: type, versions, priority, TID, sequence 1 and ACK 3.
-func nativeServerMessage(t *testing.T, vectors map[string]mdsServerVector, name string) (message.Message, mdsServerVector) {
+func nativeServerMessage(t *testing.T, vectors map[string]mdsVector, name string) (message.Message, mdsVector) {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
 		t.Fatal("missing native vector", name)
 	}
-	header := mdsRoleHex(t, v.Header)
-	m, err := message.Decode([][]byte{header, mdsRoleHex(t, v.Front), mdsRoleHex(t, v.Middle), mdsRoleHex(t, v.Data)})
-	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat || m.Priority != v.Priority ||
-		m.Transaction != v.TID || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(header, m.Segments()[0]) {
-		t.Fatal("native envelope", name, m, err)
-	}
+	m, _ := v.frame(t, name)
 	return m, v
 }
 
@@ -247,7 +195,7 @@ func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 		if !jsonEqual(t, v.Decoded, receipts[name]) {
 			t.Fatal(name, "native receipt", string(v.Decoded))
 		}
-		got, err := EncodeClientOutbound(o, v.Features, 0)
+		got, err := currentFormats.EncodeClientOutbound(o, v.Features, 0)
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -265,7 +213,7 @@ func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 	}
 	withInline := grant
 	withInline.InlineData = []byte("dropped")
-	if _, err := EncodeServerCaps(withInline, 0, v.Features, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
+	if _, err := currentFormats.EncodeServerCaps(withInline, 0, v.Features, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	// The same bytes decode as a client's caps message on that session.

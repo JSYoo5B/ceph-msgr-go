@@ -4,9 +4,9 @@
 // # Umbrella v21.2.2
 //
 // The MDS continues to require Tentacle or newer on its MON channel. The
-// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 1/1
-// is supported. A 2/2 header (dirty remote dirfrag flag) is rejected
-// and ends the peer session. MMDSMetrics keeps header 1/1. For nested
+// client port admits MClientCaps 11/1 through 13/1. Every Umbrella MMDSScrub
+// uses 2/2. The role accepts both 1/1 and 2/2 and preserves the flags.
+// MMDSMetrics keeps header 1/1. For nested
 // metrics_message_t versions 1 through 3 with compat 1, the receiver reads
 // the sequence, rank and client map and skips appended subvolume and rank
 // metrics. The sender writes the 1/1 body.
@@ -316,24 +316,21 @@
 // Decision (versions), as for the OSD role: for each message and session the
 // library admits, and its encoders write, the header versions a pinned
 // Tentacle encoder writes for that session's negotiated features and content,
-// plus the Umbrella MClientCaps form below. Other versions inside the compat
-// range are refused with a dedicated cause and need no positive vector.
+// plus the client and rank variants below. Earlier CephFS client layouts
+// were determined from v17.2.8 src/messages/MClientSession.h,
+// MClientRequest.h and MClientCaps.h. Other versions inside the compat
+// range are refused with a dedicated cause.
 // Most entries below state one version as "version/compat". The following
 // versions depend on features or content.
 //
-//   - MClientCaps, 12/1 or 13/1. With FLOCK (3) and EXPORT_PEER (37),
-//     Tentacle writes 12 and Umbrella writes 13 (src/messages/MClientCaps.h
-//     at v20.2.4 and v21.2.2). The capability codec checks both bits and
-//     refuses legacy forms 1 and 2. It accepts 12 and 13 and writes 13 when
-//     Caps.SubvolumeID is present, including zero, and 12 otherwise.
-//   - MClientSession, 7/1, selected by content: encode_payload writes
-//     1 whenever metadata and supported_features are both empty and 7
-//     otherwise (messages/MClientSession.h lines 96-111). Both are admitted in
-//     both directions. A stock client's session open carries metadata (7) and
-//     its other session ops carry neither (1); a stock MDS's open, reconnect
-//     and notify replies set supported_features (7; mds/Server.cc lines 661,
-//     956, 1113 and 1674), a reject carries an error_string in metadata (7) or
-//     nothing (1), and its renewcaps and flushmsg messages carry neither (1).
+//   - MClientCaps requires FLOCK (3) and EXPORT_PEER (37). Quincy writes
+//     11/1, Tentacle writes 12/1 and Umbrella writes 13/1. Version 11
+//     ends after the subdirectory count. Version 12 adds the fscrypt
+//     fields and 13 adds the subvolume ID, including zero.
+//   - MClientSession uses 1/1 when metadata and supported_features are
+//     both empty, for example on a renewal. Otherwise Quincy writes
+//     5/1 through the flags. Tentacle and Umbrella write 7/1 with cap
+//     authorizations and the oldest client TID as well.
 //   - MClientReconnect, 5/4: a stock client sends 5 when the MDS
 //     session's CephFS features include MULTI_RECONNECT (12,
 //     mds/cephfs_features.h); otherwise it calls set_encoding_version(0)
@@ -343,7 +340,9 @@
 //     the CephFS feature set the accepting MDS sends in MClientSession, so
 //     part 4 admits 5 when it advertises MULTI_RECONNECT and 3 when it does
 //     not.
-//   - MClientRequest (parts 4 and 5), header 6/1 always: the embedded
+//   - MClientRequest uses 6/1 between ranks. Clients may also send 5/1,
+//     which ends after the alternate name, before the fscrypt fields.
+//     The embedded
 //     ceph_mds_request_head is version 1 to an MDS whose CephFS features lack
 //     32BITS_RETRY_FWD (18), 2 to one lacking HAS_OWNER_UIDGID (20) and 3
 //     otherwise, and the legacy head is written to a session without FS_BTIME,
@@ -692,6 +691,18 @@
 // message. Session state, capabilities, leases, locking and every reply's
 // content stay with the consumer.
 //
+// ClientMessage.Version reports which fields are present. Next records the
+// extended session format for the current generation. After 5/1 it selects
+// 5/1 for extended replies and 11/1 for caps. Request 5 or caps 11 selects
+// caps 11 independently. Request 6 or caps 12 or 13 restores the current
+// caps choice (13 with a subvolume ID, 12 otherwise). This distinction
+// allows a client with session 5 to use fscrypt. A transport resume keeps
+// the choice. A new generation starts with the current formats. A reconnect
+// alone does not identify a client's session or caps layout.
+// Send and Reply refuse fields that would be lost. MClientReply remains
+// 1/1 and the consumer must supply trace, extra and snap bytes compatible
+// with the client's CephFS features.
+//
 // Native evidence (TestCephMDSRoleStockClientIntegration, stock ceph-fuse of
 // the pinned image against a Go rank 0 whose consumer answers a bounded
 // request subset): ceph-fuse mounted the Go rank and observed the
@@ -708,6 +719,11 @@
 // outcome. The test did not exercise separate cap, lease or snapshot
 // messages, client forwarding, successful writes, MClientReclaim or the
 // kernel client.
+//
+// With a v17.2.8 ceph-fuse helper on a v20.2.6 cluster, the same bounded
+// mount, file system calls, GETATTR resumption and rank failover were
+// verified over IPv4 AES/CRC. Separate v11 caps messages have native
+// codec evidence only. The daemon peers still require Tentacle or newer.
 //
 // # Part 5: inter-rank coordination and rank services
 //
@@ -729,8 +745,12 @@
 //   - MMDSPing, 0x502, 1/1: seq; rank 0's MetricAggregator pings every active
 //     rank every mds_ping_interval (MDSPinger.cc). MMDSMetrics, 0x501, 1/1:
 //     sequence, rank and a bounded client metrics map from each rank to rank 0 (MetricsHandler.cc).
-//   - MMDSScrub, 135, 1/1, and MMDSScrubStats, 0x503, 2/1: scrub operations
-//     across ranks.
+//   - MMDSScrub, 135, 1/1 or 2/2, and MMDSScrubStats, 0x503, 2/1 carry
+//     scrub operations across ranks. Send uses 1/1 except when flag bit 4
+//     requests a dirty remote dirfrag. That flag selects 2/2 and requires
+//     an Umbrella destination. Receiving it under 1/1 ends the session.
+//     A lossless peer must validate each sequence before acknowledging it
+//     and has no per-message rejection response.
 //   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/1: quiesce
 //     database replication between ranks (MDSRankQuiesce.cc).
 //   - MClientRequest and MClientReply between ranks: a rank sends a client

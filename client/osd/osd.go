@@ -90,6 +90,11 @@ type Connection struct {
 	mapTerminal  error
 }
 
+// PeerSupported returns this daemon's full Messenger feature mask from
+// SERVER_IDENT. It includes bits outside the negotiated intersection and
+// stays fixed for the lifetime of this handle.
+func (o *Connection) PeerSupported() uint64 { return o.session.PeerSupported() }
+
 // Open authenticates an OSD service connection using this client's MON-issued
 // ticket. ctx governs setup and waiting for a concurrent setup, not the returned
 // handle's lifetime. It does not discover an address or calculate placement.

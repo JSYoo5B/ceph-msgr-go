@@ -10,9 +10,9 @@
 // MDSMap 5/4 with extensions 16 through 19, mds_info_t 10/4, FSMap 7 and 8,
 // MClientSession 1, 5 and 7, MClientCaps 11 through 13, InodeStat 6 through
 // 9 and SnapRealmInfoNew 1 and 2. Later compatible layouts can append
-// fields inside their own bounds. Known layouts end exactly. Encoders
-// send MMDSMap 2/1, MClientSession 1/1 or 7/1 and MClientCaps 12/1 or
-// 13/1. Ranks require MMDSMap 2/1 with MDSMap extension 16, 18 or 19.
+// fields inside their own bounds. Known layouts end exactly. The accepting role also
+// reads MClientRequest 5/1 and 6/1 and writes extended MClientSession
+// 5/1 or 7/1 and MClientCaps 11/1 through 13/1 for the client's format. Ranks require MMDSMap 2/1 with MDSMap extension 16, 18 or 19.
 //
 // FSMap and FSMapUser carry no cluster FSID. MMDSMap carries no FSCID.
 // The caller supplies the FSCID because map_fs_name does not bind a

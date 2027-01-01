@@ -244,7 +244,6 @@ type Session struct {
 	opened       bool // A close can start before the first OPEN.
 	push         uint64
 	extendedCaps bool
-	noFscrypt    bool // The OPEN came from an MDS that does not read fscrypt fields.
 	renewSeq     uint64
 	renewSent    map[uint64]time.Time
 	renewal      SessionRenewal

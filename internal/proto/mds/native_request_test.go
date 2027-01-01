@@ -5,9 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"testing"
 
@@ -248,14 +246,8 @@ type nativeRequestProof struct {
 
 func readNativeRequestProof(t *testing.T) nativeRequestProof {
 	t.Helper()
-	data, err := os.ReadFile("testdata/mds-request-native-provenance.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var proof nativeRequestProof
-	if err = json.Unmarshal(data, &proof); err != nil {
-		t.Fatal(err)
-	}
+	readMDSProof(t, "", "request", &proof)
 	return proof
 }
 

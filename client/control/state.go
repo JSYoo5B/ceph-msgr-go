@@ -78,6 +78,10 @@ type MonitorMember struct {
 // session. Ready also requires MON admission, which MGR operations wait for.
 // MGR connections are opened lazily by MgrCommand, MgrTell or WaitMgrReady.
 type ManagerState struct {
+	// PeerSupported is the full SERVER_IDENT Messenger mask of the held
+	// command connection, or zero without one. Check Ready before using it.
+	// Dedicated service registrations report their own peer separately.
+	PeerSupported    uint64
 	Ready            bool
 	Endpoint         string // Peer reported by the held connection's RemoteAddr.
 	MapEpoch         uint32
@@ -142,6 +146,7 @@ func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 		state.Monitor.Ready = admitted && c.core.MonReady && monSession.Err() == nil
 	}
 	if mgrSession != nil {
+		state.Manager.PeerSupported = mgrSession.PeerSupported()
 		state.Manager.Ready = state.Monitor.Ready && mgrSession.Err() == nil
 	}
 	auth, mgr := c.core.Auth.Tickets[ceph.EntityTypeAuth], c.core.Auth.Tickets[ceph.EntityTypeMgr]

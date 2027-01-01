@@ -51,17 +51,22 @@ func (s *Session) sendMessage(ctx context.Context, msg message.Message) error {
 // only a correlated ACK resolves that uncertainty. The library never resends
 // an admitted or refused message on another session by itself.
 //
-// FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS SendCaps
+// FscryptAuth and FscryptFile need Reef. Without SERVER_REEF, SendCaps
 // refuses them with ceph.ErrRelease, because that MDS would ignore them. Until
 // the first OPEN arrives it refuses them with ErrSessionNotOpen, also on a
 // session that is closing.
 func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
-	if err := s.checkFscrypt(capsUseFscrypt(caps)); err != nil {
-		return err
-	}
 	s.mu.Lock()
-	extended := s.extendedCaps
+	extended, opened, cause := s.extendedCaps, s.opened, s.err
 	s.mu.Unlock()
+	if capsUseFscrypt(caps) {
+		if !opened {
+			return cmp.Or(cause, ErrSessionNotOpen)
+		}
+		if err := s.conn.checkFscrypt(true); err != nil {
+			return err
+		}
+	}
 	if extended && caps.SubvolumeID == nil {
 		caps.SubvolumeID = new(uint64)
 	}
@@ -78,24 +83,12 @@ func capsUseFscrypt(caps cephmds.Caps) bool {
 	return len(caps.FscryptAuth) != 0 || len(caps.FscryptFile) != 0
 }
 
-// checkFscrypt refuses a message that uses fscrypt fields if the MDS would skip
-// them without an error. The decoders of v17.2.8 stop before them, and its SETATTR
-// ignores the mask bits that select them. The OPEN also identifies an MDS that
-// is not upgraded yet while the MONs already are. Before that OPEN the MDS is
-// unknown, so the fields are refused with ErrSessionNotOpen even if the session
-// could carry the message by the time it is sent.
-func (s *Session) checkFscrypt(used bool) error {
-	if !used {
-		return nil
-	}
-	s.mu.Lock()
-	opened, refused, cause := s.opened, s.noFscrypt, s.err
-	s.mu.Unlock()
-	if !opened {
-		return cmp.Or(cause, ErrSessionNotOpen)
-	}
-	if refused || s.conn.client.owner.Snapshot().Monitor.MinimumRelease < ceph.ReleaseReef {
-		return fmt.Errorf("%w: CephFS fscrypt fields require Reef or later", ceph.ErrRelease)
+// SERVER_REEF uses incarnation 3. Quincy stops decoding before the
+// fscrypt fields and silently ignores their SETATTR mask bits.
+func (m *Connection) checkFscrypt(used bool) error {
+	const reef = 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerJewel
+	if used && m.PeerSupported()&reef != reef {
+		return fmt.Errorf("%w: CephFS fscrypt fields require SERVER_REEF", ceph.ErrRelease)
 	}
 	return nil
 }

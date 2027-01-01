@@ -123,7 +123,7 @@ func TestEncodeClientOutboundExistingNativeVectors(t *testing.T) {
 		if o.Session != nil {
 			o.Session.Version = 0
 		}
-		got, err := EncodeClientOutbound(o, serverTestFeatures, 0)
+		got, err := currentFormats.EncodeClientOutbound(o, serverTestFeatures, 0)
 		if err != nil {
 			t.Fatal(name, err)
 		}

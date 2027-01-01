@@ -118,11 +118,12 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 // writer in the selected mode, which a Session created by New uses; they are
 // not part of the exported API. Its owner closes Conn.
 type Transport struct {
-	Conn     net.Conn
-	reader   *transport.Reader
-	writer   *transport.Writer
-	GlobalID uint64
-	Features uint64 // Intersection of local and peer Messenger feature sets.
+	Conn          net.Conn
+	reader        *transport.Reader
+	writer        *transport.Writer
+	GlobalID      uint64
+	peerSupported uint64
+	Features      uint64 // Intersection of local and peer Messenger feature sets.
 	// Resume is the stateful Messenger identity of a fresh MDS/CephFS
 	// connection: what a later SESSION_RECONNECT must present.
 	Resume ResumeState
@@ -134,6 +135,11 @@ type Transport struct {
 	// observation.
 	Compression Compression
 }
+
+// PeerSupported returns the peer's full Messenger mask from identification.
+// Features holds only the negotiated intersection. A stateful resume
+// retains the original mask because SESSION_RECONNECT_OK carries none.
+func (t *Transport) PeerSupported() uint64 { return t.peerSupported }
 
 // Compression is a msgr2.1 onwire compression method, numbered as Ceph's
 // Compressor::CompressionAlgorithm (src/compressor/Compressor.h): the id a
@@ -180,7 +186,8 @@ type ResumeState struct {
 	// instance is the client instance that identified the session. Every
 	// resume attempt takes its global sequence from it, as fresh
 	// identifications of the same instance do.
-	instance *Instance
+	instance      *Instance
+	peerSupported uint64
 }
 
 // ErrSessionReset reports a SESSION_RESET answer to SESSION_RECONNECT: the
@@ -494,7 +501,7 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 	}
 	return &Transport{
 		Conn: conn, reader: channel.r, writer: channel.w, GlobalID: channel.globalID,
-		Features: admitted.features, Resume: admitted.resume, PeerSequence: admitted.peerSequence,
+		Features: admitted.features, peerSupported: admitted.peerSupported, Resume: admitted.resume, PeerSequence: admitted.peerSequence,
 		Compression: Compression(channel.compression),
 	}, nil
 }
@@ -520,9 +527,9 @@ func (c *authenticatedChannel) write(tag transport.Tag, p []byte) error {
 // admission is what identification or resume adds to an authenticated
 // channel. It is not a transport; only dial publishes one.
 type admission struct {
-	features     uint64
-	resume       ResumeState
-	peerSequence uint64
+	features, peerSupported uint64
+	resume                  ResumeState
+	peerSequence            uint64
 }
 
 type channelConfig struct {
@@ -792,7 +799,7 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 	if err != nil {
 		return admission{}, err
 	}
-	return admission{features: state.Features, resume: resumed, peerSequence: peerSequence}, nil
+	return admission{features: state.Features, peerSupported: state.peerSupported, resume: resumed, peerSequence: peerSequence}, nil
 }
 
 // identify performs fresh ClientIdent/ServerIdent identification with the
@@ -895,9 +902,9 @@ func (c *authenticatedChannel) admitServer(id serverIdentification, ident client
 			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ErrSessionPolicy, id.flags)
 		}
 	}
-	admitted := admission{features: id.supported & ident.supported}
+	admitted := admission{features: id.supported & ident.supported, peerSupported: id.supported}
 	if config.Policy == StatefulClient {
-		admitted.resume = ResumeState{Addresses: slices.Clone(ident.addresses), ClientCookie: ident.cookie, ServerCookie: id.cookie, GlobalSeq: ident.globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
+		admitted.resume = ResumeState{Addresses: slices.Clone(ident.addresses), ClientCookie: ident.cookie, ServerCookie: id.cookie, GlobalSeq: ident.globalSeq, Features: admitted.features, peerSupported: admitted.peerSupported, GlobalID: c.globalID, instance: instance}
 	}
 	return admitted, nil
 }

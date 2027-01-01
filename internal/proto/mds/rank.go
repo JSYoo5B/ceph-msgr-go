@@ -17,6 +17,10 @@ import (
 // MMDSPing, MMDSMetrics, MMDSScrub, MMDSScrubStats and MMDSQuiesceDb*
 // headers, src/mds/mdstypes.cc, MDSPerfMetricTypes.h, QuiesceDbEncoding.h
 // and src/common/DecayCounter.cc. Rank semantics remain consumer decisions.
+// Ceph v21.2.2 src/messages/MMDSScrub.h adds this flag and writes 2/2
+// even for operations whose payload is readable by a v20.2.6 rank.
+const scrubDirtyRemoteDirfrag = 1 << 4
+
 func decodeRank(p *cephmds.PeerMessage, msg message.Message, limit uint32) error {
 	tid := msg.Transaction
 	if msg.Type == ceph.ClientRequestMessage || msg.Type == ceph.ClientReplyMessage {
@@ -93,6 +97,9 @@ func decodeRank(p *cephmds.PeerMessage, msg message.Message, limit uint32) error
 		codec.End(d, version, 1, b)
 	case ceph.MDSScrubMessage:
 		p.Scrub = &cephmds.Scrub{TID: tid, Op: int32(d.U32()), Ino: d.U64(), Fragments: rawCollection(d, src, walkFragments), Tag: d.String(), Origin: d.U64(), Flags: d.U32()}
+		if msg.Version == 1 && p.Scrub.Flags&scrubDirtyRemoteDirfrag != 0 {
+			d.Fail(contentError("dirty remote dirfrag requires scrub 2/2"))
+		}
 	case ceph.MDSScrubStatsMessage:
 		p.ScrubStats = &cephmds.ScrubStats{TID: tid, Epoch: d.U32(), Tags: rawCollection(d, src, walkTags), Update: decodeBool(d), Aborting: decodeBool(d), Failures: rawCollection(d, src, walkFailures), Paths: rawCollection(d, src, walkPaths), Counters: rawCollection(d, src, walkCounters)}
 	case ceph.MDSQuiesceListingMessage, ceph.MDSQuiesceAckMessage:
@@ -373,5 +380,9 @@ func encodeRank(typ uint16, tid uint64, p cephmds.PeerMessage, limit uint32) (me
 	if err != nil {
 		return message.Message{}, err
 	}
-	return peerMessage(typ, tid, e.Data, limit)
+	m, err := peerMessage(typ, tid, e.Data, limit)
+	if err == nil && typ == ceph.MDSScrubMessage && p.Scrub.Flags&scrubDirtyRemoteDirfrag != 0 {
+		m.Version, m.CompatVersion = 2, 2
+	}
+	return m, err
 }

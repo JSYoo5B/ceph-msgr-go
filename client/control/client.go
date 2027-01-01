@@ -68,7 +68,7 @@ func init() {
 }
 
 // Dial establishes and authenticates a MON connection and verifies a MonMap
-// whose configured minimum monitor release is Tentacle or later. ctx governs
+// whose minimum monitor release is Quincy (17) or later. ctx governs
 // setup only: canceling it after Dial returns does not affect the client.
 // Close owns the returned client's lifetime. Until then the client recovers
 // MON sessions and renews tickets in the background. On error no connection
@@ -111,7 +111,7 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 		if options.OSDProfile.RequestV9() {
 			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
 		}
-		return nil, fmt.Errorf("%w: CephFS CHARMAP requires Squid or later", ceph.ErrRelease)
+		return nil, fmt.Errorf("%w: CephFS CHARMAP requires a minimum MON release of Squid or later", ceph.ErrRelease)
 	}
 	return c, nil
 }
