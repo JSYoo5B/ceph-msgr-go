@@ -179,7 +179,7 @@ type WatchEvent struct {
 // DecodeWatchEvent accepts only the current Tentacle v3 event envelope and
 // keeps front notification bytes separate from completion message data.
 func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, decodeErr error) {
-	defer codec.WrapDecode("WatchEvent", &decodeErr)
+	defer codec.AbortDecode("MWatchNotify", &decoded, &decodeErr)
 	var event WatchEvent
 	if limit == 0 {
 		limit = wire.DefaultLimit

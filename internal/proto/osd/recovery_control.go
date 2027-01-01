@@ -1,12 +1,17 @@
 package osd
 
 import (
+	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	c "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
+
+// Reservations authorize space use and deletion changes the replica.
+// Require exact operations and accounting fields, including the distinct
+// legacy reservation layout without size estimates.
 
 var (
 	recoverySlot    = osdPeerHeader{typ: ceph.OSDRecoveryReserveMessage, version: 3, compat: 2}
@@ -29,7 +34,10 @@ func EncodeOSDRecoveryReserve(v c.OSDRecoveryReserve, l uint32) (message.Message
 	e.U32(v.Priority)
 	return osdPeerMessage(recoverySlot, osdPeerPriorityDefault, 0, e, nil, nil, l)
 }
+
+// DecodeOSDRecoveryReserve reads MOSDRecoveryReserve 3/2 and returns a zero value on failure.
 func DecodeOSDRecoveryReserve(m message.Message, l uint32) (v c.OSDRecoveryReserve, err error) {
+	defer codec.AbortDecode("MOSDRecoveryReserve", &v, &err)
 	d, err := osdPeerDecoder(m, recoverySlot, l)
 	if err != nil {
 		return v, err
@@ -65,7 +73,13 @@ func EncodeOSDBackfillReserve(v c.OSDBackfillReserve, l uint32) (message.Message
 	}
 	return osdPeerMessage(h, osdPeerPriorityDefault, 0, e, nil, nil, l)
 }
+
+// DecodeOSDBackfillReserve reads MOSDBackfillReserve 3/3 or 5/4 and returns a zero value on failure.
 func DecodeOSDBackfillReserve(m message.Message, l uint32) (v c.OSDBackfillReserve, err error) {
+	defer codec.AbortDecode("MOSDBackfillReserve", &v, &err)
+	if m.Type == backfillSlot.typ && (m.Version != 3 || m.CompatVersion != 3) && (m.Version != 5 || m.CompatVersion != 4) {
+		return v, fmt.Errorf("%w: %w: header %d/%d, admitted 3/3 or 5/4", c.ErrOSDPeerVersion, wire.ErrVersion, m.Version, m.CompatVersion)
+	}
 	h := backfillSlot
 	if m.Version == 3 {
 		v.Legacy = true
@@ -131,7 +145,10 @@ func EncodeOSDPGRecoveryDelete(v c.OSDPGRecoveryDelete, l uint32) (message.Messa
 	e.U64(v.Cost)
 	return appendObjects(e, recoveryDelete, l, v.Objects, nil)
 }
+
+// DecodeOSDPGRecoveryDelete reads MOSDPGRecoveryDelete 2/1 and returns a zero value on failure.
 func DecodeOSDPGRecoveryDelete(m message.Message, l uint32) (v c.OSDPGRecoveryDelete, err error) {
+	defer codec.AbortDecode("MOSDPGRecoveryDelete", &v, &err)
 	d, err := osdPeerDecoder(m, recoveryDelete, l)
 	if err != nil {
 		return v, err
@@ -151,7 +168,10 @@ func EncodeOSDPGRecoveryDeleteReply(v c.OSDPGRecoveryDeleteReply, l uint32) (mes
 	e.U32(v.MinEpoch)
 	return appendObjects(e, recoveryDeleted, l, v.Objects, func(e *wire.Encoder) { e.U8(uint8(v.PG.Shard)); encodePGShard(e, v.From) })
 }
+
+// DecodeOSDPGRecoveryDeleteReply reads MOSDPGRecoveryDeleteReply 2/1 and returns a zero value on failure.
 func DecodeOSDPGRecoveryDeleteReply(m message.Message, l uint32) (v c.OSDPGRecoveryDeleteReply, err error) {
+	defer codec.AbortDecode("MOSDPGRecoveryDeleteReply", &v, &err)
 	d, err := osdPeerDecoder(m, recoveryDeleted, l)
 	if err != nil {
 		return v, err
@@ -170,7 +190,10 @@ func EncodeOSDPGBackfillRemove(v c.OSDPGBackfillRemove, l uint32) (message.Messa
 	e.U32(v.MapEpoch)
 	return appendObjects(e, backfillRemove, l, v.Objects, nil)
 }
+
+// DecodeOSDPGBackfillRemove reads MOSDPGBackfillRemove 1/1 and returns a zero value on failure.
 func DecodeOSDPGBackfillRemove(m message.Message, l uint32) (v c.OSDPGBackfillRemove, err error) {
+	defer codec.AbortDecode("MOSDPGBackfillRemove", &v, &err)
 	d, err := osdPeerDecoder(m, backfillRemove, l)
 	if err != nil {
 		return v, err

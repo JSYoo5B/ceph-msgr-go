@@ -10,6 +10,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// A push, pull or range completion can advance a recovery cursor. Keep
+// progress, extent and range layouts exact. Forward ObjectRecoveryInfo
+// only in the understood shapes because a receiver must act on its state.
+
 // Wire layout determined from Ceph v20.2.4 src/messages/MOSDPG{Pull,
 // Push,PushReply,Scan,Backfill}.h and src/osd/osd_types.cc.
 var (
@@ -42,7 +46,7 @@ func writeProgress(e *wire.Encoder, v c.RecoveryProgress) {
 func recoveryInfo(d *wire.Decoder) []byte {
 	b := codec.RawStructure(d, 4)
 	if len(b) >= 2 && (b[0] != 3 && b[0] != 4 || b[1] != 1) {
-		d.Fail(wire.ErrVersion)
+		d.Fail(fmt.Errorf("%w: ObjectRecoveryInfo %d/%d, admitted 3/1 or 4/1", wire.ErrVersion, b[0], b[1]))
 	}
 	return b
 }
@@ -162,18 +166,26 @@ func (l *pushLimits) readPush(p *wire.Decoder) c.RecoveryPush {
 	return v
 }
 
+// DecodeOSDPGPush reads MOSDPGPush 4/2 and returns a zero value on failure.
 func DecodeOSDPGPush(m message.Message, l uint32) (v c.OSDPGPush, err error) {
+	defer codec.AbortDecode("MOSDPGPush", &v, &err)
 	var limits pushLimits
 	v.Pushes, err = readBatch(m, pushHeader, l, &v.RecoveryBatch, limits.readPush, &v.Repair)
 	return
 }
+
+// DecodeOSDPGPull reads MOSDPGPull 3/2 and returns a zero value on failure.
 func DecodeOSDPGPull(m message.Message, l uint32) (v c.OSDPGPull, err error) {
+	defer codec.AbortDecode("MOSDPGPull", &v, &err)
 	v.Pulls, err = readBatch(m, pullHeader, l, &v.RecoveryBatch, func(p *wire.Decoder) c.RecoveryPull {
 		return c.RecoveryPull{Object: decodeHObject(p), Info: recoveryInfo(p), Progress: readProgress(p)}
 	}, nil)
 	return
 }
+
+// DecodeOSDPGPushReply reads MOSDPGPushReply 3/2 and returns a zero value on failure.
 func DecodeOSDPGPushReply(m message.Message, l uint32) (v c.OSDPGPushReply, err error) {
+	defer codec.AbortDecode("MOSDPGPushReply", &v, &err)
 	v.Objects, err = readBatch(m, pushReplyHeader, l, &v.RecoveryBatch, decodeHObject, nil)
 	return
 }
@@ -347,7 +359,10 @@ func EncodeOSDPGScan(v c.OSDPGScan, l uint32) (message.Message, error) {
 	e.U8(uint8(v.PG.Shard))
 	return osdPeerMessage(scanHeader, osdPeerPriorityDefault, 0, e, nil, v.Digest, l)
 }
+
+// DecodeOSDPGScan reads MOSDPGScan 2/2 and returns a zero value on failure.
 func DecodeOSDPGScan(m message.Message, l uint32) (v c.OSDPGScan, err error) {
+	defer codec.AbortDecode("MOSDPGScan", &v, &err)
 	d, err := osdPeerDecoder(m, scanHeader, l)
 	if err != nil {
 		return v, err
@@ -380,7 +395,10 @@ func EncodeOSDPGBackfill(v c.OSDPGBackfill, l uint32) (message.Message, error) {
 	e.U8(uint8(v.PG.Shard))
 	return osdPeerMessage(backfillHeader, osdPeerPriorityDefault, 0, e, nil, nil, l)
 }
+
+// DecodeOSDPGBackfill reads MOSDPGBackfill 3/3 and returns a zero value on failure.
 func DecodeOSDPGBackfill(m message.Message, l uint32) (v c.OSDPGBackfill, err error) {
+	defer codec.AbortDecode("MOSDPGBackfill", &v, &err)
 	d, err := osdPeerDecoder(m, backfillHeader, l)
 	if err != nil {
 		return v, err

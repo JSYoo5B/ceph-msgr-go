@@ -11,6 +11,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// Replication and log updates can authorize a commit or trim. A new
+// watermark in MOSDRepOp, for example, cannot be discarded by a replica
+// that acknowledges the operation. Keep requests and replies exact.
+
 // The replicated backend exchanges MOSDRepOp and its reply, MOSDPGPCT
 // and the log-missing update and its reply. The send and receive paths are in
 // ceph/ceph/blob/v20.2.4/src/osd/ReplicatedBackend.cc and
@@ -63,7 +67,7 @@ func EncodeOSDRepOp(op cephosd.OSDRepOp, limit uint32) (message.Message, error) 
 // DecodeOSDRepOp reads MOSDRepOp 3/1 and refuses versions 1 and 2. Middle
 // and Data alias the message's segments.
 func DecodeOSDRepOp(m message.Message, limit uint32) (op cephosd.OSDRepOp, err error) {
-	defer codec.WrapDecode("replicated operation", &err)
+	defer codec.AbortDecode("MOSDRepOp", &op, &err)
 	d, err := osdPeerDecoder(m, repOpHeader, limit)
 	if err != nil {
 		return op, err
@@ -110,7 +114,7 @@ func EncodeOSDRepOpReply(r cephosd.OSDRepOpReply, limit uint32) (message.Message
 
 // DecodeOSDRepOpReply reads MOSDRepOpReply 2/1 and refuses version 1.
 func DecodeOSDRepOpReply(m message.Message, limit uint32) (r cephosd.OSDRepOpReply, err error) {
-	defer codec.WrapDecode("replicated operation reply", &err)
+	defer codec.AbortDecode("MOSDRepOpReply", &r, &err)
 	d, err := osdPeerDecoder(m, repOpReplyHeader, limit)
 	if err != nil {
 		return r, err
@@ -142,7 +146,7 @@ func EncodeOSDPGPCT(p cephosd.OSDPGPCT, limit uint32) (message.Message, error) {
 
 // DecodeOSDPGPCT reads MOSDPGPCT 1/1.
 func DecodeOSDPGPCT(m message.Message, limit uint32) (p cephosd.OSDPGPCT, err error) {
-	defer codec.WrapDecode("PG committed-to update", &err)
+	defer codec.AbortDecode("MOSDPGPCT", &p, &err)
 	d, err := osdPeerDecoder(m, pgPCTHeader, limit)
 	if err != nil {
 		return p, err
@@ -191,7 +195,7 @@ func EncodeOSDPGUpdateLogMissing(u cephosd.OSDPGUpdateLogMissing, limit uint32) 
 // DecodeOSDPGUpdateLogMissing reads MOSDPGUpdateLogMissing 3/1 and refuses
 // versions 1 and 2.
 func DecodeOSDPGUpdateLogMissing(m message.Message, limit uint32) (u cephosd.OSDPGUpdateLogMissing, err error) {
-	defer codec.WrapDecode("log-missing update", &err)
+	defer codec.AbortDecode("MOSDPGUpdateLogMissing", &u, &err)
 	d, err := osdPeerDecoder(m, updateLogMissingHeader, limit)
 	if err != nil {
 		return u, err
@@ -228,7 +232,7 @@ func EncodeOSDPGUpdateLogMissingReply(r cephosd.OSDPGUpdateLogMissingReply, limi
 // DecodeOSDPGUpdateLogMissingReply reads MOSDPGUpdateLogMissingReply 3/1
 // and refuses versions 1 and 2.
 func DecodeOSDPGUpdateLogMissingReply(m message.Message, limit uint32) (r cephosd.OSDPGUpdateLogMissingReply, err error) {
-	defer codec.WrapDecode("log-missing update reply", &err)
+	defer codec.AbortDecode("MOSDPGUpdateLogMissingReply", &r, &err)
 	d, err := osdPeerDecoder(m, updateLogMissingReplyHd, limit)
 	if err != nil {
 		return r, err

@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -59,4 +60,20 @@ func ClientDecoder(m message.Message, h Header, oldest uint16, limit uint32) (*w
 		return nil, err
 	}
 	return wire.NewDecoderLimit(m.Front, Limit(limit)), nil
+}
+
+// AbortDecode clears a failed typed projection and reports the message
+// name while preserving the underlying wire and protocol causes.
+// Decoders that promise raw evidence on failure use WrapDecode instead.
+func AbortDecode[T any](name string, result *T, err *error) {
+	if *err == nil {
+		return
+	}
+	var zero T
+	*result = zero
+	if errors.Is(*err, message.ErrFrame) {
+		*err = fmt.Errorf("%s: %w", name, *err)
+		return
+	}
+	*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, name, *err)
 }

@@ -138,9 +138,10 @@ func decodeOTEL(d *wire.Decoder, raw []byte) []byte {
 // Tentacle encoder writes 9 to a session with the full SERVER_SQUID mask
 // and 8 to one without it (MOSDOp::encode_payload); every older version
 // is refused with ErrRequestVersion. The data segment must hold exactly the
-// operations' payloads.
+// operations' payloads. A server cannot ignore new execution flags,
+// request identities or tracing fields and safely acknowledge the write.
 func DecodeServerRequest(m message.Message, limit uint32) (decoded ServerRequest, decodeErr error) {
-	defer codec.WrapDecode("ServerRequest", &decodeErr)
+	defer codec.AbortDecode("MOSDOp", &decoded, &decodeErr)
 	var r ServerRequest
 	if limit == 0 {
 		limit = wire.DefaultLimit
@@ -152,10 +153,10 @@ func DecodeServerRequest(m message.Message, limit uint32) (decoded ServerRequest
 		return r, message.ErrFrame
 	}
 	if m.Version != 9 && m.Version != 8 {
-		return r, fmt.Errorf("%w: %d/%d", ErrRequestVersion, m.Version, m.CompatVersion)
+		return r, fmt.Errorf("%w: %w: header %d/%d, admitted 8/3 or 9/3", ErrRequestVersion, wire.ErrVersion, m.Version, m.CompatVersion)
 	}
 	if m.CompatVersion != 3 {
-		return r, wire.ErrVersion
+		return r, fmt.Errorf("%w: header %d/%d, admitted 8/3 or 9/3", wire.ErrVersion, m.Version, m.CompatVersion)
 	}
 	r.Version = m.Version
 	r.RawFront, r.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)

@@ -8,6 +8,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// A scrub reservation or result can authorize repair. Require the exact
+// request scope and map format before passing either to the consumer.
+
 // Wire order determined from Ceph v20.2.4 src/messages/MOSDScrubReserve.h,
 // src/messages/MOSDRepScrub.h and src/messages/MOSDRepScrubMap.h.
 var (
@@ -33,7 +36,7 @@ func EncodeOSDScrubReserve(v cephosd.OSDScrubReserve, limit uint32) (message.Mes
 
 // DecodeOSDScrubReserve reads a bounded 3/1 reservation.
 func DecodeOSDScrubReserve(m message.Message, limit uint32) (v cephosd.OSDScrubReserve, err error) {
-	defer codec.WrapDecode("scrub reservation", &err)
+	defer codec.AbortDecode("MOSDScrubReserve", &v, &err)
 	d, err := osdPeerDecoder(m, reserveHeader, limit)
 	if err != nil {
 		return v, err
@@ -78,7 +81,7 @@ func EncodeOSDRepScrub(v cephosd.OSDRepScrub, limit uint32) (message.Message, er
 
 // DecodeOSDRepScrub reads a bounded 9/6 request with the pinned seed.
 func DecodeOSDRepScrub(m message.Message, limit uint32) (v cephosd.OSDRepScrub, err error) {
-	defer codec.WrapDecode("replica scrub", &err)
+	defer codec.AbortDecode("MOSDRepScrub", &v, &err)
 	d, err := osdPeerDecoder(m, scrubHeader, limit)
 	if err != nil {
 		return v, err
@@ -117,7 +120,7 @@ func EncodeOSDRepScrubMap(v cephosd.OSDRepScrubMap, limit uint32) (message.Messa
 
 // DecodeOSDRepScrubMap reads a bounded 2/1 reply and aliases its data.
 func DecodeOSDRepScrubMap(m message.Message, limit uint32) (v cephosd.OSDRepScrubMap, err error) {
-	defer codec.WrapDecode("replica scrub map", &err)
+	defer codec.AbortDecode("MOSDRepScrubMap", &v, &err)
 	d, err := osdPeerDecoder(m, scrubMapHeader, limit)
 	if err != nil {
 		return v, err

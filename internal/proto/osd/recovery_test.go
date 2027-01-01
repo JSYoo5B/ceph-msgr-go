@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -35,12 +36,12 @@ func checkRecoveryFrame[T any](t *testing.T, v T, encode func(T, uint32) (messag
 	for i := range m.Front {
 		short := m
 		short.Front = short.Front[:i]
-		if _, err := decode(short, size); err == nil {
+		if got, err := decode(short, size); !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(got, *new(T)) {
 			t.Fatalf("accepted prefix %d", i)
 		}
 	}
 	m.Version++
-	if _, err := decode(m, size); !errors.Is(err, wire.ErrVersion) {
+	if _, err := decode(m, size); !errors.Is(err, wire.ErrVersion) || !strings.Contains(err.Error(), "MOSD") || !strings.Contains(err.Error(), "admitted") {
 		t.Fatal("version", err)
 	}
 }

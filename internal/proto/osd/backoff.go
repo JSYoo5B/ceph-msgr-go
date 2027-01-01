@@ -201,7 +201,7 @@ func decodeBackoffCursor(d *wire.Decoder, raw []byte) cephosd.PGCursor {
 // envelopes are accepted exactly: future compatible hobject fields could
 // change gate ordering and require separate source/interop verification.
 func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr error) {
-	defer codec.WrapDecode("Backoff", &decodeErr)
+	defer codec.AbortDecode("MOSDBackoff", &decoded, &decodeErr)
 	var b Backoff
 	if limit == 0 {
 		limit = wire.DefaultLimit

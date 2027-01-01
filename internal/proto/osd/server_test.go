@@ -33,6 +33,7 @@ func TestServerRequestBoundsAndRefusals(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	for name, mutate := range map[string]func(*message.Message){
+		"type":           func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage },
 		"short data":     func(m *message.Message) { m.Data = m.Data[:2] },
 		"trailing data":  func(m *message.Message) { m.Data = append(m.Data, 0) },
 		"truncated":      func(m *message.Message) { m.Front = m.Front[:len(m.Front)-1] },
@@ -43,7 +44,7 @@ func TestServerRequestBoundsAndRefusals(t *testing.T) {
 		c := m
 		c.Front, c.Data = append([]byte(nil), m.Front...), append([]byte(nil), m.Data...)
 		mutate(&c)
-		if _, err := DecodeServerRequest(c, 0); err == nil {
+		if _, err := DecodeServerRequest(c, 0); !errors.Is(err, message.ErrFrame) || name == "compat" && !errors.Is(err, wire.ErrVersion) {
 			t.Fatal(name, "accepted")
 		}
 	}
