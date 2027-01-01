@@ -160,17 +160,17 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	// ordered admission and uncertain-outcome rules as reconnect itself.
 	messages = append(flushes, messages...)
 	// Every resubmitted call holds a MaxInFlight slot like a new request.
-	acquired := 0
-	for range resends {
-		if err = c.core.AcquireCall(ctx, nil); err == nil {
-			acquired++
-			continue
-		}
-		for range acquired {
-			c.core.ReleaseCall()
-		}
+	if err := c.core.AcquireCalls(ctx, len(resends)); err != nil {
 		return nil, nil, err
 	}
+	// Each submit takes ownership of one reservation even when it fails.
+	// Keep the unsubmitted suffix here, including a refusal before prepare.
+	remaining := len(resends)
+	defer func() {
+		for range remaining {
+			c.core.ReleaseCall()
+		}
+	}()
 	// Protect completed records even for calls that have not yet been
 	// registered, regardless of resend order or early replies.
 	var oldest uint64
@@ -185,12 +185,10 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 		session.mu.Lock()
 		session.extendedCaps = extended
 		session.mu.Unlock()
-		for i, r := range resends {
+		for _, r := range resends {
+			remaining--
 			call, err := session.submit(ctx, r.request, features, r.transaction, &oldest)
 			if err != nil {
-				for range len(resends) - i - 1 {
-					c.core.ReleaseCall()
-				}
 				return err
 			}
 			calls = append(calls, call)
@@ -200,13 +198,6 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	options.EnableMetrics = previous.metrics
 	session, err := m.beginSession(ctx, options, messages, previous.uuid, status.Generation, prepare)
 	if err != nil {
-		if opening == nil {
-			// beginSession can refuse before prepare transfers these slots
-			// to tracked calls. No call resolver owns them in that case.
-			for range acquired {
-				c.core.ReleaseCall()
-			}
-		}
 		var unknown *messenger.OutcomeUnknownError
 		// A failure while waiting for OPEN can otherwise return its raw
 		// cause even though a chosen dirty flush entered the writer. Even

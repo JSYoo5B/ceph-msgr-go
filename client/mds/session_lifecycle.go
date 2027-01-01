@@ -21,7 +21,9 @@ import (
 // messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
 // or end it with Close. Transport loss while awaiting OPEN returns no
 // session and a messenger.OutcomeUnknownError wrapping the cause. This
-// client refuses the unresolved MDS address with ErrSessionActive.
+// client refuses the unresolved MDS address with ErrSessionActive for the
+// lifetime of the control.Client, even after reconnecting to a new address.
+// To open a fresh session at the old address, dial a new control.Client.
 func (m *Connection) OpenSession(ctx context.Context, options SessionOptions) (*Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

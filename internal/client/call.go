@@ -39,6 +39,39 @@ func (c *Core) AcquireCall(ctx context.Context, owner <-chan struct{}) error {
 	return messenger.ErrClosed
 }
 
+// AcquireCalls reserves a reconnect batch. Only one batch may hold a
+// partial reservation, so two ranks cannot each wait for the other's
+// slots. Ordinary calls and releases never need the batch gate.
+func (c *Core) AcquireCalls(ctx context.Context, count int) error {
+	if count == 0 {
+		return nil
+	}
+	if count == 1 {
+		return c.AcquireCall(ctx, nil)
+	}
+	if count > cap(c.Calls) {
+		return messenger.ErrLimitExceeded
+	}
+	c.batchOnce.Do(func() { c.batchGate = make(chan struct{}, 1) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.Ctx.Done():
+		return messenger.ErrClosed
+	case c.batchGate <- struct{}{}:
+	}
+	defer func() { <-c.batchGate }()
+	for i := range count {
+		if err := c.AcquireCall(ctx, nil); err != nil {
+			for range i {
+				c.ReleaseCall()
+			}
+			return err
+		}
+	}
+	return nil
+}
+
 // ReleaseCall returns one acquired slot.
 func (c *Core) ReleaseCall() { <-c.Calls }
 

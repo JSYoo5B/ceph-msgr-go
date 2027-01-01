@@ -27,7 +27,9 @@ var (
 	// confirmed closed. The MDS binds sessions to the client GlobalID, so a new
 	// connection to that address would take over the remote session. A Lost
 	// session is reattached only by ReconnectSession on a new connection to
-	// a new incarnation (another address) of the same rank.
+	// a new incarnation (another address) of the same rank. The unresolved
+	// address remains refused for the lifetime of the control.Client, even
+	// after that reconnect. Dial a new control.Client to reuse the address.
 	ErrSessionActive = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
 	// ErrSessionClosed reports a confirmed MDS close.
 	ErrSessionClosed = errors.New("ceph: MDS closed the CephFS session")

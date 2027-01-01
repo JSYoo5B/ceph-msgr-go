@@ -100,7 +100,9 @@ type Core struct {
 	Wake chan struct{}
 	// Calls bounds concurrent commands and private MON operations
 	// (MaxInFlight). Not guarded by Mu.
-	Calls chan struct{}
+	Calls     chan struct{}
+	batchOnce sync.Once
+	batchGate chan struct{}
 	// WG counts every worker and setup Close must join.
 	WG sync.WaitGroup
 	// Instance is the client's address identity: the one address, and the
