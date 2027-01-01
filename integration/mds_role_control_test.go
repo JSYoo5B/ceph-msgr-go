@@ -301,6 +301,7 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 // ceph/ceph/blob/v20.2.4/src/client/Client.cc (mds_command).
 //
 //spec:live MDS daemon MON/MGR control
+//ceph:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //ceph:cluster osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //ceph:cluster ip_family=6 osd=1 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
