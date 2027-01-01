@@ -115,15 +115,16 @@ def unrecorded(directory, run_id, attempts, plan, pages, uploads):
         attempt = int(number)
         if attempt > previous:
             paths[attempt, artifact] = path
-    # A retry can succeed even if the download action missed the earlier
-    # failure. Require every retained upload, including superseded attempts.
+    # Upload runs even when the job stops before writing results.json.
+    # Require the download of those diagnostics but count only reports.
     for page in uploads:
         for item in page["artifacts"]:
             name = item["name"]
             if name.startswith("attempt-"):
-                _, number, artifact = name.split("-", 2)
-                if int(number) > previous and (int(number), artifact) not in paths:
-                    raise ValueError("missing results for " + name)
+                number = int(name.split("-", 2)[1])
+                saved = directory / name
+                if number > previous and (not saved.is_dir() or not any(saved.iterdir())):
+                    raise ValueError("missing download for " + name)
     if not paths and not previous:
         raise ValueError("no native results found for Periodic run " + run_id)
 

@@ -76,6 +76,40 @@ class Plan(unittest.TestCase):
 
 
 class Record(unittest.TestCase):
+    def test_diagnostics_only_upload_needs_a_complete_retry(self):
+        job, = periodic.tests.matrix([("20.2.6", [periodic.tests.job(["A"], "rotation", "20.2.6")])])
+        rows = [{"name": title, "run_attempt": n, "started_at": f"start {n}", "completed_at": f"end {n}"}
+                for title, n in [("Plan", 1), (job["title"], 1), (job["title"], 2)]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, retry = [root / f"attempt-{n}-{job['artifact']}" for n in (1, 2)]
+            uploads = [{"artifacts": [{"name": path.name} for path in (first, retry)]}]
+            checkpoint = {}
+
+            def collect():
+                return periodic.unrecorded(root, "123", checkpoint, [job], [{"jobs": rows}], uploads)
+
+            for path in (first, retry):
+                path.mkdir()
+                (path / "fixture.log").write_text("interrupted")
+            report = {**job, "finished": "2027-01-01T12:00:00Z", "results": {"A": {"result": "pass", "seconds": 5}}}
+            (first / "results.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "attempt-2-20.2.6 rotation"):
+                collect()
+            (retry / "results.json").write_text(json.dumps(report))
+            (first / "results.json").write_text("{")
+            with self.assertRaises(json.JSONDecodeError):
+                collect()
+            (first / "results.json").unlink()
+            (first / "fixture.log").unlink()
+            with self.assertRaisesRegex(ValueError, "attempt-1-20.2.6 rotation"):
+                collect()
+            (first / "fixture.log").write_text("interrupted")
+            self.assertEqual(checkpoint, {})
+            self.assertEqual(collect(), [report])
+            self.assertEqual(checkpoint, {"123": 2})
+            self.assertEqual(collect(), [])
+
     def test_record_only_retry_and_partial_native_reruns(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(periodic, "automatic", return_value=RELEASES):
             root = Path(directory)
