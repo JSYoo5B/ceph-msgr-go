@@ -161,10 +161,9 @@ func analyzeInputs(inputs []pcapInput, opts analysisOptions) (*report, error) {
 		}
 	}
 	var auth *cephx.Client
-	switch {
-	case opts.Key == nil:
+	if opts.Key == nil {
 		rep.Decryption = "disabled: secure frames after AUTH_DONE are reported as opaque bytes"
-	default:
+	} else {
 		var err error
 		auth, err = cephx.NewClient(opts.Entity, *opts.Key, 0)
 		if err != nil {
@@ -249,7 +248,7 @@ func analyzeConn(c *tcpConn, opts analysisOptions, auth *cephx.Client) connRepor
 
 	// Server: plaintext CRC framing until AUTH_DONE.
 	var done *frameInfo
-	replyMore := 0
+	requests := 1
 	for srvOK && done == nil {
 		f, segs, err := srv.crcFrame()
 		if err != nil {
@@ -260,16 +259,22 @@ func analyzeConn(c *tcpConn, opts analysisOptions, auth *cephx.Client) connRepor
 		annotate(&f, segs)
 		srv.res.Frames = append(srv.res.Frames, f)
 		switch f.TagNumber {
-		case 1:
+		case tagHello:
 			if f.EntityType != nil {
 				cr.PeerEntity = entityNames[*f.EntityType]
 			}
-		case 3:
+		case tagAuthBadMethod:
+			// The peer may reject one method and accept another on this connection.
 			cr.MsgrOutcome = "authentication refused (AUTH_BAD_METHOD)"
-			srvOK = false
-		case 4:
-			replyMore++
+			if srv.pos == int64(len(srv.stream)) {
+				srvOK = false
+				break
+			}
+			requests++
+		case tagAuthReplyMore:
+			requests++
 		case tagAuthDone:
+			cr.MsgrOutcome = ""
 			done = &srv.res.Frames[len(srv.res.Frames)-1]
 		}
 	}
@@ -314,9 +319,9 @@ func analyzeConn(c *tcpConn, opts analysisOptions, auth *cephx.Client) connRepor
 	if srvOK && done != nil {
 		srv.post(mode, rx)
 	}
-	// Client: HELLO, AUTH_REQUEST and one AUTH_REQUEST_MORE per server
-	// AUTH_REPLY_MORE are plaintext; the next frame uses the selected mode.
-	preAuth := 2 + replyMore
+	// HELLO and all requests, including retries and challenge responses,
+	// precede the switch to the negotiated framing.
+	preAuth := 1 + requests
 	for cliOK && len(cli.res.Frames) < preAuth {
 		f, segs, err := cli.crcFrame()
 		if err != nil {
@@ -336,7 +341,7 @@ func analyzeConn(c *tcpConn, opts analysisOptions, auth *cephx.Client) connRepor
 		}
 	}
 	if cr.MsgrOutcome == "" {
-		cr.MsgrOutcome = msgrOutcome(cr, srv.res, cli.res, done != nil)
+		cr.MsgrOutcome = msgrOutcome(srv.res, cli.res, done != nil)
 	}
 	return cr
 }
@@ -379,7 +384,7 @@ func (w *walker) post(mode uint32, g *gcm) {
 	}
 }
 
-func msgrOutcome(cr connReport, srv, cli *streamResult, authDone bool) string {
+func msgrOutcome(srv, cli *streamResult, authDone bool) string {
 	has := func(r *streamResult, tag uint8) bool {
 		for _, f := range r.Frames {
 			if f.TagNumber == tag {
@@ -393,7 +398,7 @@ func msgrOutcome(cr connReport, srv, cli *streamResult, authDone bool) string {
 		return "no msgr2 banner exchanged"
 	case !authDone:
 		return "closed or stopped before AUTH_DONE"
-	case has(srv, 9):
+	case has(srv, tagServerIdent):
 		if has(srv, tagMessage) || has(cli, tagMessage) {
 			return "session established; messages exchanged"
 		}

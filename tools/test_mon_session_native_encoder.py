@@ -33,3 +33,7 @@ class MonSessionReceiptTests(unittest.TestCase):
             (root / "kv-empty.data.bin").unlink()
             with self.assertRaisesRegex(RuntimeError, "artifact set"):
                 oracle.collect(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

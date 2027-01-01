@@ -17,7 +17,7 @@ func TestDialHoldSendsNothingWhileHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	accepted := make(chan time.Time, 4)
 	go func() {
 		for {
@@ -26,7 +26,7 @@ func TestDialHoldSendsNothingWhileHeld(t *testing.T) {
 				return
 			}
 			accepted <- time.Now().UTC()
-			c.Close()
+			_ = c.Close()
 		}
 	}()
 	hold := filepath.Join(t.TempDir(), "dial-hold")
@@ -52,13 +52,15 @@ func TestDialHoldSendsNothingWhileHeld(t *testing.T) {
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		released <- time.Now().UTC()
-		os.Remove(hold)
+		if err := os.Remove(hold); err != nil {
+			t.Error(err)
+		}
 	}()
 	conn, err := dial(context.Background(), "tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn.Close()
+	_ = conn.Close()
 	at := <-accepted
 	if rel := <-released; at.Before(rel) {
 		t.Fatalf("accepted at %s before the hold was released at %s", at, rel)
@@ -73,7 +75,7 @@ func TestDialHoldSendsNothingWhileHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn.Close()
+	_ = conn.Close()
 	if last := rec.trace.Connections[2]; !last.HeldFrom.IsZero() || !last.HeldUntil.IsZero() {
 		t.Fatalf("unheld dial recorded a hold: %+v", last)
 	}

@@ -17,3 +17,7 @@ class ProductNoticesTest(unittest.TestCase):
         # Other headings describe development tools and their provenance.
         notices = re.findall(r"^## (\S+) (v\S+)$", text, re.MULTILINE)
         self.assertCountEqual(required, notices)
+
+
+if __name__ == "__main__":
+    unittest.main()

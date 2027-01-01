@@ -27,6 +27,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
         id: go
+      - uses: ./.github/actions/golangci-lint
       - name: Compile every package and test
         if: steps.go.outputs.exact != 'true'
         run: |

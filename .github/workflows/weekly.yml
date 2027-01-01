@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-2025]
-        go: ['1.25.0', '1.27.x']
+        go: ['minimum', 'stable']
     env:
       CGO_ENABLED: '0'
       GOWORK: 'off'
@@ -39,8 +39,18 @@ jobs:
       - run: go test -skip '^Test(Ceph|RGWNative)\w*Integration$' ./...
         shell: bash
       # The fixture needs a newer Go than the library.
-      - if: matrix.go != '1.25.0'
+      - if: matrix.go != 'minimum'
         run: go -C integration/fixture test -count=1 ./...
+
+  tools:
+    name: Check tool releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/tool_versions.py
 
   fuzz:
     name: Fuzzing

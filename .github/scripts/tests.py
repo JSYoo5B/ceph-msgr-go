@@ -640,9 +640,10 @@ def fresh_directory(release):
     return Path(directory)
 
 
-def run(entry, cases, others, output=None):
+def run(entry, cases, others, output=None, *, local=False):
     """Run one job. Returns the problems, one line each."""
-    release, ends = entry["release"], time.time() + JOB_MINUTES * 60
+    release = entry["release"]
+    ends = float("inf") if local else time.time() + JOB_MINUTES * 60
     pull(IMAGES.get(release, "quay.io/ceph/ceph:v" + release))
     evidence = Path(output).resolve().parent if output else fresh_directory(release)
     before, records, problems = docker_resources(), {}, []
@@ -766,7 +767,7 @@ def main(argv=None):
         return 0
     if args.command == "run":
         jobs = [job(chosen[release], "%d tests" % len(chosen[release]), release) for release in releases]
-        return 1 if any([run(entry, cases, others) for entry in jobs]) else 0
+        return 1 if any([run(entry, cases, others, local=True) for entry in jobs]) else 0
     if args.output:
         save(groups, args.output)
     write_output("groups", outline(groups) if args.output else json.dumps(groups))

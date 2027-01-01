@@ -14,7 +14,6 @@ import (
 )
 
 // evidence lists source references even for profiles this machine cannot run.
-// Keep these separate from Go's build-selected JSON inventory.
 func evidence(tree fs.FS, filters []string, out io.Writer) error {
 	if len(filters) > 1 {
 		return fmt.Errorf("usage: testdecls -evidence [area]")
@@ -65,17 +64,15 @@ func evidence(tree fs.FS, filters []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(filters) == 0 {
-		filters = slices.Sorted(maps.Keys(areas))
-	}
-	for _, area := range filters {
+	for _, area := range slices.Sorted(maps.Keys(areas)) {
 		lines := areas[area]
-		slices.Sort(lines)
 		if len(lines) == 0 {
-			if _, err := fmt.Fprintf(out, "%s\t(no declarations)\n", area); err != nil {
-				return err
-			}
+			return fmt.Errorf("SPEC.md area %q has no evidence declarations", area)
 		}
+		if len(filters) == 1 && filters[0] != area {
+			continue
+		}
+		slices.Sort(lines)
 		for _, line := range lines {
 			if _, err := fmt.Fprintf(out, "%s\t%s\n", area, line); err != nil {
 				return err

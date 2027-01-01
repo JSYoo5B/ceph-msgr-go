@@ -24,3 +24,7 @@ class ObjecterProofTest(unittest.TestCase):
             (output / "get.decoded.json").write_text("{}")
             with self.assertRaisesRegex(RuntimeError, "identity"):
                 encoder.collect(output)
+
+
+if __name__ == "__main__":
+    unittest.main()

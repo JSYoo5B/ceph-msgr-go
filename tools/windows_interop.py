@@ -255,7 +255,7 @@ def wait_for_provider(provider, output, timeout=900):
     require_provider_running(provider, output)
     version = (output / "daemon-version").read_text(encoding="utf-8").strip()
     if version != DAEMON_VERSION:
-        raise RuntimeError("fixture daemon version does not match the fixed Tentacle reference")
+        raise RuntimeError("fixture daemon version does not match the reference release")
     return version, proxy_endpoint((output / "proxy").read_text(encoding="utf-8"))
 
 

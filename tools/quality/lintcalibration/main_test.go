@@ -370,28 +370,6 @@ func TestReportSurfacesToolFailure(t *testing.T) {
 	}
 }
 
-func TestTSVCarriesProvenanceAndOverlap(t *testing.T) {
-	js := `{"Issues":[` + issue("cyclop", "x.go", 3, 1) + `,` + issue("gocognit", "x.go", 3, 1) + `],` + linterList(allMetrics...) + `}`
-	bin := fakeBinary(t, ciPinnedVersion, js, 0)
-	var out bytes.Buffer
-	if err := run([]string{"report", "-dir", t.TempDir(), "-golangci-lint", bin, "-format", "tsv"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	text := out.String()
-	for _, want := range []string{"# schema: " + schema, "# golangci_lint_version: " + ciPinnedVersion, "# matches_ci_pin: true", "# config_sha256: ", "# overlapping_locations: 1",
-		"x.go\t3\t1\tcyclop\ttrue\tfalse\tm", "x.go\t3\t1\tgocognit\ttrue\tfalse\tm"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("TSV lacks %q:\n%s", want, text)
-		}
-	}
-	if err := run([]string{"report", "-format", "xml"}, &out); err == nil {
-		t.Error("unknown format must fail")
-	}
-	if err := run([]string{"delta"}, &out); err == nil {
-		t.Error("unknown subcommand must fail")
-	}
-}
-
 // The top-level Issues member must be present: golangci-lint's JSON printer
 // always emits it and normalizes an empty list to []. An omitted key is
 // incomplete or incompatible output, not a clean run.

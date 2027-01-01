@@ -5,68 +5,16 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from oracle_fakes import Clock, ConfigRados
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
 import osd_pool_mode_pglogbounds_oracle as bounds
 
 DEFAULTS = {"osd_min_pg_log_entries": 250, "osd_max_pg_log_entries": 10000, "osd_pg_log_trim_min": 100, "osd_pg_log_dups_tracked": 3000}
 
 
-class FakeRados:
-    """The central configuration as `config set`, `config rm` and `config
-    dump` change and read it, and OSDs whose effective values follow it after
-    `lag` reads each; no daemon is involved."""
-
-    def __init__(self, entries=(), osds=(0, 1, 2, 3), lag=0, refuse=(), down=()):
-        self.entries, self.refuse, self.commands, self.last_status = dict(entries), set(refuse), [], ""
-        self.osds, self.down, self.lag = list(osds), set(down), lag
-        self.reads = {osd: 0 for osd in osds}
-        self.applied = {osd: self.central() for osd in osds}
-
-    def central(self):
-        values = dict(DEFAULTS)
-        for (section, name), value in self.entries.items():
-            if section == "osd" and name in values:
-                values[name] = int(value)
-        return values
-
-    def mon(self, cluster, command):
-        self.commands.append(command["prefix"])
-        if command["prefix"] in self.refuse:
-            return -22, b""
-        key = (command.get("who"), command.get("name"))
-        if command["prefix"] == "config set":
-            self.entries[key] = command["value"]
-            self.reads = {osd: 0 for osd in self.osds}
-        elif command["prefix"] == "config rm":
-            self.entries.pop(key, None)
-            self.reads = {osd: 0 for osd in self.osds}
-        elif command["prefix"] == "config dump":
-            return 0, json.dumps([{"section": s, "name": n, "value": v} for (s, n), v in self.entries.items()]).encode()
-        return 0, b""
-
-    def dump(self, cluster):
-        return {"osds": [{"osd": osd, "up": 0 if osd in self.down else 1, "in": 1} for osd in self.osds]}
-
-    def osd(self, cluster, osd, command, limit):
-        assert command["prefix"] == "config get", command
-        name = command["var"]
-        if name == bounds.OPTIONS[0]:
-            # One read of every option counts as one read of the OSD.
-            self.reads[osd] += 1
-            if self.reads[osd] > self.lag:
-                self.applied[osd] = self.central()
-        return 0, json.dumps({name: str(self.applied[osd][name])}).encode(), "", None
-
-
-class Clock:
-    def __init__(self):
-        self.now = 0.0
-
-    def __call__(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
+class FakeRados(ConfigRados):
+    defaults = DEFAULTS
+    first_option = bounds.OPTIONS[0]
 
 
 class PGLogBounds(unittest.TestCase):

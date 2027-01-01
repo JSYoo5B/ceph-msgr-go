@@ -172,7 +172,7 @@ func runProbe(o probeOptions) error {
 		cancel()
 		result := "expected failure: " + fmt.Sprint(err)
 		if err == nil {
-			c.Close()
+			_ = c.Close()
 			result = "unexpected success"
 		}
 		rec.end("refused", start, result)
@@ -187,7 +187,7 @@ func runProbe(o probeOptions) error {
 		rec.end("command", start, "dial failed: "+err.Error())
 		return err
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
 	err = rec.command(ctx, client, "command", "mon dump", 1)
 	cancel()

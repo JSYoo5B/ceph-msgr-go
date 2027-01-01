@@ -29,3 +29,7 @@ class ManagerCommandTests(unittest.TestCase):
             (root / "extra").touch()
             with self.assertRaisesRegex(RuntimeError, "artifact set"):
                 oracle.collect(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,6 @@ updates:
       - "/"
       - "/integration/fixture"
       - "/tools/msgrcap"
-      - "/tools/msgrcap/providercap"
       - "/tools/quality"
     schedule:
       interval: daily

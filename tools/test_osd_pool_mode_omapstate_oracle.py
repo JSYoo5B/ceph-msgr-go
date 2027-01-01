@@ -3,27 +3,9 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from oracle_fakes import FakeRados
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
 import osd_pool_mode_omapstate_oracle as omapstate
-
-
-class FakeLib:
-    def __init__(self):
-        self.destroyed = []
-
-    def rados_ioctx_destroy(self, io):
-        self.destroyed.append(io)
-
-
-class FakeRados:
-    """Opens one fake I/O context; no daemon is involved."""
-
-    def __init__(self):
-        self.lib, self.opened = FakeLib(), []
-
-    def ioctx(self, cluster, pool, namespace=""):
-        self.opened.append((cluster, pool, namespace))
-        return "io-%d" % len(self.opened)
 
 
 class FakeNative:

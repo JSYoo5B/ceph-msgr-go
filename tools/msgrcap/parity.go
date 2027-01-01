@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -83,17 +84,21 @@ func parityMain(args []string, out io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(out, "parity %s vs %s: %s\n", res.CandidateSource, res.ReferenceSource, res.Verdict)
-	fmt.Fprintf(out, "  compared connections=%d cross-check rows=%d lost reference=%d candidate=%d candidate gaps=%d\n",
+	w := bufio.NewWriter(out)
+	_, _ = fmt.Fprintf(w, "parity %s vs %s: %s\n", res.CandidateSource, res.ReferenceSource, res.Verdict)
+	_, _ = fmt.Fprintf(w, "  compared connections=%d cross-check rows=%d lost reference=%d candidate=%d candidate gaps=%d\n",
 		res.Compared, res.CrossCompared, res.ReferenceLost, res.CandidateLost, res.CandidateGaps)
 	for _, s := range res.ReferenceInGaps {
-		fmt.Fprintf(out, "  reference traffic in a candidate gap: %s\n", s)
+		_, _ = fmt.Fprintf(w, "  reference traffic in a candidate gap: %s\n", s)
 	}
 	for _, s := range res.CandidateMarked {
-		fmt.Fprintf(out, "  candidate connection marked by a gap: %s\n", s)
+		_, _ = fmt.Fprintf(w, "  candidate connection marked by a gap: %s\n", s)
 	}
 	for _, s := range res.Mismatches {
-		fmt.Fprintf(out, "  MISMATCH %s\n", s)
+		_, _ = fmt.Fprintf(w, "  MISMATCH %s\n", s)
+	}
+	if err := w.Flush(); err != nil {
+		return err
 	}
 	switch {
 	case !res.OutsideGaps:

@@ -73,7 +73,7 @@ const (
 )
 
 const (
-	deltaUsage          = "usage: lintcalibration pair -base RAW.json -head RAW.json -base-ref ID -head-ref ID [-base-dir SNAPSHOT] [-head-dir SNAPSHOT] [-format json|tsv|markdown] [-limit N] [-changed-files JSON]"
+	deltaUsage          = "usage: lintcalibration pair -base RAW.json -head RAW.json -base-ref ID -head-ref ID [-base-dir SNAPSHOT] [-head-dir SNAPSHOT] [-format json|markdown] [-limit N] [-changed-files JSON]"
 	snapshotCaveatLimit = "a snapshot directory must be the module root the matching collection ran in"
 )
 
@@ -759,13 +759,13 @@ func runPair(args []string, out io.Writer) error {
 	headRef := fl.String("head-ref", "", "identifier of the head snapshot, for example a commit")
 	baseDir := fl.String("base-dir", "", "module root of the base snapshot; "+snapshotCaveatLimit)
 	headDir := fl.String("head-dir", "", "module root of the head snapshot; "+snapshotCaveatLimit)
-	format := fl.String("format", "json", "json, tsv or markdown")
+	format := fl.String("format", "json", "json or markdown")
 	changedFiles := fl.String("changed-files", "", "JSON array of module-relative paths to focus Markdown findings")
 	limit := fl.Int("limit", 20, "maximum Markdown finding rows (positive; other formats retain all entries)")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	if *format != "json" && *format != "tsv" && *format != "markdown" {
+	if *format != "json" && *format != "markdown" {
 		return fmt.Errorf("unknown format %q", *format)
 	}
 	if *changedFiles != "" && *format != "markdown" {
@@ -806,53 +806,7 @@ func runPair(args []string, out io.Writer) error {
 		}
 		return writeDeltaMarkdown(out, d, *limit)
 	}
-	if *format == "tsv" {
-		return writeDeltaTSV(out, d)
-	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(d)
-}
-
-func writeDeltaTSV(out io.Writer, d *delta) error {
-	var b strings.Builder
-	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace
-	fmt.Fprintf(&b, "# schema: %s\n", d.Schema)
-	for _, ev := range []struct {
-		name string
-		e    evidenceRef
-	}{{"base", d.Base}, {"head", d.Head}} {
-		fmt.Fprintf(&b, "# %s.ref: %s\n# %s.raw_sha256: %s\n# %s.diagnostics_total: %d\n# %s.locations: %d\n# %s.snapshot_source_indexed: %t\n# %s.snapshot_unparsable_files: %d\n",
-			ev.name, ev.e.Ref, ev.name, ev.e.RawSHA256, ev.name, ev.e.Diagnostics, ev.name, ev.e.Locations, ev.name, ev.e.SnapshotIndexed, ev.name, ev.e.UnparsableFiles)
-	}
-	fmt.Fprintf(&b, "# golangci_lint_version: %s\n# ci_pinned_version: %s\n# matches_ci_pin: %t\n# config_sha256: %s\n# patterns: %s\n# enabled_linters: %s\n",
-		d.Tool.Version, d.Tool.CIPinned, d.Tool.MatchesCIPin, d.Config.SHA256, strings.Join(d.Patterns, ","), strings.Join(d.EnabledLinters, ","))
-	for _, s := range deltaStates {
-		fmt.Fprintf(&b, "# entries.%s: %d\n", s, d.Counts[s])
-	}
-	for _, s := range d.RawScope {
-		fmt.Fprintf(&b, "# raw_scope: %s\n", s)
-	}
-	for _, s := range d.Scope {
-		fmt.Fprintf(&b, "# scope: %s\n", s)
-	}
-	b.WriteString("state\treason\tlinter\tpackage_dir\tpackage_name\treceiver\tfunction\tmetric\tbase_file\tbase_line\tbase_column\tbase_test_file\tbase_message\thead_file\thead_line\thead_column\thead_test_file\thead_message\tbase_declaration\thead_declaration\tcaveats\n")
-	cells := func(s *site) string {
-		if s == nil {
-			return "\t\t\t\t"
-		}
-		return fmt.Sprintf("%s\t%d\t%d\t%t\t%s", s.File, s.Line, s.Column, s.Test, clean(s.Message))
-	}
-	dcell := func(s *declSite) string {
-		if s == nil {
-			return ""
-		}
-		return fmt.Sprintf("%s:%d", s.File, s.Line)
-	}
-	for _, e := range d.Entries {
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.State, e.Reason, e.Linter, e.PkgDir, e.PkgName, e.Receiver, e.Function,
-			clean(e.Metric), cells(e.Base), cells(e.Head), dcell(e.BaseDecl), dcell(e.HeadDecl), strings.Join(e.Caveats, ","))
-	}
-	_, err := io.WriteString(out, b.String())
-	return err
 }

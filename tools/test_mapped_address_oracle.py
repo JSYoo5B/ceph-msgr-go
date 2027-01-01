@@ -6,6 +6,9 @@ import tempfile
 import unittest
 
 import mapped_address_oracle as oracle
+import native_env
+
+RELEASE = native_env.RELEASES[native_env.REFERENCE]["number"]
 
 
 def vector(port, ip="::ffff:127.0.0.1"):
@@ -14,7 +17,7 @@ def vector(port, ip="::ffff:127.0.0.1"):
 
 def metadata(active="a", ip="::ffff:127.0.0.1"):
     return ({"fsid": oracle.FSID},
-            {"fsid": oracle.FSID, "min_mon_release": 20,
+            {"fsid": oracle.FSID, "min_mon_release": RELEASE,
              "mons": [{"name": name, "public_addrs": vector(port, ip)}
                       for name, port in oracle.MON_PORTS.items()]},
             {"available": True, "active_name": active, "active_gid": 4010,
@@ -39,7 +42,7 @@ class MappedAddressOracleTest(unittest.TestCase):
             values[role]["fsid"] = "another-cluster"
             with self.subTest(role=role), self.assertRaises(ValueError):
                 oracle.validate(*values)
-        for release in (None, True, "20", 20.0, 19, 21):
+        for release in (None, True, str(RELEASE), float(RELEASE), RELEASE - 1, RELEASE + 1):
             values = metadata()
             values[1]["min_mon_release"] = release
             with self.subTest(release=release), self.assertRaises(ValueError):

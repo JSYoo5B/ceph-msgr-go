@@ -8,7 +8,7 @@ runs:
       id: archive
       with:
         path: ${{ runner.temp }}/golangci-lint.tar.gz
-        key: golangci-lint-linux-amd64-${{ hashFiles('tools/quality/lintcalibration/golangci-lint.json') }}
+        key: golangci-lint-linux-amd64-${{ hashFiles('tools/quality/lintcalibration/tools.json') }}
     - name: Verify and install
       shell: bash
       run: python3 .github/scripts/golangci_lint_install.py

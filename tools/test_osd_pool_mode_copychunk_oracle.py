@@ -5,28 +5,15 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from oracle_fakes import FakeOSD as RuntimeOSD
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
 import osd_pool_mode_copychunk_oracle as chunk
 
 
-class FakeOSD:
-    """One OSD's runtime option behind config get and config set."""
-
+class FakeOSD(RuntimeOSD):
     def __init__(self, value=8 << 20, refuse_set=False, ignore_set=False, get_reply=None):
-        self.value, self.refuse_set, self.ignore_set, self.get_reply = value, refuse_set, ignore_set, get_reply
-        self.commands = []
-
-    def osd(self, cluster, osd, command, limit):
-        self.commands.append((osd, command))
-        if command["prefix"] == "config get":
-            if self.get_reply is not None:
-                return self.get_reply
-            return 0, json.dumps({chunk.OPTION: str(self.value)}).encode(), "", None
-        if self.refuse_set:
-            return -22, b"", "refused", None
-        if not self.ignore_set:
-            self.value = int(command["val"][0])
-        return 0, b'{"success":""}', "", None
+        super().__init__({chunk.OPTION: value}, chunk.OPTION if refuse_set else None,
+                         chunk.OPTION if ignore_set else None, get_reply)
 
 
 class CopyChunk(unittest.TestCase):
@@ -44,7 +31,7 @@ class CopyChunk(unittest.TestCase):
         rados = FakeOSD()
         lowered = self.act(rados, "lower")
         self.assertTrue(lowered["lowered"], lowered)
-        self.assertEqual((lowered["prior"], lowered["value"], rados.value), (8 << 20, chunk.LIMIT, chunk.LIMIT))
+        self.assertEqual((lowered["prior"], lowered["value"], rados.values[chunk.OPTION]), (8 << 20, chunk.LIMIT, chunk.LIMIT))
         self.assertEqual(self.sets(rados), [{"prefix": "config set", "var": chunk.OPTION, "val": [str(chunk.LIMIT)], "format": "json"}])
         again = self.act(rados, "lower")
         self.assertTrue(again["failures"] and not again.get("lowered"), again)
@@ -52,7 +39,7 @@ class CopyChunk(unittest.TestCase):
         self.assertEqual(self.act(rados, "show")["value"], chunk.LIMIT)
         restored = self.act(rados, "restore")
         self.assertTrue(restored["restored"] and restored["set"] and not restored["claimed"], restored)
-        self.assertEqual(rados.value, 8 << 20)
+        self.assertEqual(rados.values[chunk.OPTION], 8 << 20)
         self.assertEqual(len(self.sets(rados)), 2)
         again = self.act(rados, "restore")
         self.assertFalse(again["restored"] or again["claimed"])
@@ -61,7 +48,7 @@ class CopyChunk(unittest.TestCase):
     def test_restore_of_a_restarted_osd_sets_nothing(self):
         rados = FakeOSD()
         self.act(rados, "lower")
-        rados.value = 8 << 20
+        rados.values[chunk.OPTION] = 8 << 20
         restored = self.act(rados, "restore")
         self.assertTrue(restored["restored"] and not restored["set"], restored)
         self.assertEqual(len(self.sets(rados)), 1)
@@ -72,7 +59,7 @@ class CopyChunk(unittest.TestCase):
         other = FakeOSD(value=4 << 20)
         self.assertTrue(self.act(other, "lower", osd=2)["lowered"])
         self.assertTrue(self.act(other, "restore", osd=2)["restored"])
-        self.assertEqual(other.value, 4 << 20)
+        self.assertEqual(other.values[chunk.OPTION], 4 << 20)
         self.assertTrue(self.act(rados, "restore", osd=1)["claimed"] is False)
 
     def test_reports_failures_and_keeps_the_claim(self):

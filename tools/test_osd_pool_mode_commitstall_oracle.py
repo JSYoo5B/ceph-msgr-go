@@ -1,33 +1,16 @@
-import json
 import pathlib
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from oracle_fakes import FakeOSD as RuntimeOSD
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
 import osd_pool_mode_commitstall_oracle as stall
 
 
-class FakeOSD:
-    """One OSD's two runtime options behind config get and config set."""
-
+class FakeOSD(RuntimeOSD):
     def __init__(self, crash=0, delay=2, refuse=None, ignore=None, get_reply=None):
-        self.values = {stall.CRASH: crash, stall.DELAY_OPTION: delay}
-        self.refuse, self.ignore, self.get_reply = refuse, ignore, get_reply
-        self.commands = []
-
-    def osd(self, cluster, osd, command, limit):
-        self.commands.append((osd, command))
-        option = command["var"]
-        if command["prefix"] == "config get":
-            if self.get_reply is not None:
-                return self.get_reply
-            return 0, json.dumps({option: str(self.values[option])}).encode(), "", None
-        if option == self.refuse:
-            return -22, b"", "refused", None
-        if option != self.ignore:
-            self.values[option] = int(command["val"][0])
-        return 0, b'{"success":""}', "", None
+        super().__init__({stall.CRASH: crash, stall.DELAY_OPTION: delay}, refuse, ignore, get_reply)
 
 
 class CommitStall(unittest.TestCase):

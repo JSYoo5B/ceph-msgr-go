@@ -1,30 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/build"
-	"go/parser"
-	"go/token"
 	"io"
 	"os"
-	"path/filepath"
 	"unicode"
 	"unicode/utf8"
 )
-
-// Decl is one top-level function of a test file. Test reports whether
-// `go test` would treat it as a test function: the cmd/go name and signature
-// rules for TestXxx(*testing.T), without type parameters.
-type Decl struct {
-	Dir  string `json:"dir"`
-	File string `json:"file"`
-	Name string `json:"name"`
-	Line int    `json:"line"`
-	Test bool   `json:"test"`
-}
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -33,57 +17,11 @@ func main() {
 	}
 }
 
-func run(dirs []string, out io.Writer) error {
-	if len(dirs) == 0 {
-		return errors.New("usage: testdecls DIR... or testdecls -evidence [area]")
+func run(args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "-evidence" {
+		return errors.New("usage: testdecls -evidence [area]")
 	}
-	if dirs[0] == "-evidence" {
-		return evidence(os.DirFS("../.."), dirs[1:], out)
-	}
-	encoder := json.NewEncoder(out)
-	for _, dir := range dirs {
-		decls, err := declarations(build.Default, dir)
-		if err != nil {
-			return err
-		}
-		for _, decl := range decls {
-			if err := encoder.Encode(decl); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// declarations parses the _test.go files that ctx selects in dir (build
-// constraints, GOOS, GOARCH, CGO_ENABLED and release tags) and returns their
-// top-level functions. Methods are not top-level functions and are omitted.
-func declarations(ctx build.Context, dir string) ([]Decl, error) {
-	pkg, err := ctx.ImportDir(dir, 0)
-	var none *build.NoGoError
-	if errors.As(err, &none) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var decls []Decl
-	fset := token.NewFileSet()
-	for _, name := range append(append([]string{}, pkg.TestGoFiles...), pkg.XTestGoFiles...) {
-		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil {
-				continue
-			}
-			decls = append(decls, Decl{Dir: dir, File: name, Name: fn.Name.Name,
-				Line: fset.Position(fn.Pos()).Line, Test: isTest(fn)})
-		}
-	}
-	return decls, nil
+	return evidence(os.DirFS("../.."), args[1:], out)
 }
 
 // isTest follows cmd/go's test discovery (isTest and isTestFunc in

@@ -11,11 +11,13 @@ import tempfile
 import time
 import unittest
 
+import native_env
+
 
 PROJECT = Path(__file__).resolve().parent.parent
 FIXTURE = PROJECT / "integration/windows-fixture.sh"
 SHELL = shutil.which("sh")
-VERSION = "ceph version 20.2.6 (93037348b1a1afd7601232d52dd4748e7f9c75f5) tentacle (stable)"
+VERSION = native_env.REFERENCE_DAEMON
 # A case the Windows driver runs (tools/windows_interop.py PROFILES).
 CASE = "TestCephOSDIOIntegration suite runtime=host osd=1 osd_native_clients=1 partial=1"
 

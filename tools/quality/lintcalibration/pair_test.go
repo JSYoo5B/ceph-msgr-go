@@ -433,8 +433,6 @@ func render(t *testing.T, d *delta, format string) string {
 	switch format {
 	case "markdown":
 		err = writeDeltaMarkdown(&b, d, 3)
-	case "tsv":
-		err = writeDeltaTSV(&b, d)
 	default:
 		enc := json.NewEncoder(&b)
 		enc.SetIndent("", "  ")
@@ -456,9 +454,9 @@ func TestPairOutputIsDeterministicInBothInputOrders(t *testing.T) {
 			b, h = reverse(base), reverse(head)
 		}
 		d := mustPair(t, raw(t, b...), raw(t, h...), bd, hd)
-		outs = append(outs, render(t, d, "json"), render(t, d, "tsv"), render(t, d, "markdown"))
+		outs = append(outs, render(t, d, "json"), render(t, d, "markdown"))
 	}
-	if outs[0] != outs[3] || outs[1] != outs[4] || outs[2] != outs[5] {
+	if outs[0] != outs[2] || outs[1] != outs[3] {
 		t.Errorf("output depends on input order:\n%s\n---\n%s", outs[1], outs[3])
 	}
 	d := mustPair(t, raw(t, base...), raw(t, head...), bd, hd)
@@ -477,8 +475,6 @@ func TestPairOutputIsDeterministicInBothInputOrders(t *testing.T) {
 	}
 }
 
-// Both output formats carry the evidence references and provenance, and they
-// name neither a local path nor the snapshot directories.
 func TestPairOutputCarriesProvenanceAndEvidence(t *testing.T) {
 	base, head, bd, hd := scenario(t)
 	rb, rh := rawFor(t, "0.0.0", []string{"./a/...", "./b/..."}, base...), rawFor(t, "0.0.0", []string{"./a/...", "./b/..."}, head...)
@@ -490,43 +486,14 @@ func TestPairOutputCarriesProvenanceAndEvidence(t *testing.T) {
 	if d.Base.Diagnostics != len(base) || d.Head.Diagnostics != len(head) {
 		t.Errorf("evidence counts %+v %+v", d.Base, d.Head)
 	}
-	tsv := render(t, d, "tsv")
-	for _, want := range []string{
-		"# schema: " + deltaSchema,
-		"# base.ref: base-id", "# head.ref: head-id", "# base.raw_sha256: " + d.Base.RawSHA256, "# head.raw_sha256: " + d.Head.RawSHA256,
-		"# golangci_lint_version: 0.0.0", "# ci_pinned_version: " + ciPinnedVersion, "# matches_ci_pin: false", "# config_sha256: " + d.Config.SHA256,
-		"# patterns: ./a/...,./b/...", "# enabled_linters: cyclop,dupl,funlen,gocognit",
-		"# entries.reported_both: 2", "# entries.new_above_threshold: 1", "# entries.not_reported_above_threshold: 2", "# entries.moved_or_unmatched: 4",
-		"# scope: ", "# raw_scope: ", "state\treason\tlinter\t",
-	} {
-		if !strings.Contains(tsv, want) {
-			t.Errorf("TSV lacks %q", want)
-		}
-	}
 	js := render(t, d, "json")
 	for _, want := range []string{`"schema": "` + deltaSchema + `"`, `"raw_sha256": "` + d.Head.RawSHA256 + `"`, `"golangci_lint_version": "0.0.0"`, `"entries_per_state"`, `"raw_scope"`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("JSON lacks %q", want)
 		}
 	}
-	for _, out := range []string{tsv, js} {
-		if strings.Contains(out, bd) || strings.Contains(out, hd) {
-			t.Error("output names a snapshot directory")
-		}
-	}
-	// Every TSV data row has the same number of cells as the header.
-	var cols int
-	for _, line := range strings.Split(strings.TrimRight(tsv, "\n"), "\n") {
-		if strings.HasPrefix(line, "#") {
-			continue
-		}
-		n := strings.Count(line, "\t")
-		if cols == 0 {
-			cols = n
-		}
-		if n != cols {
-			t.Errorf("row has %d tabs, header has %d: %q", n, cols, line)
-		}
+	if strings.Contains(js, bd) || strings.Contains(js, hd) {
+		t.Error("output names a snapshot directory")
 	}
 }
 
@@ -541,11 +508,11 @@ func TestPairCommandReadsFilesAndRefusesBadUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	args := []string{"pair", "-base", bp, "-head", hp, "-base-ref", "b1", "-head-ref", "h1", "-base-dir", bd, "-head-dir", hd, "-format", "tsv"}
+	args := []string{"pair", "-base", bp, "-head", hp, "-base-ref", "b1", "-head-ref", "h1", "-base-dir", bd, "-head-dir", hd, "-format", "json"}
 	if err := run(args, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "# base.ref: b1") || strings.Contains(out.String(), dir) {
+	if !strings.Contains(out.String(), "\"ref\": \"b1\"") || strings.Contains(out.String(), dir) {
 		t.Errorf("unexpected output %q", out.String())
 	}
 	out.Reset()
@@ -630,7 +597,7 @@ func TestPairAmbiguousDeclarationStaysUnmatched(t *testing.T) {
 }
 
 // Dupl has no function identity and legitimately emits column zero. Preserve
-// both facts through collector JSON, validation and both delta serializers.
+// both facts through collector JSON, validation and the JSON delta.
 func TestPairPreservesUnspecifiedColumn(t *testing.T) {
 	raw := raw(t, fd{"dupl", "a.go", 3, 0, "3-40 lines are duplicate of `b.go:3-40`"})
 	d := mustPair(t, raw, raw, "", "")
@@ -647,12 +614,8 @@ func TestPairPreservesUnspecifiedColumn(t *testing.T) {
 			}
 		}
 	}
-	var out bytes.Buffer
-	if err := writeDeltaTSV(&out, d); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "a.go\t3\t0") {
-		t.Fatal(out.String())
+	if !strings.Contains(render(t, d, "json"), "\"column\": 0") {
+		t.Fatal("lost unspecified column")
 	}
 }
 

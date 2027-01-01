@@ -63,6 +63,7 @@ func daemonLogVectors(t *testing.T) map[string]sessionMessageVector {
 // TestDaemonLogNative compares both directions against canonical v20.2.4
 // encodings for each daemon dialing MON.
 //
+//spec:vector Daemon logs and configuration
 //spec:vector MGR daemon MON channel
 //spec:vector OSD daemon control and heartbeat
 //spec:vector MDS daemon MON/MGR control
