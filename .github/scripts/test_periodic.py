@@ -211,13 +211,23 @@ class Record(unittest.TestCase):
             self.assertEqual(delayed, {**published["18.2.4"]["Test00"], "runs": 4})
 
     def test_a_new_plan_preserves_the_previous_selection(self):
-        def rotation(name):
-            job = periodic.tests.job([name], "rotation", "20.2.6")
-            return periodic.tests.matrix([("20.2.6", [job])])[0]
+        self.check_new_plan("20.2.6", "A", "B")
 
-        before, after = rotation("A"), rotation("B")
+    def test_a_new_plan_keeps_the_previous_mixed_rotation(self):
+        release = periodic.tests.DEFAULT
+        cases = periodic.automatic()[release]
+        mixed = next(name for name in cases if " rgw_ceph=" in name)
+        single = next(name for name in cases if name.split()[0] == mixed.split()[0] and "_ceph=" not in name)
+        self.check_new_plan(release, mixed, single)
+
+    def check_new_plan(self, release, first, second):
+        def rotation(name):
+            job = periodic.tests.job([name], "rotation", release)
+            return periodic.tests.matrix([(release, [job])])[0]
+
+        before, after = rotation(first), rotation(second)
         jobs = [{"name": title, "run_attempt": n, "started_at": f"start {n}", "completed_at": f"end {n}"}
-                for n in [1, 2] for title in ("Plan", after["title"])]
+                for n, job in enumerate([before, after], 1) for title in ("Plan", job["title"])]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for n, job in enumerate([before, after], 1):
@@ -228,8 +238,22 @@ class Record(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing job"):
                 periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs[:-1]}], [])
             saved = periodic.unrecorded(root, "123", {}, [after], [{"jobs": jobs}], [])
-            self.assertEqual([row["cases"] for row in saved], [["A"], ["B"]])
-            self.assertEqual(saved[0]["results"]["A"]["result"], "fail")
+            self.assertEqual([row["cases"] for row in saved], [[first], [second]])
+            self.assertEqual(saved[0]["results"][first]["result"], "fail")
+
+    def test_previous_job_must_be_a_rotation_with_its_own_peers(self):
+        release = "20.2.6"
+        case = "A rgw_ceph=19.2.9"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "results.json")
+            for name in ("rgw with 19.2.9", "rotation", "rotation with 19.2.8"):
+                with self.subTest(name=name):
+                    job, = periodic.tests.matrix([(release, [periodic.tests.job([], name, release)])])
+                    report = {**job, "cases": [case], "finished": "2027-01-01T12:00:00Z",
+                              "results": {case: {"result": "pass", "seconds": 5}}}
+                    path.write_text(json.dumps(report))
+                    with self.assertRaisesRegex(ValueError, "unexpected Periodic artifact"):
+                        periodic.previous_rotation(path, job["artifact"])
 
     def test_the_last_result_counts_with_the_earlier_runs(self):
         ledger = {"20.2.6": {"TestA": {"runs": 1, "last": "a", "result": "pass", "seconds": 90}}}
