@@ -335,8 +335,16 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 	h := handshakeAttribution{endpoints: endpoints, maxEvents: maxEvents, pending: map[handshakeLifetime][]mgrHandshakeEvent{}}
 	for number := 1; scanner.Scan(); number++ {
 		line := scanner.Text()
+		// A reset or retry with a changed prefix must not disappear from
+		// the negative resume evidence. Other debug lines are not events.
+		resume := strings.Contains(line, "--2- ") && (strings.Contains(line, ").handle_session_reset ") ||
+			strings.Contains(line, ").handle_session_retry ") || strings.Contains(line, ").handle_session_retry_global ") ||
+			strings.Contains(line, ").send_reconnect ") || strings.Contains(line, ").handle_reconnect received reconnect:"))
 		stamp := handshakeStamp.FindStringSubmatch(line)
 		if stamp == nil {
+			if resume {
+				return nil, nil, nil, fmt.Errorf("unrecognized handshake timestamp at line %d", number)
+			}
 			continue
 		}
 		if m := handshakeBanner.FindStringSubmatch(line); m != nil && strings.Contains(line, "ceph version ") {
@@ -346,6 +354,9 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 
 		e, ok := decodeHandshake(line, number, stamp[1], len(processes))
 		if !ok {
+			if resume {
+				return nil, nil, nil, fmt.Errorf("unrecognized session resume event at line %d", number)
+			}
 			continue
 		}
 		if err := h.attribute(e); err != nil {
@@ -546,7 +557,7 @@ func (c *fixtureCluster) mgrHandshakeLog(ctx context.Context, out string, fields
 		})
 		cancel()
 		if err != nil {
-			return fmt.Errorf("%s log for %s: %w", receipt.Daemon, fields[1], err)
+			return fmt.Errorf("Ceph %s %s log for %s: %w", c.profile.release().Version, receipt.Daemon, fields[1], err)
 		}
 	}
 	data, err := json.Marshal(receipt)

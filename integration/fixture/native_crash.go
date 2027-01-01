@@ -14,20 +14,14 @@ import (
 // nativeCrashTimeout bounds the crash metadata read on a control failure.
 const nativeCrashTimeout = 20 * time.Second
 
-// Pinned ProtocolV2.cc:2277 dereferences messenger->auth_server without a
-// check, and DaemonServer::init starts its messenger before
-// set_auth_server(monc) (DaemonServer.cc:219-224). Any authenticating peer in
-// that activation window crashes the native ceph-mgr; its fatal-signal handler
-// may then fail to terminate the process, leaving native CLI calls hanging.
-const nativeMgrAuthServerFrame = "ProtocolV2::handle_auth_request"
-
+// A symbol in a backtrace identifies a frame. Even a manager's
+// handle_auth_request frame alone cannot identify the signal or cause.
 type nativeCrash struct {
 	Daemon    string `json:"daemon"`
 	Process   string `json:"process,omitempty"`
 	CrashID   string `json:"crash_id"`
 	Timestamp string `json:"timestamp,omitempty"`
 	Frame     string `json:"frame,omitempty"`
-	Known     string `json:"known,omitempty"`
 }
 
 // nativeCrashes selects owned Ceph daemon crash records. The messenger-oracles
@@ -48,12 +42,8 @@ func nativeCrashes(report *ctdiagnostics.CrashMetadataReport) []nativeCrash {
 				crash.Daemon = container.Role + "." + container.Name
 			}
 			for _, frame := range crashBacktrace(record.Fields["backtrace"]) {
-				if strings.HasPrefix(frame, "(") && crash.Frame == "" {
+				if strings.HasPrefix(frame, "(") {
 					crash.Frame = frame
-				}
-				if strings.Contains(frame, nativeMgrAuthServerFrame) && strings.HasPrefix(crash.Daemon, "mgr.") {
-					crash.Frame = frame
-					crash.Known = "native ceph-mgr null auth_server during DaemonServer activation"
 					break
 				}
 			}
@@ -91,9 +81,6 @@ func classifyNativeCrash(cause error, crashes []nativeCrash) error {
 		part := fmt.Sprintf("%s crash %s at %s", crash.Daemon, crash.CrashID, crash.Timestamp)
 		if crash.Frame != "" {
 			part += " in " + crash.Frame
-		}
-		if crash.Known != "" {
-			part += " (" + crash.Known + ")"
 		}
 		parts = append(parts, part)
 	}

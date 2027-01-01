@@ -56,7 +56,7 @@ func gateState(active string, activeGID uint64, standby string, standbyGID uint6
 	return state
 }
 
-func TestNativeCrashClassifiesManagerAuthServerSegfault(t *testing.T) {
+func TestNativeCrashReportsFrameWithoutInferringCause(t *testing.T) {
 	report := &ctdiagnostics.CrashMetadataReport{Containers: []ctdiagnostics.CrashMetadataContainer{
 		{Role: "client", Name: "messenger-oracles", Records: []ctdiagnostics.CrashRecord{{Entity: "client.test", CrashID: "ignored"}}},
 		{Role: "mgr", Name: "a"},
@@ -71,16 +71,16 @@ func TestNativeCrashClassifiesManagerAuthServerSegfault(t *testing.T) {
 		{Role: "osd", Name: "0", Records: []ctdiagnostics.CrashRecord{{CrashID: "osd-crash", Fields: map[string]any{"backtrace": []any{"(OSD::shutdown()+0x1) [0x1]"}}}}},
 	}}
 	crashes := nativeCrashes(report)
-	if len(crashes) != 2 || crashes[0].Daemon != "mgr.b" || crashes[0].Known == "" || !strings.Contains(crashes[0].Frame, nativeMgrAuthServerFrame) {
-		t.Fatal("native MGR auth_server crash not classified", crashes)
+	if len(crashes) != 2 || crashes[0].Daemon != "mgr.b" || !strings.Contains(crashes[0].Frame, "ProtocolV2::handle_auth_request") {
+		t.Fatal("native MGR crash frame missing", crashes)
 	}
-	if crashes[1].Daemon != "osd.0" || crashes[1].Known != "" || crashes[1].Frame != "(OSD::shutdown()+0x1) [0x1]" {
+	if crashes[1].Daemon != "osd.0" || crashes[1].Frame != "(OSD::shutdown()+0x1) [0x1]" {
 		t.Fatal("other native crash not reported by its first symbol frame", crashes[1])
 	}
 	cause := errors.New("exec ceph: context deadline exceeded")
 	err := classifyNativeCrash(cause, crashes)
 	if !errors.Is(err, cause) || !strings.HasPrefix(err.Error(), "native daemon crash fixture error: mgr.b crash 2026-10-15T12:10:28.962525Z_abc") ||
-		!strings.Contains(err.Error(), "null auth_server") {
+		strings.Contains(err.Error(), "null auth_server") || !strings.Contains(err.Error(), "ProtocolV2::handle_auth_request") {
 		t.Fatal("control failure not labelled as a native crash fixture error", err)
 	}
 	if classifyNativeCrash(cause, nil) != cause || classifyNativeCrash(nil, crashes) != nil || nativeCrashes(nil) != nil {

@@ -67,8 +67,12 @@ func scanAuthRefusals(r io.Reader, limit, maxEvents int) ([]mgrHandshakeProcess,
 	events := []mgrAuthEvent{}
 	for number := 1; scanner.Scan(); number++ {
 		line := scanner.Text()
+		refusal := strings.Contains(line, "cephx: verify_authorizer could not get") || strings.Contains(line, "cephx: cephx_verify_authorizer: could not decrypt ticket info")
 		stamp := handshakeStamp.FindStringSubmatch(line)
 		if stamp == nil {
+			if refusal {
+				return nil, nil, fmt.Errorf("unrecognized MGR authorizer timestamp at line %d", number)
+			}
 			continue
 		}
 		if m := handshakeBanner.FindStringSubmatch(line); m != nil && strings.Contains(line, "ceph version ") {
@@ -82,6 +86,8 @@ func scanAuthRefusals(r io.Reader, limit, maxEvents int) ([]mgrHandshakeProcess,
 			e.Kind, e.Service, e.SecretID = "service_secret_missing", m[1], m[2]
 		} else if authUndecryptable.MatchString(line) {
 			e.Kind = "ticket_undecryptable"
+		} else if refusal {
+			return nil, nil, fmt.Errorf("unrecognized MGR authorizer refusal at line %d", number)
 		} else {
 			continue
 		}
@@ -119,7 +125,7 @@ func (c *fixtureCluster) mgrAuthLog(ctx context.Context, out string, fields []st
 		})
 		cancel()
 		if err != nil {
-			return fmt.Errorf("%s log for %s: %w", receipt.Daemon, fields[1], err)
+			return fmt.Errorf("Ceph %s %s log for %s: %w", c.profile.release().Version, receipt.Daemon, fields[1], err)
 		}
 	}
 	data, err := json.Marshal(receipt)

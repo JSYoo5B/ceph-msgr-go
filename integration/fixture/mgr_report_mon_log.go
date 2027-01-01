@@ -8,6 +8,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -40,8 +41,16 @@ func scanIgnoredReports(r io.Reader, gid uint64, limit int) (int, error) {
 	scanner := newLogScanner(r, limit)
 	want := strconv.FormatUint(gid, 10)
 	n := 0
-	for scanner.Scan() {
-		if m := monIgnoredReportLine.FindStringSubmatch(scanner.Text()); m != nil && m[1] == want {
+	for line := 1; scanner.Scan(); line++ {
+		text := scanner.Text()
+		if !strings.Contains(text, "ignoring report from non-active mgr") {
+			continue
+		}
+		m := monIgnoredReportLine.FindStringSubmatch(text)
+		if m == nil {
+			return 0, fmt.Errorf("unrecognized ignored MGR report at line %d", line)
+		}
+		if m[1] == want {
 			n++
 		}
 	}
@@ -72,7 +81,7 @@ func (c *fixtureCluster) mgrReportMONLog(ctx context.Context, out string, fields
 		})
 		cancel()
 		if err != nil {
-			return fmt.Errorf("mon.%s log for %s: %w", fields[2], fields[1], err)
+			return fmt.Errorf("Ceph %s mon.%s log for %s: %w", c.profile.release().Version, fields[2], fields[1], err)
 		}
 	}
 	data, err := json.Marshal(receipt)

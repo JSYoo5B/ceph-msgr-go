@@ -215,3 +215,13 @@ func TestMgrSessionResumeVocabulary(t *testing.T) {
 		}
 	}
 }
+
+func TestMgrHandshakeUnknownResetFormat(t *testing.T) {
+	for _, stamp := range []string{"", "2026-11-20T00:00:00.000+0000 7f0 0 "} {
+		log := "unrelated\n" + stamp + "--2- changed conn(private).handle_session_reset received reset"
+		_, _, _, err := scanMgrHandshakes(strings.NewReader(log), nil, 1024, 10)
+		if err == nil || !strings.Contains(err.Error(), "line 2") || strings.Contains(err.Error(), "private") {
+			t.Fatal("expected a redacted reset format error", err)
+		}
+	}
+}
