@@ -66,8 +66,8 @@
 // metadata. The consumer owns this check because OSDMaps are raw.
 // Wait if either check is inconclusive or Reef or Squid OSDs remain.
 // MOSDECSubOpRead 3/1 and MOSDScrubReserve 1/1 end a cluster session
-// with ErrOSDPeerVersion. The error names the wire version. A header
-// cannot identify the exact peer patch.
+// with ceph/osd.ErrOSDPeerVersion. The error names the wire version.
+// A header cannot identify the exact peer patch.
 //
 // # Listener authentication
 //
