@@ -1,8 +1,7 @@
 """Owned-pool oracle mode mgrsample: native samples a MGR report is compared with.
 
 Test-only; never product code. One read-only observation, all through the
-public librados C API of the Ceph 20.2.4 (commit
-7f793731f1b39eb4f465e960113d2363c311b964), none through a MGR: the MON's
+public librados C API of the selected Ceph build, none through a MGR: the MON's
 `osd dump` (map epoch, and each OSD's up_from), the placement of one owned
 object (`osd map` with the matching dump, osd_mutation_oracle.py), the
 primary's own `pg query` for that PG (its info.stats: reported epoch and

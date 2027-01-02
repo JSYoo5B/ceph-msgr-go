@@ -27,7 +27,7 @@ import (
 // VIP) between the network namespaces of the two stock MGR containers and
 // point those MGRs' public_addr at it.
 //
-// ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc: a stock MGR binds
+// v20.2.6 src/mgr/DaemonServer.cc DaemonServer::init: a stock MGR binds
 // its daemon server only when it becomes active, with the address
 // pick_addresses selects from public_addr, and calls bindv without a separate
 // advertised vector; the beacon (src/mgr/MgrStandby.cc) publishes that
@@ -679,7 +679,7 @@ func parseMgrVIPMap(data []byte) (mgrVIPMap, error) {
 }
 
 // mgrVIPClientKinds are the MgrClient lines of pinned
-// ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc (dout_prefix "mgrc
+// v20.2.6 src/mgr/MgrClient.cc (dout_prefix "mgrc
 // <function> ") the test orders: a delivered map, the map's active vector,
 // a reset of the current session, a new session, and a deferred connect.
 var mgrVIPClientKinds = []struct{ kind, marker string }{

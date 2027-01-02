@@ -24,9 +24,9 @@ import (
 )
 
 // Test-only encodings of the migration-sources acceptance, restating the
-// ceph/ceph/blob/v20.2.4/src/cls/rbd/cls_rbd_types.cc
+// v20.2.4 src/cls/rbd/cls_rbd_types.cc
 // (ParentImageSpec, ChildImageSpec, MirrorImage) and
-// ceph/ceph/blob/v20.2.4/src/cls/rbd/cls_rbd.cc (parent_get,
+// v20.2.4 src/cls/rbd/cls_rbd.cc (parent_get,
 // parent_overlap_get, children_list, mirror_image_get, get_snapcontext,
 // snapshot_get); LGPL-2.1 references, no code copied.
 

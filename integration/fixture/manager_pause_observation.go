@@ -59,12 +59,12 @@ func classifyManagerPause(paused, gid uint64, refusal managerRefusal) string {
 // managerBeaconExpiry bounds how long the MgrMap can keep a registered
 // standby whose beacon client stopped beaconing, from the MON options that
 // decide it (largest value across the owned MONs, in seconds). In the pinned
-// ceph/ceph/blob/v20.2.4/src/mon/MgrMonitor.cc, prepare_beacon (474-615)
+// v20.2.6 src/mon/MgrMonitor.cc, prepare_beacon
 // stamps last_beacon with the leader's receipt time and registers an unknown
-// GID as a new standby; tick (740-799) drops every standby whose last beacon
-// is older than mon_mgr_beacon_grace and proposes the drop at once (846-847).
+// GID as a new standby; tick drops every standby whose last beacon
+// is older than mon_mgr_beacon_grace and proposes the drop at once.
 // The leader runs that tick every mon_tick_interval
-// (ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc:5997-6003). A proposal that
+// (v20.2.6 src/mon/Monitor.cc new_tick). A proposal that
 // finds Paxos busy waits behind the in-flight commit; paxos_propose_interval
 // is the allowance for that one commit.
 type managerBeaconExpiry struct {
@@ -77,7 +77,7 @@ type managerBeaconExpiry struct {
 var managerBeaconExpiryOptions = []string{"mon_mgr_beacon_grace", "mon_tick_interval", "paxos_propose_interval"}
 
 // parseConfigGetSeconds reads one admin-socket `config get <option>` reply.
-// ceph/ceph/blob/v20.2.4/src/common/options.cc:31-58 prints a secs
+// v20.2.6 src/common/options.cc printer::operator() prints a secs
 // option as its integer count and a float option in fixed notation.
 func parseConfigGetSeconds(data []byte, option string) (float64, error) {
 	var reply map[string]string

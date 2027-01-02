@@ -1,8 +1,7 @@
 """Owned-pool oracle mode mgrreport: what MON committed from MGR reports.
 
 Test-only; never product code. One read-only observation through the public
-librados C API of the Ceph 20.2.4 (commit
-7f793731f1b39eb4f465e960113d2363c311b964), on the oracle's own MON session:
+librados C API of the selected Ceph build, on the oracle's own MON session:
 the MgrMap before and after (`mgr dump`: epoch, active GID and name,
 standby GIDs), `rados_cluster_stat` (the MON's MStatfsReply, which
 MgrStatMonitor::preprocess_statfs answers from the committed PGMapDigest,

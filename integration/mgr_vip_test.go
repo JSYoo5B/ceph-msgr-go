@@ -200,8 +200,8 @@ func vipTrigger(lines []vipClientLine, since time.Time, endpoint string) (string
 // follow the VIP to a replacement MGR, on the disposable one-OSD,
 // two-MGR container fixture, IPv4, msgr2 only.
 //
-// Source (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc and
-// MgrStandby.cc): a stock MGR binds its daemon server only when MON
+// Ceph v20.2.6 src/mgr/DaemonServer.cc init and
+// src/mgr/MgrStandby.cc send_beacon: a stock MGR binds its daemon server only when MON
 // promotes it, to the address pick_addresses takes from public_addr, with
 // no separate advertised vector, and its beacon publishes the bound vector.
 // So distinct bind and advertised addresses do not exist on this path; the

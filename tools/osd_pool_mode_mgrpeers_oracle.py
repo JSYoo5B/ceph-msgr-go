@@ -1,7 +1,6 @@
 """Owned-pool oracle mode mgrpeers: native peers held, answered and closed by the active MGR.
 
-Test-only; never product code. It drives the Ceph 20.2.4 (commit
-7f793731f1b39eb4f465e960113d2363c311b964) MgrClient of librados, on cluster
+Test-only; never product code. It drives the selected build of librados and its MgrClient, on cluster
 handles of its own, against the MGR the MgrMap names active, while that MGR
 holds one peer and answers another, and reports what each native peer
 observed. Sources: ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc (reconnect,
