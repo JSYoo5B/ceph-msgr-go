@@ -888,6 +888,10 @@ call `ReconnectSession` with the old session and retained state. An older
 rank can still reject features such as fscrypt after the MONs advance.
 Check uncertain writes against independent state before resubmitting.
 
+With Squid MONs and a Quincy rank or Umbrella MONs and a Squid rank,
+the client sent inode requests and a separate libcephfs client checked
+the resulting metadata. These were static clusters.
+
 | MONs | Other daemons | Live client checks |
 | --- | --- | --- |
 | 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
