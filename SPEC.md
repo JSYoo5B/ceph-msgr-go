@@ -538,7 +538,7 @@ a synthetic round trip, setup success or a skipped required case.
 | --- | --- | --- | --- | --- |
 | Quincy (17) | 17.2.8 | AES clients | No request v9 or MDS fscrypt fields | Per-client MDS metric values |
 | Reef (18) | 18.2.7 | AES clients | No request v9, FSMap v7 | Full FSMap during a rolling upgrade |
-| Squid (19) | 19.2.8 | AES and AES256K clients | No SERVER_TENTACLE | Mixed inode readback under Umbrella MONs |
+| Squid (19) | 19.2.8 | AES and AES256K clients, inode readback under Umbrella MONs | No SERVER_TENTACLE | Inode readback during a rolling upgrade |
 | Tentacle (20) | 20.2.4 | Clients and daemon roles | Earlier service ticket checks at the floor | Standalone Quincy client caps at the MDS role |
 | Umbrella (21) | 21.2.2 | Clients and daemon roles | Caps 13 and inode 9 | Live delivery of appended rank metrics |
 
@@ -829,17 +829,32 @@ new OPEN features. Without SERVER_REEF, an fscrypt resend or pending
 flush fails the batch with `ceph.ErrRelease` before transmission.
 Check uncertain writes against independent state before resubmitting.
 
+With Squid MONs and a Quincy rank or Umbrella MONs and a Squid rank,
+the client sent inode requests and a separate libcephfs client checked
+the resulting metadata. These were static clusters.
+
+With Umbrella MONs and a Tentacle or Umbrella stock rank, the Go MDS
+restarted in CRC mode on the same address, port and nonce. It acquired
+a new GID, exchanged resolve and rejoin messages with the stock rank
+and returned to active with both subtrees.
+
+Across Quincy to Reef, Reef to Quincy and Squid to Umbrella failover,
+native reads checked replayed requests, capability flushes and snapshot
+data. The client refused fscrypt fields locally on Quincy and read them
+back from Reef and Umbrella. The Umbrella SETATTR used an unrestricted
+MDS grant. A separate session test checked the outgoing capability
+layout after the replacement rank's first grant.
+
 | MONs | Other daemons | Live client checks |
 | --- | --- | --- |
-| 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
+| 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication, inode readback and journal primary change |
 | 19.2.8 | 17.2.8 | The same paths with AES keys and service tickets |
 
 Check the actual patches in each run. CI can substitute a newer patch.
 The manual Quincy to Squid and Squid to Umbrella runs kept one client
-through daemon replacements on one BlueStore OSD. MDS authentication
-and session reconnect do not establish inode I/O with independent
-readback (tracked in #1081). The journal changes primary between OSDs
-of the same build.
+through daemon replacements on one BlueStore OSD. The independent
+inode reads above used separate static clusters. The journal changes
+primary between OSDs of the same build.
 
 Daemon roles require Tentacle or Umbrella peers. Follow the OSD floor
 and metadata checks above before boot or cluster connections. With

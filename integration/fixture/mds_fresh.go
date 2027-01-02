@@ -42,6 +42,9 @@ type mdsFreshDaemon struct {
 	Nonce       uint32            `json:"nonce"`
 }
 type mdsFreshOracle struct {
+	StandbyName    string                  `json:"standby_name,omitempty"`
+	StandbyGID     uint64                  `json:"standby_gid,omitempty"`
+	StandbySource  string                  `json:"standby_source_commit,omitempty"`
 	MDSSource      string                  `json:"mds_source_commit"`
 	Source         string                  `json:"source_commit"`
 	Token          string                  `json:"token"`
@@ -144,6 +147,9 @@ func parseMDSFreshOracle(p profile, token, name, identity string, owned map[stri
 	// second active rank and one owned standby (the rank fixture proves
 	// those daemons separately).
 	active, standby := p.mdsFreshTopology()
+	if p.mixedRank() {
+		standby = 1
+	}
 	if directory.Epoch == 0 || len(directory.Filesystems) != 1 || directory.Standbys == nil || len(directory.Standbys) != standby || fs.ID < 0 || fs.ID > math.MaxInt32 || fs.ID != status.FilesystemID ||
 		status.MaxMDS != active || len(status.Active) != active || len(status.Standby) != standby || len(status.StandbyReplay) != 0 || len(owned) != active+standby {
 		return result, errors.New("MDS fresh filesystem or rank topology differs")
@@ -279,6 +285,10 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 		}
 		result, err := parseMDSFreshOracle(c.profile, s.token, s.name, "client.mds-fresh-"+s.token, owned, status, get, dump, osd)
 		if err == nil {
+			result.StandbyName, result.StandbyGID, result.StandbySource = s.oracle.StandbyName, s.oracle.StandbyGID, s.oracle.StandbySource
+			if result.MDS.Name == result.StandbyName {
+				result.MDSSource = result.StandbySource
+			}
 			return result, nil
 		}
 		if attempt == 2 {
@@ -292,7 +302,7 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 	}
 }
 
-// prepareMDSFresh creates a filesystem with one active rank and no standby
+// prepareMDSFresh creates a filesystem with one active rank and an optional mixed standby
 // or two or three active ranks with one standby, as selected by mdsFreshTopology.
 // It never adopts an existing filesystem. The MDS service modes stay at native
 // defaults; the Go test offers one mode and does not claim the server rejects
@@ -328,6 +338,17 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	}
 	if err := s.fs.WaitReady(ctx); err != nil {
 		return err
+	}
+	if c.profile.mixedRank() {
+		spare, err := s.fs.AddMDS(ctx, cephfs.MDSOptions{}.WithImage(c.profile.spareRelease().Image))
+		if err != nil {
+			return fmt.Errorf("add mixed standby: %w", err)
+		}
+		status, err := s.fs.MDSStatus(ctx)
+		if err != nil || status == nil || spare == nil || len(status.Standby) != 1 || status.Standby[0].Name != spare.DaemonName || !status.Standby[0].Owned || status.Standby[0].GID == 0 {
+			return fmt.Errorf("mixed standby identity differs: %v", err)
+		}
+		s.oracle.StandbyName, s.oracle.StandbyGID, s.oracle.StandbySource = spare.DaemonName, status.Standby[0].GID, c.profile.spareRelease().Commit
 	}
 	if err := c.verifyMDSFreshPoolPolicy(ctx, out, s.name); err != nil {
 		return err
@@ -798,4 +819,11 @@ func checkFreshDirectory(initial []byte, err error) error {
 		return fmt.Errorf("MDS fresh requires an empty directory, found %d filesystems and %d standbys", len(directory.Filesystems), len(directory.Standbys))
 	}
 	return nil
+}
+
+func (f mdsFreshOracle) successor(old, name string, gid uint64) bool {
+	if f.StandbyName == "" {
+		return name == old
+	}
+	return name != old && name == f.StandbyName && gid != 0 && gid == f.StandbyGID
 }

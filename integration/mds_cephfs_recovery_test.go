@@ -77,17 +77,21 @@ type nativeMDSCephFSTarget struct {
 
 // readMDSCephFSTarget reads the owned rank-0 incarnation the fixture currently
 // proves: the startup daemon, or the incarnation it adopted after the owned
-// restart (same daemon name, new GID and nonce).
+// restart or promotion of the recorded standby.
 func readMDSCephFSTarget(dir string, fresh nativeMDSFresh) (nativeMDSCephFSTarget, error) {
 	var target nativeMDSCephFSTarget
 	if err := readMDSFreshJSON(filepath.Join(dir, "mds-cephfs-target.json"), &target); err != nil {
 		return target, err
 	}
 	m := target.MDS
-	if target.Source != fresh.MDSSource || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
-		m.Name != fresh.MDS.Name || m.Rank != 0 || m.State != "up:active" || m.GID == 0 || m.Nonce == 0 || m.Endpoint == "" || target.Adopted < 0 || target.Adopted > 1 ||
-		target.Adopted == 0 && (m.GID != fresh.MDS.GID || m.Nonce != fresh.MDS.Nonce || m.Endpoint != fresh.MDS.Endpoint) ||
-		target.Adopted == 1 && (m.GID == fresh.MDS.GID || m.Nonce == fresh.MDS.Nonce) {
+	source := fresh.MDSSource
+	if target.Adopted == 1 {
+		source = fresh.receiptSource("restart-adopt")
+	}
+	if target.Source != source || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
+		m.Rank != 0 || m.State != "up:active" || m.GID == 0 || m.Nonce == 0 || m.Endpoint == "" || target.Adopted < 0 || target.Adopted > 1 ||
+		target.Adopted == 0 && (m.Name != fresh.MDS.Name || m.GID != fresh.MDS.GID || m.Nonce != fresh.MDS.Nonce || m.Endpoint != fresh.MDS.Endpoint) ||
+		target.Adopted == 1 && (!fresh.successor(fresh.MDS.Name, m.Name, m.GID) || m.GID == fresh.MDS.GID || m.Nonce == fresh.MDS.Nonce) {
 		return target, errors.New("owned current MDS target differs from the fresh daemon")
 	}
 	return target, nil
@@ -196,7 +200,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if result.Source == "" || result.Source != f.receiptSource(action) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS recovery receipt scope differs: %s", result.Error)
 	}
@@ -208,7 +212,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 			return result, errors.New("native MDS restart adoption receipt differs")
 		}
 		a := *r.Adopted
-		if a.Name != x.mds.Name || a.GID == x.mds.GID || a.Nonce == x.mds.Nonce || a.Nonce == 0 || a.Rank != 0 || a.State != "up:active" || a.Incarnation == x.mds.Incarnation {
+		if !f.successor(x.mds.Name, a.Name, a.GID) || a.GID == x.mds.GID || a.Nonce == x.mds.Nonce || a.Nonce == 0 || a.Rank != 0 || a.State != "up:active" || a.Incarnation == x.mds.Incarnation {
 			return result, errors.New("adopted MDS incarnation is not a new incarnation of the owned daemon")
 		}
 		expected = a
@@ -269,6 +273,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 			return result, errors.New("native CephFS recovery oracle output missing or bound to a Go client")
 		}
 	}
+	x.fresh.MDSSource = result.Source
 	x.mds = expected
 	return result, nil
 }
@@ -783,11 +788,15 @@ func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request
 // mds.CapReconnect.Flock blob (Client::_encode_filelocks layout) without a
 // second SETFILELOCK; there is no restart-without-blob control.
 // runCephFSRecovery is the recipe and heldFlockRecipe its lock-set parameter.
-// Not exercised: reconnect denial or a missed window, standby or multiple
+// Mixed cases promote the recorded standby and check fscrypt after reconnect.
+// Not exercised: reconnect denial or a missed window, multiple
 // ranks, non-root realms, waiting locks and crash durability.
 //
 //spec:live MDS/CephFS transport
 //scenario:covers Messenger/CephX
+//mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-metadata-failover
+//mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 mds_ceph=18.2.7 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-metadata-failover
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-metadata-failover
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, exclusiveHeldFlock)
@@ -827,10 +836,14 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	sc.payload, payloadErr = hex.DecodeString(sc.plan.FencedPayloadHex)
 	_, tokenErr := hex.DecodeString(sc.oracle.Token)
 	fsName := sc.fresh.FSName
+	wantMDS := "allow rw fsname=" + fsName
+	if sc.fresh.StandbyName != "" && testcluster.ReleaseOf(t, "mds."+sc.fresh.StandbyName).Number >= 21 {
+		wantMDS = "allow *"
+	}
 	if !sc.fresh.matchesSources(t, sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
 		sc.oracle.FSCID != sc.fresh.FSCID || sc.oracle.FSName != fsName || sc.oracle.MDSGID != sc.fresh.MDS.GID || sc.fresh.MDS.Rank != 0 || sc.fresh.MDS.State != "up:active" ||
 		sc.identity != "client.mds-cephfs-recovery-"+sc.oracle.Token || sc.oracle.RecoveryIdentity != sc.identity ||
-		sc.oracle.RecoveryCaps["mon"] != "allow r" || sc.oracle.RecoveryCaps["mds"] != "allow rw fsname="+fsName || sc.oracle.RecoveryCaps["osd"] != "allow r tag cephfs data="+fsName ||
+		sc.oracle.RecoveryCaps["mon"] != "allow r" || sc.oracle.RecoveryCaps["mds"] != wantMDS || sc.oracle.RecoveryCaps["osd"] != "allow r tag cephfs data="+fsName ||
 		sc.plan.Directory != "ceph-msgr-cephfs-"+sc.oracle.Token+"-recovery" || !slices.Equal(sc.plan.FlushPlain, []string{"flush-plain-0", "flush-plain-1", "flush-plain-2"}) ||
 		!slices.Equal(sc.plan.FlushRequested, []string{"flush-requested-0", "flush-requested-1", "flush-requested-2"}) || sc.plan.Fenced != "fenced" || sc.plan.Held != "held" ||
 		sc.plan.Boundary != "boundary" || sc.plan.Replayed != "replayed" || sc.plan.Unanswered != "unanswered" || payloadErr != nil || len(sc.payload) != 5000 || sc.oracle.DataPoolName != fsName+"-data" || sc.oracle.DataPool < 0 {
@@ -876,7 +889,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			Native       []nativeMDSCephFSReceipt   `json:"native"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.current, sc.requests, sc.flushes, sc.fencing, sc.restart, sc.openR, snapshot(sc.agentR), snapshot(sc.agentR2), snapshot(sc.agentF), dialLog, sc.facts, sc.nativeControl.receipts, sc.caseTimes,
+		}{sc.oracle.Source, sc.oracle, sc.current, sc.requests, sc.flushes, sc.fencing, sc.restart, sc.openR, snapshot(sc.agentR), snapshot(sc.agentR2), snapshot(sc.agentF), dialLog, sc.facts, sc.nativeControl.receipts, sc.caseTimes,
 			time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS recovery evidence exceeds bound")
@@ -1310,7 +1323,7 @@ func (sc *recoveryScenario) reconcileRestart(t *testing.T, fireDone <-chan struc
 			s := status.RankStatus
 			r.StatusTimeline = append(r.StatusTimeline, recoveryStatusSample{AfterFireMillis: time.Since(sc.restart.FireStarted).Milliseconds(), FSMapEpoch: s.FSMapEpoch, Rank0: s.Rank0,
 				Failed: s.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist})
-			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && s.Rank0.Name == sc.current.MDS.Name && s.Rank0.State == "up:active" && !s.ArmedPresent {
+			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && sc.fresh.successor(sc.current.MDS.Name, s.Rank0.Name, s.Rank0.GID) && s.Rank0.State == "up:active" && !s.ArmedPresent {
 				break
 			}
 			select {
@@ -2004,7 +2017,7 @@ func (sc *recoveryScenario) mdsRestartReconnectReplay(t *testing.T) {
 			s := r.RankStatus
 			sc.restart.StatusTimeline = append(sc.restart.StatusTimeline, recoveryStatusSample{AfterFireMillis: time.Since(sc.restart.FireStarted).Milliseconds(), FSMapEpoch: s.FSMapEpoch, Rank0: s.Rank0,
 				Failed: s.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist})
-			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && s.Rank0.Name == a.Name && s.Rank0.Nonce != 0 && s.Rank0.State != "up:replay" {
+			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && sc.fresh.successor(a.Name, s.Rank0.Name, s.Rank0.GID) && s.Rank0.Nonce != 0 && s.Rank0.State != "up:replay" {
 				newRank = s.Rank0
 				break
 			}
@@ -2277,6 +2290,9 @@ func (sc *recoveryScenario) mdsRestartReconnectReplay(t *testing.T) {
 				if a.Caps.Ino != heldIno || a.Caps.Dirty != pendingFlush.Dirty {
 					t.Fatal("pre-reconnect flush ACK changed inode or dirty mask", a)
 				}
+				if sc.fresh.StandbyName != "" && (a.Caps.SubvolumeID != nil) != (testcluster.ReleaseOf(t, "mds."+ad.Name).Number >= 21) {
+					t.Fatal("flush ACK has the wrong capability layout for the new MDS", a.Caps.SubvolumeID)
+				}
 				flushEvidence["ack"] = a
 				break
 			}
@@ -2521,6 +2537,9 @@ func (sc *recoveryScenario) mdsRestartReconnectReplay(t *testing.T) {
 		if _, _, err := sc.agentR2.close(heldIno, cephFileModeRDWR); err != nil {
 			t.Fatal("close held write handle", err)
 		}
+		if sc.fresh.StandbyName != "" {
+			sc.verifyFailoverFscrypt(t, heldIno)
+		}
 		sc.restart.Phase = "verified"
 	})
 }
@@ -2610,5 +2629,40 @@ func (sc *recoveryScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	sc.facts["restart_client_dials"] = [2]uint32{sc.dialsR.MDS.Load(), sc.dialsR.OSD.Load()}
 	if sc.dialsR.OSD.Load() != 0 {
 		t.Fatal("restart client dialed an OSD")
+	}
+}
+
+// A mode change makes partial application visible to a separate libcephfs
+// client. The subsequent lookup reads both opaque fields from the rank.
+func (sc *recoveryScenario) verifyFailoverFscrypt(t *testing.T, ino uint64) {
+	before, err := sc.nativeControl.stat(sc.ctx, sc.plan.Held)
+	if err != nil || !before.Exists || before.Ino != ino {
+		t.Fatal("stat before fscrypt", before, err)
+	}
+	mode := before.Mode ^ 0o020
+	req := mds.Request{Op: cephmds.OpSetattr, MDSMapEpoch: sc.epoch, Path: cephmds.FilePath{Ino: ino}, Args: cephfsSetattrArgs(cephSetattrMode|cephSetattrFscryptAuth|cephSetattrFscryptFile, mode, 0, 0), FscryptAuth: []byte("auth"), FscryptFile: []byte("file")}
+	release := testcluster.ReleaseOf(t, "mds."+sc.fresh.StandbyName)
+	if release.Number < 18 {
+		if call, err := sc.active.Submit(sc.ctx, req); call != nil || !errors.Is(err, ceph.ErrRelease) {
+			t.Fatal("Quincy admitted fscrypt", call, err)
+		}
+		mode = before.Mode
+	} else {
+		call, first, _, e := sc.submitFirst(t, sc.active, sc.agentR2, "reconnected", "set fscrypt", req)
+		safe := sc.waitSafe(t, sc.active, call, first, e, true)
+		if first.Result != 0 || safe.Result != 0 {
+			t.Fatal("fscrypt SETATTR", first.Result, safe.Result)
+		}
+	}
+	_, reply, trace, _ := sc.submitFirst(t, sc.active, sc.agentR2, "reconnected", "read fscrypt", mds.Request{Op: cephmds.OpLookupIno, Path: req.Path})
+	if mode == before.Mode {
+		req.FscryptAuth, req.FscryptFile = nil, nil
+	}
+	if reply.Result != 0 || trace.Target == nil || trace.Target.Ino != ino || !bytes.Equal(trace.Target.FscryptAuth, req.FscryptAuth) || !bytes.Equal(trace.Target.FscryptFile, req.FscryptFile) {
+		t.Fatal("fscrypt readback differs", reply.Result)
+	}
+	after, err := sc.nativeControl.stat(sc.ctx, sc.plan.Held)
+	if err != nil || !after.Exists || after.Ino != ino || after.Mode != mode || after.Size != before.Size {
+		t.Fatal("stat after fscrypt", after, err)
 	}
 }

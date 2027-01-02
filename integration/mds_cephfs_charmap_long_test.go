@@ -713,7 +713,7 @@ func (sc *charmapScenario) restartReconnectKeepsTheDeclaration(t *testing.T) {
 	}
 	sc.facts["reconnect_caps"], sc.facts["reconnect_realms"], sc.facts["lost"] = caps, rs, lost.Status()
 	status := restartStatus(func() *nativeMDSCephFSRankStatus { return sc.req(t, "restart-status").RankStatus })
-	next := status.replacement(t, armed.Armed)
+	next := status.replacement(t, armed.Armed, sc.fresh)
 	sc.facts["replacement"] = next
 	if err := sc.connection.Close(); err != nil {
 		t.Fatal(err)
@@ -850,7 +850,7 @@ func (sc *charmapScenario) reconnectClosedForAMissingRequiredBit(t *testing.T) {
 		t.Fatal("the held session has no reconnect cap on the charmap directory", heldCaps, err)
 	}
 	status := restartStatus(func() *nativeMDSCephFSRankStatus { return sc.req(t, "restart-status").RankStatus })
-	next := status.replacement(t, armed.Armed)
+	next := status.replacement(t, armed.Armed, sc.fresh)
 	sc.facts["second_replacement"] = next
 	sc.req(t, "mds-log-mark")
 	if err := sc.connection.Close(); err != nil {

@@ -799,6 +799,9 @@ class Commands(unittest.TestCase):
         self.assertIn("no test matches", self.plan("smoke", "TestNothing"))
         with registry("19.2.9"):  # all means the pinned ones
             self.assertEqual({job["release"] for job in self.plan("rbd", "--release", "all")}, set(tests.RELEASES))
+        # Discover valid pairs before narrowing the simulated areas. The
+        # selection must fail even when the real catalog has mixed MDS cases.
+        self.enterContext(mock.patch.object(tests, "find_cases", return_value=tests.find_cases()))
         # No release is left out without a word.
         for command in ("plan", "list"):
             with mock.patch.dict(tests.RELEASES, {"18.2.8": ("rbd",)}):

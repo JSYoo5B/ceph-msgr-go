@@ -130,7 +130,12 @@ the initial daemon inventory and both map policies from `daemon-releases.json`.
 Check each receipt against its producer. Shard captures and copy controls
 use the OSD commit. The fresh filesystem start record pairs the MON
 `source_commit` with the rank's `mds_source_commit`. Subsequent MDS receipts
-use the rank's commit as `source_commit`. The native client determines
+use the rank's commit as `source_commit`. The `mds-metadata-failover` and
+`mds-data-failover` cases start one standby on the other build. The active
+rank starts on `peers_ceph` unless `mds_ceph` selects the MON build for
+the reverse direction. Check each daemon by name. The adoption receipt
+switches to the promoted standby's commit and retains its original GID.
+The native client determines
 whether `rados listsnaps` prints `seq`, even when it queries an older OSD.
 The rolling test records each transition in `rolling-upgrade.json`.
 Use [the mixed selection](ci.md#mixed-releases) to check the resulting jobs.

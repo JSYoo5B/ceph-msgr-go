@@ -130,6 +130,64 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	}
 }
 
+// Check the outbound header after processing the replacement rank's first
+// capability push. Before that push the old layout is still in effect.
+func TestCephFSReconnectAdoptsFirstCapabilityLayout(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		initial, replacement byte
+	}{
+		{"squid_to_umbrella", 19, 21}, {"umbrella_to_squid", 21, 19},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, lost, peers, ctx := lostSessionOn(t, 0, 21, tc.initial, tc.replacement)
+			lost.mu.Lock()
+			lost.extendedCaps = tc.initial == 21
+			lost.mu.Unlock()
+			conn, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer := mdsNextPeer(t, ctx, peers)
+			pending := make(chan mdsSessionOpenResult, 1)
+			go func() {
+				s, _, err := conn.ReconnectSession(ctx, lost, ReconnectState{}, SessionOptions{RenewInterval: time.Hour})
+				pending <- mdsSessionOpenResult{s, err}
+			}()
+			if _, _, _, err := mdsproto.DecodeReconnect(peer.next(t), 0); err != nil {
+				t.Fatal(err)
+			}
+			peer.send(t, sessionMessage(cephmds.SessionOpen, 0, nil, 0, false, clienttest.Profile(tc.replacement)))
+			var got mdsSessionOpenResult
+			select {
+			case got = <-pending:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			mdsSessionNext(t, peer, cephmds.SessionRequestRenewCaps)
+			update := capOutcomeUpdate()
+			grant := cephmds.Caps{Op: cephmds.CapOpGrant, Ino: update.Ino, CapID: update.CapID, Seq: 1, Caps: update.Caps, Files: -1, Subdirs: -1}
+			if tc.replacement == 21 {
+				grant.SubvolumeID = new(uint64)
+			}
+			push := mdsproto.EncodeCaps(grant, 0)
+			peer.send(t, push)
+			if event, err := got.session.Next(ctx); err != nil || event.Caps == nil || event.Caps.Ino != grant.Ino {
+				t.Fatal("replacement grant", event, err)
+			}
+			if err := got.session.SendCaps(ctx, update, 9); err != nil {
+				t.Fatal(err)
+			}
+			if next := peer.next(t); next.Type != ceph.ClientCapsMessage || next.Version != push.Version || next.Transaction != 9 {
+				t.Fatalf("after v%d grant got type %d v%d tid %d", push.Version, next.Type, next.Version, next.Transaction)
+			}
+		})
+	}
+}
+
 func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 4096)
 	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})

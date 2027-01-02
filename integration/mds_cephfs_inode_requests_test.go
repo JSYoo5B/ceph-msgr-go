@@ -222,6 +222,8 @@ type inodeReply struct {
 //
 //spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
+//mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
@@ -273,7 +275,11 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		sc.facts["mds_dials"], sc.facts["osd_dials"] = sc.dials.attempts(), sc.dials.OSD.Load()
 		if sc.agent != nil {
-			sc.facts["agent"] = sc.agent.snapshot()
+			snapshot := sc.agent.snapshot()
+			sc.facts["agent"] = snapshot
+			if len(snapshot.Errors) != 0 {
+				t.Error("inode capability agent", snapshot.Errors)
+			}
 		}
 		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
@@ -291,7 +297,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		return
 	}
 
-	if testcluster.FixtureRelease(t).Number < 18 {
+	if testcluster.ReleaseOf(t, "mds").Number < 18 {
 		// The Quincy MDS stops reading before the fscrypt fields, so the client
 		// refuses them. The session stays usable, as the later cases show.
 		t.Run("fscrypt_fields_are_refused", sc.fscryptFieldsAreRefused)

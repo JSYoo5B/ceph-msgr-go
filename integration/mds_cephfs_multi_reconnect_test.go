@@ -399,7 +399,7 @@ func (sc *splitScenario) splitReconnectToNewIncarnation(t *testing.T) {
 		sc.facts["reconnect_message_limit"] = sc.frameLimit
 	}
 	status := restartStatus(func() *nativeMDSCephFSRankStatus { return sc.req(t, "restart-status").RankStatus })
-	next := status.replacement(t, armed.Armed)
+	next := status.replacement(t, armed.Armed, sc.fresh)
 	sc.facts["replacement"] = next
 	sc.req(t, sc.debugOn)
 	sc.req(t, "mds-log-mark")

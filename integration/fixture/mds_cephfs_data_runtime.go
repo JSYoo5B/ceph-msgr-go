@@ -725,6 +725,29 @@ func (x *mdsCephFSDataScope) discardRestartRuntime(gid uint64, config map[string
 	}
 	return nil
 }
+
+// Cleanup may run after promotion but before the test adopts rank zero.
+// Only the pre-recorded standby may replace the original daemon by name.
+func (x *mdsCephFSDataScope) cleanupRank(f mdsFreshOracle, status mdsCephFSRankStatus) error {
+	rank := status.Rank0
+	if rank == nil || rank.State != "up:active" || rank.Rank != 0 || rank.GID == 0 {
+		return errors.New("DATA runtime cleanup cannot prove its active owned rank")
+	}
+	if rank.GID != x.current.GID && status.ArmedPresent {
+		return errors.New("DATA old runtime incarnation remains mapped; refusing discard")
+	}
+	if rank.Name == x.current.Name {
+		return nil
+	}
+	if x.restart == nil || x.restart.Armed.GID != x.current.GID || (x.restart.State != "applied" && x.restart.State != "uncertain") ||
+		status.ArmedPresent || rank.GID == x.current.GID || !f.successor(x.current.Name, rank.Name, rank.GID) ||
+		rank.Nonce == 0 || rank.Nonce == x.current.Nonce || rank.Incarnation == x.current.Incarnation || rank.Endpoint == "" {
+		return errors.New("DATA cleanup cannot attribute promotion to the owned standby")
+	}
+	x.current = mdsFreshDaemon{Name: rank.Name, GID: rank.GID, Rank: rank.Rank, State: rank.State, Endpoint: rank.Endpoint, Nonce: rank.Nonce, Incarnation: rank.Incarnation}
+	return nil
+}
+
 func (c *fixtureCluster) mdsCephFSDataRestoreRuntime(ctx context.Context, receipt *mdsCephFSDataCleanup) error {
 	x := c.mdsCephFSData
 	if len(x.runtime) == 0 {
@@ -735,12 +758,10 @@ func (c *fixtureCluster) mdsCephFSDataRestoreRuntime(ctx context.Context, receip
 	if err != nil {
 		return err
 	}
-	if status.Rank0 == nil || status.Rank0.Name != x.current.Name || status.Rank0.State != "up:active" {
-		return errors.New("DATA runtime cleanup cannot prove its active owned rank")
+	if err := x.cleanupRank(c.mdsFresh.oracle, status); err != nil {
+		return err
 	}
-	if status.Rank0.GID != x.current.GID && status.ArmedPresent {
-		return errors.New("DATA old runtime incarnation remains mapped; refusing discard")
-	}
+	receipt.Source = c.rankSource(x.current.Name)
 	d := x.current
 	d.GID = status.Rank0.GID
 	d.Incarnation = status.Rank0.Incarnation

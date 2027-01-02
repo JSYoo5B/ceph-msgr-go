@@ -55,6 +55,9 @@ func mdsFreshConnectionMode(profile string) (messenger.ConnectionMode, error) {
 }
 
 type nativeMDSFresh struct {
+	StandbyName    string `json:"standby_name,omitempty"`
+	StandbyGID     uint64 `json:"standby_gid,omitempty"`
+	StandbySource  string `json:"standby_source_commit,omitempty"`
 	MDSSource      string `json:"mds_source_commit"`
 	Source         string `json:"source_commit"`
 	Token          string `json:"token"`
@@ -92,6 +95,9 @@ func (f nativeMDSFresh) matchesSources(t testing.TB, receipts ...string) bool {
 	if f.Source != testcluster.ReleaseOf(t, "mon").Commit || f.MDSSource != testcluster.ReleaseOf(t, "mds."+f.MDS.Name).Commit {
 		return false
 	}
+	if f.StandbyName != "" && (f.StandbyGID == 0 || f.StandbyGID == f.MDS.GID || f.StandbySource == f.MDSSource || f.StandbySource != testcluster.ReleaseOf(t, "mds."+f.StandbyName).Commit) {
+		return false
+	}
 	for _, source := range receipts {
 		if source != f.MDSSource {
 			return false
@@ -105,7 +111,7 @@ func TestMDSFreshReceiptSource(t *testing.T) {
 	t.Setenv("CEPH_MSGR_CONTROL_DIR", dir)
 	mon := testcluster.CephRelease{Number: 21, Version: "21.2.2", Family: "umbrella", Commit: strings.Repeat("a", 40), Image: "mon"}
 	rank := testcluster.CephRelease{Number: 19, Version: "19.2.9", Family: "squid", Commit: strings.Repeat("b", 40), Image: "rank"}
-	data, err := json.Marshal(testcluster.Releases{Daemons: map[string]testcluster.CephRelease{"mon.a": mon, "mds.a": rank}, Oracle: mon, MinimumMON: 21, RequiredOSD: "squid"})
+	data, err := json.Marshal(testcluster.Releases{Daemons: map[string]testcluster.CephRelease{"mon.a": mon, "mds.a": rank, "mds.b": mon}, Oracle: mon, MinimumMON: 21, RequiredOSD: "squid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,25 +123,43 @@ func TestMDSFreshReceiptSource(t *testing.T) {
 	if !f.matchesSources(t, rank.Commit) || f.matchesSources(t, mon.Commit) || f.matchesSources(t, "") {
 		t.Fatal("receipt must name the rank build")
 	}
+	f.StandbyName, f.StandbyGID, f.StandbySource = "b", 72, mon.Commit
+	if !f.matchesSources(t, rank.Commit) || f.receiptSource("restart-status") != rank.Commit || f.receiptSource("restart-adopt") != mon.Commit || !f.successor("a", "b", 72) || f.successor("a", "b", 73) || f.successor("a", "a", 72) {
+		t.Fatal("replacement must be the observed standby with its original GID and build")
+	}
+	f.StandbySource = rank.Commit
+	if f.matchesSources(t, rank.Commit) {
+		t.Fatal("accepted original build for the standby")
+	}
+	f.StandbySource = mon.Commit
 	f.MDSSource = mon.Commit
 	if f.matchesSources(t, mon.Commit) {
 		t.Fatal("a matching pair of incorrect MDS commits was accepted")
 	}
 }
 
-// knows reports whether the release of the cluster has a CephFS feature.
+// knows reports whether the MON lists a CephFS feature.
 func (f nativeMDSFresh) knows(bit uint) bool {
 	return bit < uint(len(f.Features)) && f.Features[bit].Index == bit
 }
 
-// supportedFeatures is the image of the features in the OPEN of the MDS, which
-// offers every one that its release knows, as one 64-bit block.
-func (f nativeMDSFresh) supportedFeatures() []byte {
-	var bits uint64
-	for _, feature := range f.Features {
-		bits |= 1 << feature.Index
+// The MDS offers all bits through CEPHFS_FEATURE_MAX in its OPEN.
+// The MON can list newer features while an older MDS still serves the rank.
+// See src/mds/cephfs_features.h at v17.2.8, v18.2.7 and v19.2.8.
+func rankFeatures(release int) []byte {
+	var count uint = 24
+	switch release {
+	case 17:
+		count = 21
+	case 18:
+		count = 22
 	}
-	return binary.LittleEndian.AppendUint64(nil, bits)
+	return binary.LittleEndian.AppendUint64(nil, 1<<count-1)
+}
+
+func (f nativeMDSFresh) supportedFeatures(t testing.TB) []byte {
+	t.Helper()
+	return rankFeatures(int(testcluster.ReleaseOf(t, "mds."+f.MDS.Name).Number))
 }
 
 // isFilesystemGrant reports whether the OPEN of an MDS lists one grant: any UID and
@@ -539,4 +563,18 @@ func TestMDSFreshRequiresExplicitWireModeMapping(t *testing.T) {
 			t.Fatal("test profile was not mapped to its exact wire mode", tc.profile, got, err)
 		}
 	}
+}
+
+func (f nativeMDSFresh) successor(old, name string, gid uint64) bool {
+	if f.StandbyName == "" {
+		return name == old
+	}
+	return name != old && name == f.StandbyName && gid != 0 && gid == f.StandbyGID
+}
+
+func (f nativeMDSFresh) receiptSource(action string) string {
+	if action == "restart-adopt" && f.StandbyName != "" {
+		return f.StandbySource
+	}
+	return f.MDSSource
 }

@@ -583,7 +583,7 @@ func (x *mdsCephFSDataControl) request(ctx context.Context, action string, argum
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
+	if result.Source == "" || result.Source != f.receiptSource(action) || result.Token != x.oracle.Token || result.RequestID <= x.last || result.Action != action ||
 		result.FSID != f.FSID || result.FSCID != f.FSCID || result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS data receipt scope differs: %s", result.Error)
 	}
@@ -595,7 +595,7 @@ func (x *mdsCephFSDataControl) request(ctx context.Context, action string, argum
 			return result, errors.New("native data restart adoption receipt differs")
 		}
 		a := *r.Adopted
-		if a.Name != expected.Name || a.GID == 0 || a.GID == expected.GID || a.Nonce == 0 || a.Nonce == expected.Nonce || a.Endpoint == "" ||
+		if !f.successor(expected.Name, a.Name, a.GID) || a.GID == 0 || a.GID == expected.GID || a.Nonce == 0 || a.Nonce == expected.Nonce || a.Endpoint == "" ||
 			a.Rank != 0 || a.State != "up:active" || a.Incarnation == expected.Incarnation {
 			return result, errors.New("native data restart did not adopt a new owned MDS incarnation")
 		}
@@ -722,6 +722,8 @@ func (x *mdsCephFSDataControl) request(ctx context.Context, action string, argum
 			return result, errors.New("native MDS CephFS data oracle output missing or bound to the Go client")
 		}
 	}
+	x.fresh.MDSSource = result.Source
+	x.fresh.MDS.Name = expected.Name
 	x.fresh.MDS.GID, x.fresh.MDS.Endpoint, x.fresh.MDS.Nonce, x.fresh.MDS.State = expected.GID, expected.Endpoint, expected.Nonce, expected.State
 	x.incarn = expected.Incarnation
 	x.last = result.RequestID
@@ -1089,6 +1091,9 @@ const (
 //spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1
+//mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-data-failover
+//mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 mds_ceph=18.2.7 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-data-failover
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-data-failover
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSDataIntegration(t *testing.T) {
 	runCephMDSCephFSDataAcceptance(t, cephfsDataCapSnapRestart)
@@ -1225,7 +1230,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.target, sc.gid, sc.client.Snapshot().AddressNonce, sc.requests, sc.files, objects, snapshot, sc.facts, sc.findings, sc.nativeControl.receipts,
+		}{sc.oracle.Source, sc.oracle, sc.target, sc.gid, sc.client.Snapshot().AddressNonce, sc.requests, sc.files, objects, snapshot, sc.facts, sc.findings, sc.nativeControl.receipts,
 			[2]uint32{sc.dials.MDS.Load(), sc.dials.OSD.Load()}, sc.caseTimes, time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")

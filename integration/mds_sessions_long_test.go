@@ -401,7 +401,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if !leaf("mdsmap_selects_active_rank", sc.mdsMapSelectsActiveRank) {
 		return
 	}
-	if testcluster.FixtureRelease(t).Version == "17.2.6" {
+	if testcluster.ReleaseOf(t, "mds").Version == "17.2.6" {
 		leaf("observe_upgrade_session", sc.observeUpgradeSession)
 		return
 	}
@@ -417,9 +417,9 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	sc.metaA, sc.metaB = sc.metadata(""), sc.metadata("-b")
-	sc.supported = sc.fresh.supportedFeatures()
+	sc.supported = sc.fresh.supportedFeatures(t)
 	sc.metric, _ = hex.DecodeString(mdsSessionNativeMetricHex)
-	if testcluster.FixtureRelease(t).Family == "umbrella" {
+	if testcluster.ReleaseOf(t, "mds").Family == "umbrella" {
 		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS
 		// to the server's OPEN. The client still declares no metrics.
 		sc.metric[2] = 1
@@ -444,7 +444,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// Quincy has no refuse_client_session, neither the setting of the MON nor the
 	// check of the MDS (src/mon/FSCommands.cc and src/mds/Server.cc of v17.2.8 and
 	// v18.2.7).
-	sc.refusesSessions = testcluster.FixtureRelease(t).Number >= 18
+	sc.refusesSessions = testcluster.ReleaseOf(t, "mon").Number >= 18 && testcluster.ReleaseOf(t, "mds").Number >= 18
 	if sc.refusesSessions && !leaf("reject_refused_sessions", sc.rejectRefusedSessions) {
 		return
 	}
@@ -490,7 +490,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// filesystem that requires it refuses the default CephFS profile with the
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
-	if sc.fresh.knows(ceph.CephFSFeatureCharmap) && !leaf("admit_required_charmap_only_with_the_opt_in", sc.admitRequiredCharmapOnlyWithTheOptIn) {
+	if sc.supportsFeature(ceph.CephFSFeatureCharmap) && !leaf("admit_required_charmap_only_with_the_opt_in", sc.admitRequiredCharmapOnlyWithTheOptIn) {
 		return
 	}
 
@@ -672,7 +672,7 @@ func (sc *mdsSessionsScenario) mdsMapSelectsActiveRank(t *testing.T, ctx context
 func (sc *mdsSessionsScenario) observeUpgradeSession(t *testing.T, ctx context.Context) {
 	client, conn, dials := sc.newClient(t, ctx, "A", sc.identity, sc.freshKey)
 	sc.connA, sc.gidA, sc.metaA = conn, client.Snapshot().GlobalID, sc.metadata("")
-	sc.supported = sc.fresh.supportedFeatures()
+	sc.supported = sc.fresh.supportedFeatures(t)
 	sc.metric, _ = hex.DecodeString(mdsSessionNativeMetricHex)
 	observe := func() *nativeMDSSession {
 		native, err := sc.nativeControl.request(ctx, "observe", sc.gidA)
@@ -962,8 +962,8 @@ func (sc *mdsSessionsScenario) rejectRequiredWithheldFeatures(t *testing.T, ctx 
 	// A MON cannot require a feature that its release does not know: Reef
 	// lacks BLOCKDIFF, and Quincy also CLIENT_MDS_AUTH_CAPS. Dial refuses the
 	// CHARMAP opt-in on both.
-	withheld = slices.DeleteFunc(withheld, func(f feature) bool { return !sc.fresh.knows(f.bit) })
-	if !sc.fresh.knows(ceph.CephFSFeatureCharmap) {
+	withheld = slices.DeleteFunc(withheld, func(f feature) bool { return !sc.supportsFeature(f.bit) })
+	if !sc.supportsFeature(ceph.CephFSFeatureCharmap) {
 		profiles = profiles[:2]
 	}
 	for i := range profiles {
@@ -1424,7 +1424,7 @@ func (sc *mdsSessionsScenario) reclaimEvictsTheTargetSession(t *testing.T, ctx c
 	e.EvictionToLostMillis = time.Since(requested).Milliseconds()
 	t.Logf("reclaim reply: result=%d epoch=%d addresses=%+v native victim address=%s", reply.Result, reply.Epoch, reply.Addresses, victimNative.Address)
 	sc.sessions = append(sc.sessions, e)
-	if reply.Result != 0 || reply.Epoch == 0 || len(reply.Addresses) != 1 || reply.Addresses[0].Endpoint.Port() != 0 || reply.Addresses[0].Nonce == 0 || !strings.Contains(victimNative.Address, reply.Addresses[0].Endpoint.Addr().String()) || !strings.Contains(victimNative.Address, fmt.Sprint(reply.Addresses[0].Nonce)) {
+	if reply.Result != 0 || reply.Epoch == 0 || len(reply.Addresses) != 1 || reply.Addresses[0].Endpoint.Port() != 0 || reply.Addresses[0].Nonce == 0 || blocklistAddress(reply.Addresses[0]) != victimNative.Address {
 		t.Fatal("reclaim reply does not identify the evicted session", reply)
 	}
 	after, err := sc.nativeControl.request(ctx, "observe", victimGID, reclaimGID)
@@ -1460,7 +1460,7 @@ func (sc *mdsSessionsScenario) mdsOnlyDials(t *testing.T) {
 	// (Q, R and S) to the withheld-feature refusals. O, P and S need
 	// CHARMAP, which Reef lacks.
 	want := 20
-	if !sc.fresh.knows(ceph.CephFSFeatureCharmap) {
+	if !sc.supportsFeature(ceph.CephFSFeatureCharmap) {
 		want -= 3
 	}
 	if !sc.refusesSessions { // C
@@ -1549,4 +1549,21 @@ func (c *silencedConn) Read(p []byte) (int, error) {
 func (c *silencedConn) Write(p []byte) (int, error) {
 	c.hold()
 	return c.Conn.Write(p)
+}
+
+// The MON must be able to set the requirement and the rank must enforce it.
+func (sc *mdsSessionsScenario) supportsFeature(bit uint) bool {
+	return sc.fresh.knows(bit) && mds.FeatureBitsetHas(sc.supported, bit)
+}
+
+func TestMDSOlderRankFeatures(t *testing.T) {
+	for _, tc := range []struct {
+		release int
+		last    uint
+	}{{17, 20}, {18, 21}, {19, 23}, {20, 23}, {21, 23}} {
+		bits := rankFeatures(tc.release)
+		if !mds.FeatureBitsetHas(bits, tc.last) || mds.FeatureBitsetHas(bits, tc.last+1) {
+			t.Errorf("MDS %d OPEN: %x", tc.release, bits)
+		}
+	}
 }
