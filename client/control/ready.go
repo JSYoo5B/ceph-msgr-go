@@ -7,9 +7,9 @@ import (
 )
 
 // WaitMonReady waits for an authenticated MON session and verified MonMap.
-// It submits no management command. An explicit authentication rejection is
-// returned immediately; cancellation only ends this wait. Success describes
-// an observed ready session and does not guarantee a later command succeeds.
+// It submits no management command. Refusal by every MON target ends the
+// wait with the collected errors. Cancellation ends only this wait. Success
+// describes an observed ready session and does not guarantee a later command succeeds.
 func (c *Client) WaitMonReady(ctx context.Context) error {
 	return c.waitReady(ctx, false)
 }
@@ -19,6 +19,7 @@ func (c *Client) WaitMonReady(ctx context.Context) error {
 // again as MgrCommand does. It submits no management command and does not
 // reserve a MaxInFlight command slot. Cancellation only ends this
 // wait; the client owns an established connection until Close or replacement.
+// An available MGR without an msgr2 endpoint returns ceph/mgr.ErrNoMsgr2Address.
 // Success does not guarantee a later command succeeds.
 func (c *Client) WaitMgrReady(ctx context.Context) error {
 	return c.waitReady(ctx, true)

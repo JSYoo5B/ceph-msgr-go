@@ -15,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func digestTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer) {
+func digestTestRegistration(t *testing.T, ctx context.Context, p *subscriptionPeer) {
 	t.Helper()
 	select {
 	case sub := <-p.digestSubscriptions:
@@ -53,8 +53,8 @@ func digestTestTerminal(t *testing.T, ctx context.Context, stream *DigestStream,
 }
 
 func TestDigestWatchCoalescesRawPairsAndTransfersOwnership(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchDigest(ctx, DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -110,8 +110,8 @@ func TestDigestWatchCoalescesRawPairsAndTransfersOwnership(t *testing.T) {
 }
 
 func TestDigestWatchIndependentOfConfigLogsAndCommandCapacity(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	mutation, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan error, 1)
@@ -173,8 +173,8 @@ func TestDigestWatchIndependentOfConfigLogsAndCommandCapacity(t *testing.T) {
 func TestDigestWatchOverflowPreservesAcceptedPairAndFirstCause(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		t.Run(map[bool]string{false: "first", true: "replacement"}[pending], func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			stream, err := c.WatchDigest(ctx, DigestOptions{MaxBufferedBytes: 1024})
 			if err != nil {
 				t.Fatal(err)
@@ -199,8 +199,8 @@ func TestDigestWatchOverflowPreservesAcceptedPairAndFirstCause(t *testing.T) {
 func TestDigestWatchLifetimeAndClientClosePreserveAcceptedPair(t *testing.T) {
 	for _, mode := range []string{"lifetime", "client"} {
 		t.Run(mode, func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			lifetime, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			stream, err := c.WatchDigest(lifetime, DigestOptions{})
@@ -230,8 +230,8 @@ func TestDigestWatchLifetimeAndClientClosePreserveAcceptedPair(t *testing.T) {
 }
 
 func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	for _, limit := range []uint32{1, (1 << 30) + 1} {
 		if stream, err := c.WatchDigest(ctx, DigestOptions{MaxBufferedBytes: limit}); err == nil {
 			_ = stream.Close()

@@ -68,8 +68,8 @@ and bring it over with `git cherry-pick -x`. Keep next-version work off the line
    SPEC and [CI](ci.md#tested-releases) separately. List the actual patches,
    advisory results and verified mixed combinations in the notes.
    Compare exported declarations and field types with the previous tag.
-   Update [Upgrades](../../SPEC.md#upgrades) for changes to client (17)
-   or daemon (20) admission, peer requirements and failover actions.
+   Update [Upgrades](../../SPEC.md#upgrades) for changes to Quincy client (17)
+   or Tentacle daemon (20) admission, peer requirements and failover actions.
    Require successful Weekly (including macOS, Windows and fuzzing) and
    Tests with `smoke`, reference release and `ubuntu-24.04-arm` on the
    candidate commit. Dispatch both on its source branch, verify each run's

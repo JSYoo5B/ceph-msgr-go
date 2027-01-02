@@ -32,17 +32,8 @@ func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
 		if nativeRequestFeatures[6]&FeatureCachePool != 0 {
 			t.Fatal("test features carry the cache-pool capability")
 		}
-		if _, err := EncodeRequest(r, nativeRequestFeatures[6], wire.DefaultLimit); err != nil {
-			t.Fatalf("%#x refused by the v6 encoder without the cache-pool capability: %v", code, err)
-		}
-		for _, version := range []uint16{8, 9} {
-			var err error
-			if version == 8 {
-				_, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, nativeRequestFeatures[8], wire.DefaultLimit)
-			} else {
-				_, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, nativeRequestFeatures[9], wire.DefaultLimit)
-			}
-			if err != nil {
+		for _, version := range []uint16{6, 8, 9} {
+			if _, err := encodeNativeRequest(version, r, nativeRequestFeatures[version], -1); err != nil {
 				t.Fatalf("%#x refused by the v%d encoder: %v", code, version, err)
 			}
 		}
@@ -111,8 +102,13 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := tierOpUnitRequest(ceph.OSDOpTierFlush)
 			edit(&r)
-			for version, encode := range inactiveCopyFromEncoders() {
-				if _, err := encode(r); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			want := ErrRequest
+			switch name {
+			case "compound", "second tier op", "with cache op", "per-op flags", "with reference flag", "promote with per-op failok", "promote with exclusive flag":
+				want = cephosd.ErrOperation
+			}
+			for version, encode := range requestEncoders() {
+				if _, err := encode(r); !errors.Is(err, want) {
 					t.Fatal("invalid tier request encoded", version, err)
 				}
 			}
@@ -120,12 +116,11 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 	}
 	// An erasure-coded shard is never targeted.
 	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
-		r := RoutedRequest{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}
-		if _, err := EncodeRequestV9(r, nativeRequestFeatures[9], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
-			t.Fatalf("v9 %#x shard: %v", code, err)
-		}
-		if _, err := EncodeRequestV8(r, nativeRequestFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
-			t.Fatalf("%#x encoded for an erasure-coded shard: %v", code, err)
+		r := tierOpUnitRequest(code)
+		for _, version := range []uint16{8, 9} {
+			if _, err := encodeNativeRequest(version, r, nativeRequestFeatures[version], 1); !errors.Is(err, ErrRequest) {
+				t.Fatalf("v%d %#x shard: %v", version, code, err)
+			}
 		}
 	}
 	// The tier contract neither widens IgnoreOverlay nor IgnoreCache for

@@ -6,12 +6,15 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -442,8 +445,15 @@ func (c *lateReturnConn) Write(p []byte) (int, error) {
 // Write returns. The receipt and the padded-write count are published only
 // then, and the cells wait for them instead of reading them at the barrier.
 func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
+	synctest.Test(t, testHeldReplyDoesNotOrderTheLocalWriteReceipt)
+}
+
+func testHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 	gate := newTellReplyGate()
 	local, peer := net.Pipe()
+	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	defer cleanuptest.Close(peer)
 	gated := newTellReplyGateConn(local, gate, 7)
 	defer cleanuptest.Close(gated)
@@ -451,11 +461,13 @@ func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 	probe.enabled.Store(true)
 	var writes atomic.Int32
 	late := &lateReturnConn{Conn: gated, release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(late.release) })
+	defer release()
 	conn := &commandWriteProbe{Conn: &monOutcomeConn{Conn: late, record: probe, connection: 7, peer: "mgr.x"}, writes: &writes}
-	command := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set","val":"` + string(bytes.Repeat([]byte("a"), 8<<10)) + `"}`}, nil)
-	gate.arm(command.Front, command.Data)
-	command.Transaction, command.Sequence = 5, 3
-	frame := tellFrame(t, command)
+	request := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set","val":"` + string(bytes.Repeat([]byte("a"), 8<<10)) + `"}`}, nil)
+	gate.arm(request.Front, request.Data)
+	request.Transaction, request.Sequence = 5, 3
+	frame := tellFrame(t, request)
 	written := make(chan error, 1)
 	go func() {
 		n, err := conn.Write(frame)
@@ -484,31 +496,32 @@ func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 		t.Fatal("the reply was never held")
 	}
 	// The barrier is reached and nothing is published yet.
-	if matching, err := probe.matching(command.Front, command.Data); err != nil || len(matching) != 0 || writes.Load() != 0 {
+	if matching, err := probe.matching(request.Front, request.Data); err != nil || len(matching) != 0 || writes.Load() != 0 {
 		t.Fatal("the local write was published before it returned", matching, writes.Load(), err)
 	}
 	expired, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := probe.await(expired, command.Front, command.Data); !errors.Is(err, context.Canceled) {
+	if err := probe.await(expired, request.Front, request.Data); !errors.Is(err, context.Canceled) {
 		t.Fatal("waiting for an unpublished receipt outlived its context", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	awaited := make(chan error, 1)
-	go func() { awaited <- probe.await(ctx, command.Front, command.Data) }()
+	go func() { awaited <- probe.await(ctx, request.Front, request.Data) }()
+	synctest.Wait()
 	select {
 	case err := <-awaited:
 		t.Fatal("the wait returned before the local write completed", err)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
-	close(late.release)
-	if err := <-written; err != nil {
+	release()
+	if err := clienttest.Receive(t, written); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-awaited; err != nil {
+	if err := clienttest.Receive(t, awaited); err != nil {
 		t.Fatal("the completed write was never published", err)
 	}
-	submitted := awaitMonOutcomeWrite(t, ctx, probe, command.Front, command.Data)
+	submitted := awaitMonOutcomeWrite(t, ctx, probe, request.Front, request.Data)
 	if !submitted.Complete || submitted.Connection != 7 || submitted.Peer != "mgr.x" || submitted.Transaction != 5 || submitted.Sequence != 3 ||
 		submitted.Written != len(frame) || awaitPaddedWrites(t, ctx, &writes, 1) != 1 {
 		t.Fatal("receipt of the completed write", submitted, writes.Load())
@@ -523,13 +536,22 @@ func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 // returned: a wait by content alone would be satisfied by the near-miss, so
 // the cells wait for the second record.
 func TestRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
+	synctest.Test(t, testRepeatedReadReceiptWaitsForItsOwnWrite)
+}
+
+func testRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
 	probe := &monOutcomeWrites{}
 	probe.enabled.Store(true)
 	read := command.TellCommand([16]byte{1}, []string{`{"prefix":"config get","key":"x"}`}, nil)
 	late := make(chan struct{})
+	release := sync.OnceFunc(func() { close(late) })
+	defer release()
 	written := make(chan error, 2)
 	for connection := uint64(1); connection <= 2; connection++ {
 		local, peer := net.Pipe()
+		if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		defer cleanuptest.Close(local)
 		defer cleanuptest.Close(peer)
 		var conn = local
@@ -550,7 +572,7 @@ func TestRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 		if connection == 1 {
-			if err := <-written; err != nil {
+			if err := clienttest.Receive(t, written); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -571,16 +593,17 @@ func TestRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
 	}
 	awaited := make(chan error, 1)
 	go func() { awaited <- probe.awaitCount(ctx, read.Front, read.Data, 2) }()
+	synctest.Wait()
 	select {
 	case err := <-awaited:
 		t.Fatal("the second record was reported before its write returned", err)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
-	close(late)
-	if err := <-written; err != nil {
+	release()
+	if err := clienttest.Receive(t, written); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-awaited; err != nil {
+	if err := clienttest.Receive(t, awaited); err != nil {
 		t.Fatal(err)
 	}
 	reads := awaitMonOutcomeWrites(t, ctx, probe, read.Front, read.Data, 2)

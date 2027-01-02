@@ -2,10 +2,10 @@ package client
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -26,11 +26,9 @@ func (c *Core) supervise() {
 		}
 		if needed && !now.Before(nextAttempt) {
 			err := c.ConnectMonitor(c.Ctx)
-			if err != nil {
-				var rejection *ceph.AuthenticationError
-				if errors.As(err, &rejection) {
-					c.RejectAuthentication(err)
-				}
+			// An inconclusive hunt leaves healthy sessions and watches intact.
+			if connect.AllMonitorsRefused(err) {
+				c.RejectAuthentication(err)
 			}
 			now = time.Now()
 			stillNeeded, _, closed := c.RenewalState(now)

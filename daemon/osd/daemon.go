@@ -83,7 +83,10 @@ type Options struct {
 	MaxInboundBytes int
 	// MaxInFlight limits outstanding object requests across all targets.
 	// Zero selects 64. Valid explicit values are 1 through 1024.
-	MaxInFlight       int
+	MaxInFlight int
+	// ConnectTimeout bounds setup per target and defaults to ten seconds.
+	// MON targets are tried sequentially, the lost endpoint last. Only
+	// refusal by every target ends the role for authentication failure.
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -159,12 +162,11 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 // construction: the identity and the presented name come from the same
 // Identity option.
 //
-// The authentication, in-session ticket renewal,
-// rotating-secret refresh (the OSD service's rotating secrets, which verify
-// heartbeat authorizers) and MON reconnection are those of the daemon core
-// (internal/daemoncore), including which causes end the daemon. The daemon
-// itself subscribes only to the MonMap; the consumer subscribes to osdmap,
-// osd_pg_creates and mgrmap (MonitorSession.Subscribe). No message is
+// The daemon renews tickets in session and refreshes the rotating secrets
+// used to verify heartbeat authorizers. See package presence for MON recovery
+// and final authentication refusal. The daemon subscribes to MonMap.
+// The consumer uses MonitorSession.Subscribe for osdmap, osd_pg_creates
+// and mgrmap. No message is
 // sent on the consumer's behalf: no boot, beacon, alive or failure report,
 // also not after reconnection (a stock OSD resends its state on a new MON
 // session, OSD::ms_handle_connect; that is the consumer's schedule).

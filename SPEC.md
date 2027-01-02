@@ -557,12 +557,14 @@ ticket checks. Other patches rely on comparison unless tested separately.
 The reference is Ceph
 `v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
 
-Untagged source citations follow the reference. An explicit older tag
-identifies the source used to determine that fact. Stored vectors and
-captures apply to the patch that produced them.
+Stored vectors and captures apply to the patch that produced them.
 Tentacle v20.2.6 requires explicit service ticket caps instead of the
-`allow_all` flag and checks the reserved UID and ticket and key timestamps. Do not infer
-identical validation by Go daemon roles from the older vectors (#1062).
+`allow_all` flag and checks the reserved UID and ticket and key timestamps.
+Do not infer identical validation by Go daemon roles from the older
+vectors (#1062).
+
+Untagged source citations follow the reference. An explicit older tag
+identifies the source used to determine that fact.
 
 [Release pins](tools/ceph_releases.json) bind each source commit to its
 image digest. The Go implementation was written independently. Wire facts
@@ -652,6 +654,8 @@ The authenticated MonMap must report `min_mon_release >= 17` for clients
 and at least 20 for daemons. A lower minimum returns `ceph.ErrRelease`, even during an upgrade.
 Passing this check establishes only the cluster's minimum MON release policy.
 It cannot establish which daemon patches or protocol paths are compatible.
+See [Upgrades](#upgrades) for profile selection,
+MON recovery and replacing MGR registrations and MDS sessions.
 
 The MDS role admits Quincy CephFS client messages on Tentacle and
 Umbrella clusters. This does not lower the minimum release for daemon
@@ -804,15 +808,21 @@ OSD, MGR or MDS has restarted. Authenticated map updates refresh
 `require_osd_release` separately. For replicated I/O across the supported
 client releases, select `control.OSDProfileReplicatedPGReplyV8`. Request v9
 requires Squid or later at the MONs and at every target OSD.
-Changing profile or enabling CHARMAP requires a new `control.Dial`. The client keeps its chosen profile
-through map updates. A blocklisted client needs a fresh identity and address.
+Changing profile or enabling CHARMAP requires a new `control.Dial`.
+The client keeps its chosen profile through map updates. A blocklisted
+client needs a fresh identity and address. See [MON recovery](#mon-refusal-and-recovery)
+for the effect of partial refusals during MON replacement.
 
-If a connection loss or MGR failover ends a registration, wait for the
-active manager with `WaitMgrReady` and explicitly reopen the service registration. After MDS failover, open the replacement rank and
-call `ReconnectSession` with the old session and retained state. An older
-rank can still reject features such as fscrypt after the MONs advance.
-Check `PeerSupported()` and the new OPEN features. Without SERVER_REEF,
-an fscrypt resend or pending flush fails the batch before transmission.
+If a connection loss or MGR failover ends a registration, use
+`WaitMgrReady` and explicitly reopen the registration. If the active MGR
+advertises only v1 addresses, MON calls and watches continue. MGR setup
+returns `ceph/mgr.ErrNoMsgr2Address`. Use `WaitMgrMap` to wait for an
+msgr2 endpoint before retrying setup.
+
+After MDS failover, open the replacement rank and call `ReconnectSession`
+with the old session and retained state. Check `PeerSupported()` and the
+new OPEN features. Without SERVER_REEF, an fscrypt resend or pending
+flush fails the batch with `ceph.ErrRelease` before transmission.
 Check uncertain writes against independent state before resubmitting.
 
 | MONs | Other daemons | Live client checks |
@@ -880,6 +890,29 @@ are lossy and do not resume by cookie, as librados does not; the opt-in resume
 contract of the CLIENT session to an MDS is separate. Daemon-role sessions whose
 stock policy is lossless (MON peers, OSD cluster peers, MDS peers and an
 accepting MDS's client sessions) resume by cookie as the stock daemon does.
+
+### MON refusal and recovery
+
+A hunt tries seeds and learned MonMap targets sequentially. Each target
+gets its own setup timeout within the caller's context. The first admitted
+session wins. Dial returns the collected errors if setup fails. A refusal
+from one target does not veto another. As determined from Tentacle
+v20.2.6 `src/mon/MonClient.cc`, the native client can hunt in parallel
+and removes a refused connection while other attempts are pending.
+
+For an established client or an MGR, MDS or OSD role, only explicit
+authentication refusal by **every** target in a hunt establishes a final
+refusal. A timeout or other transport failure mixed with refusals leads
+to another hunt after backoff. A client tries its healthy MON first for
+renewal and keeps existing sessions and watches on a mixed failure.
+A final refusal ends those sessions and watches. The client keeps trying
+to authenticate and can serve new calls after recovery.
+
+A daemon role treats a refused in-session ticket or rotating-key request
+as loss of that MON session. It tries the failed endpoint last on reconnect,
+reclaims the same global ID and ends on final refusal. Identity change,
+FSID mismatch, a disallowed MON release and terminal delivery failures
+still end the role immediately. Reconnection never replays uncertain work.
 
 ## Raw maps and subscriptions
 

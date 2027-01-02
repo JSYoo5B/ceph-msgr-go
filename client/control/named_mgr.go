@@ -22,14 +22,15 @@ var ErrManagerNotFound = errors.New("ceph: named manager not found")
 var ErrManagerNotActive = errors.New("ceph: named manager is not active")
 
 // ErrManagerTargetChanged means the active daemon binding selected for a named
-// tell changed before completion. A started command also returns an
+// tell changed before completion. A started command also returns a
 // messenger.OutcomeUnknownError; the library never substitutes another active daemon.
 var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w", ErrManagerChanged)
 
 // MgrTellTo sends a daemon-local command to the exact bare name of the current
 // available active MGR. It shares the ordinary MGR session and service ticket.
 // Empty names, prefix removal, rank interpretation, wildcards and standby
-// connections are unsupported. A standby name is rejected locally rather than
+// connections are unsupported. An available active MGR without an msgr2 endpoint
+// returns ceph/mgr.ErrNoMsgr2Address. A standby name is rejected locally rather than
 // waiting for that daemon to become active.
 //
 // The operation binds the selected name, daemon GID, exact map address vector
@@ -75,19 +76,8 @@ func (c *Client) MgrTellTo(ctx context.Context, name string, command ceph.Comman
 
 func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.ManagerBinding, error) {
 	for {
-		primary, err := c.core.Monitor(ctx)
-		if err != nil {
+		if err := c.lockNamedMap(ctx); err != nil {
 			return nil, err
-		}
-		c.core.Mu.Lock()
-		current, err := c.checkPrimaryLocked(primary)
-		if err != nil {
-			c.core.Mu.Unlock()
-			return nil, err
-		}
-		if !current {
-			c.core.Mu.Unlock()
-			continue
 		}
 		m, changed := c.core.MgrMap, c.core.Changed
 		if m.Epoch == 0 {

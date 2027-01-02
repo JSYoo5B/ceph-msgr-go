@@ -10,7 +10,7 @@ import (
 
 func requestFlags(t *testing.T, version string, r RoutedRequest) (uint32, error) {
 	t.Helper()
-	m, err := inactiveCopyFromEncoders()[version](r.Request)
+	m, err := requestEncoders()[version](r.Request)
 	if err != nil {
 		return 0, err
 	}

@@ -15,8 +15,8 @@ import (
 )
 
 func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	first := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	first := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchConfig(ctx, ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 	previous := c.core.Mon
 	c.core.Mu.Unlock()
 	_ = first.conn.Close()
-	second := configTestNextPeer(t, ctx, peers)
+	second := nextSubscriptionPeer(t, ctx, peers)
 	second.registration(t, ctx, c.options.Identity) // Fresh Subscribe + GetConfig, no cursor.
 	bad := message.Message{Type: ceph.ConfigMessage, Version: 2, CompatVersion: 2, Front: []byte{0}}
 	if err := c.handleConfig(previous, bad); err != nil {
@@ -62,8 +62,8 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testing.T) {
 	for _, mode := range []string{"truncated", "unsupported compatibility", "duplicate key", "unexpected data"} {
 		t.Run(mode, func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			stream, err := c.WatchConfig(ctx, ConfigOptions{})
 			if err != nil {
 				t.Fatal(err)
@@ -116,7 +116,7 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 			if err := c.WaitMonReady(ctx); err != nil {
 				t.Fatal("ordinary MON recovery after malformed config", err)
 			}
-			replacement := configTestNextPeer(t, ctx, peers)
+			replacement := nextSubscriptionPeer(t, ctx, peers)
 			logTestBarrier(t, ctx, c)
 			for {
 				select {
@@ -134,7 +134,7 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 
 func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *testing.T) {
 	owner := make(chan struct{})
-	c, ctx, peers := configTestFixture(t, func(index int, p *configTestPeer) {
+	c, ctx, peers := subscriptionFixture(t, func(index int, p *subscriptionPeer) {
 		if index == 1 {
 			p.release = 16
 		}
@@ -142,7 +142,7 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 			p.owner = owner
 		}
 	})
-	p := configTestNextPeer(t, ctx, peers)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	base, cancel := context.WithCancel(ctx)
 	stream := newConfigStream(c, base, cancel, uint64(c.options.MaxFrameSize))
 	// Keep the worker inside its first registration until the old MON is
@@ -189,8 +189,8 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 }
 
 func TestConfigWatchConcurrentNextTransfersMapOnceAndCloseReleasesWaiters(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchConfig(context.Background(), ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)

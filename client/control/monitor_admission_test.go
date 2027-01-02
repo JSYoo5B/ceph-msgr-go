@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,13 +15,14 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// These fixtures call private connectMonitor themselves. Keep the autonomous
+// These fixtures call Core.ConnectMonitor themselves. Keep the autonomous
 // supervisor from installing a competing candidate while that call is pending.
 // Production MON setup has one owner: bootstrap, followed by the supervisor.
 type monitorAdmissionOwnerContextKey struct{}
@@ -40,16 +42,16 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) e
 		}
 	})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}}
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: uint8(ceph.EntityTypeMon), Release: 20, FSID: [16]byte{1}}
 		if strings.HasSuffix(endpoint, ":6800") {
-			cfg = clienttest.Peer{Role: 16, ID: 99, Action: clienttest.ControlScript}
+			cfg = clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ID: 99, Action: clienttest.ControlScript}
 			cfg.Command = func(m message.Message) {
 				if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 					close(started)
 				}
 			}
 		} else if strings.HasSuffix(endpoint, ":6809") {
-			cfg = clienttest.Peer{Role: 16, ID: 108, Action: clienttest.ControlScript}
+			cfg = clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ID: 108, Action: clienttest.ControlScript}
 		} else if strings.HasSuffix(endpoint, ":3300") {
 			if ctx.Value(monitorAdmissionOwnerContextKey{}) != started {
 				autonomous.Add(1)
@@ -119,7 +121,8 @@ func admissionResult(t *testing.T, ctx context.Context, finished <-chan error) e
 	}
 }
 
-func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
+func dialManagerMapFirst(t *testing.T, front []byte) (*Client, context.Context) {
+	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -127,8 +130,8 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: 1, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
-			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: uint8(ceph.EntityTypeMon), FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: front}); err != nil {
 				return err
 			}
 			return send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})})
@@ -136,12 +139,17 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	c, err := Dial(ctx, options)
 	if err != nil {
 		t.Fatal("valid mgrmap-first bootstrap failed", err)
 	}
-	defer cleanuptest.Close(c)
+	t.Cleanup(func() { cleanuptest.Close(c) })
+	return c, ctx
+}
+
+func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
+	c, ctx := dialManagerMapFirst(t, clienttest.MgrMap(1, 99, 6800))
 	if state := c.Snapshot(); !state.Monitor.Ready || state.Manager.GlobalID != 99 || state.Manager.MapEpoch != 1 {
 		t.Fatal("Dial returned before publishing the buffered MGR map", state)
 	}
@@ -320,5 +328,57 @@ func TestMalformedManagerMapBeforeMonitorAdmissionFailsSession(t *testing.T) {
 	after := c.Snapshot()
 	if !after.Manager.Ready || after.Manager.GlobalID != before.Manager.GlobalID {
 		t.Fatal("early invalid MGR map damaged the accepted session")
+	}
+}
+
+func legacyManagerMap(epoch uint32) []byte {
+	return clienttest.MgrMapAddresses(epoch, 99, []ceph.Address{{Type: ceph.AddressLegacy, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}})
+}
+
+func TestDialAcceptsLegacyManagerBeforeMonitorMap(t *testing.T) {
+	c, ctx := dialManagerMapFirst(t, legacyManagerMap(1))
+	if err := c.WaitMgrReady(ctx); !errors.Is(err, cephmgr.ErrNoMsgr2Address) {
+		t.Fatal(err)
+	}
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLegacyManagerRetiresOnlyManager(t *testing.T) {
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
+	if err := c.WaitMgrReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := c.WatchConfig(ctx, ConfigOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(stream)
+	p.registration(t, ctx, c.options.Identity)
+	p.send(t, ctx, message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: legacyManagerMap(2)})
+	m, err := c.WaitMgrMap(ctx, 1)
+	if err != nil || m.MapEpoch != 2 || !m.Available || m.Ready || m.GlobalID != 99 || len(m.Endpoints) != 0 {
+		t.Fatal(m, err)
+	}
+	cmd := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
+	for _, route := range publicLimitCalls(c) {
+		if strings.HasPrefix(route.name, "Mgr") {
+			result, err := route.call(ctx, cmd)
+			publicLimitKnown(t, result, err, cephmgr.ErrNoMsgr2Address)
+		}
+	}
+	p.send(t, ctx, configTestMessage("key", "value"))
+	logTestBarrier(t, ctx, c)
+	if got, err := stream.Next(ctx); err != nil || got["key"] != "value" {
+		t.Fatal(got, err)
+	}
+	p.send(t, ctx, message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(3, 99, 6800)})
+	if _, err := c.WaitMgrMap(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.MgrCommand(ctx, cmd); err != nil {
+		t.Fatal(err)
 	}
 }

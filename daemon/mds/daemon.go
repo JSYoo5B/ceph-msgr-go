@@ -84,7 +84,10 @@ type Options struct {
 	// control.Options.MaxInFlight does for a control.Client: default 64, at
 	// least 1, at most 1024. A request beyond it waits for a slot before
 	// anything is encoded or sent.
-	MaxInFlight       int
+	MaxInFlight int
+	// ConnectTimeout bounds setup per target and defaults to ten seconds.
+	// MON targets are tried sequentially, the lost endpoint last. Only
+	// refusal by every target ends the role for authentication failure.
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -175,14 +178,11 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 // a MON that assigns another one on reconnection or renewal ends the daemon
 // with presence.ErrIdentityChanged.
 //
-// Authentication, in-session ticket renewal,
-// rotating-secret refresh (the MDS service's rotating secrets, which verify
-// the authorizers of peers dialing this MDS) and MON reconnection are those
-// of the daemon core (internal/daemoncore), including which causes end the
-// daemon. The daemon itself subscribes only to the MonMap; the consumer
-// subscribes to mdsmap, mgrmap and osdmap (MonitorSession.Subscribe), as
-// a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
-// schedule, no beacon-seq bookkeeping, no resend after reconnection.
+// The daemon renews tickets in session and refreshes the rotating secrets
+// used to verify incoming peers. See package presence for MON recovery
+// and final authentication refusal. The daemon subscribes to MonMap.
+// The consumer uses MonitorSession.Subscribe for mdsmap, mgrmap and osdmap
+// and handles beacon scheduling, sequencing and resends after reconnection.
 //
 // SendBeacon carries the consumer's MMDSBeacon 8/6 (state, seq,
 // health, CompatSet, mds_features, sys_info in the boot state, fs) as given.

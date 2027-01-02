@@ -171,7 +171,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 			if c.Snapshot().GlobalID != before.GlobalID || fixture.monDials.Load() != 3 {
 				t.Fatal("auth-epoch renewal reset identity or did not authenticate once past the key refresh", fixture.monDials.Load())
 			}
-			if held := <-barrierHeld; !held {
+			if held := clienttest.Receive(t, barrierHeld); !held {
 				t.Fatal("tickets minted before the key refresh barrier were published")
 			}
 			input := []byte{0, 255, 1}

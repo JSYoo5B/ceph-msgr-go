@@ -18,8 +18,8 @@ import (
 func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 	for _, mode := range []string{"transport", "renewal"} {
 		t.Run(mode, func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			first := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			first := nextSubscriptionPeer(t, ctx, peers)
 			stream, err := c.WatchDigest(ctx, DigestOptions{})
 			if err != nil {
 				t.Fatal(err)
@@ -47,7 +47,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 				c.core.Mu.Unlock()
 				c.core.WakeMonitor()
 			}
-			second := configTestNextPeer(t, ctx, peers)
+			second := nextSubscriptionPeer(t, ctx, peers)
 			digestTestRegistration(t, ctx, second)
 			if err := c.handleDigest(previous, message.Message{Type: ceph.MgrDigestMessage, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
 				t.Fatal("previous source was decoded after recovery", err)
@@ -75,7 +75,7 @@ func pauseWatchWorker(t *testing.T, ctx context.Context, c *Client, gate *client
 
 func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	owner := make(chan struct{})
-	c, ctx, peers := configTestFixture(t, func(index int, p *configTestPeer) {
+	c, ctx, peers := subscriptionFixture(t, func(index int, p *subscriptionPeer) {
 		if index == 1 {
 			p.release = 16
 		}
@@ -83,7 +83,7 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 			p.owner = owner
 		}
 	})
-	p := configTestNextPeer(t, ctx, peers)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	base, cancel := context.WithCancel(ctx)
 	gate := &clienttest.LoopGate{Context: base, Entered: make(chan struct{}), Release: make(chan struct{})}
 	stream := newDigestStream(c, gate, cancel, uint64(c.options.MaxFrameSize))
@@ -112,8 +112,8 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 }
 
 func TestDigestWatchMalformedPairPreservesAcceptedDataAndCommandOutcome(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchDigest(ctx, DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ received:
 	if err := c.WaitMonReady(ctx); err != nil {
 		t.Fatal("ordinary MON recovery failed", err)
 	}
-	second := configTestNextPeer(t, ctx, peers)
+	second := nextSubscriptionPeer(t, ctx, peers)
 	logTestBarrier(t, ctx, c)
 	for len(second.commands) != 0 {
 		if command := <-second.commands; strings.Contains(string(command.Front), "hold mutation") {

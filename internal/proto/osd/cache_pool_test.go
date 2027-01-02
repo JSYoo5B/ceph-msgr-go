@@ -16,16 +16,13 @@ func cachePoolEncode(version int, r RoutedRequest, cacheFeature bool) (message.M
 	if cacheFeature {
 		features |= FeatureCachePool
 	}
-	switch version {
-	case 6:
-		return EncodeRequest(r.Request, features, 4096)
-	case 8:
-		return EncodeRequestV8(r, features|featureNewOSDOp|featureResendOnSplitMask, 4096)
-	case 9:
-		return EncodeRequestV9(r, features|featureNewOSDOp|featureResendOnSplitMask|featureServerSquidMask, 4096)
-	default:
-		panic("unsupported test version")
+	if version >= 8 {
+		features |= featureNewOSDOp | featureResendOnSplitMask
 	}
+	if version == 9 {
+		features |= featureServerSquidMask
+	}
+	return encodeRoutedVersion(uint16(version), r, features, 4096)
 }
 
 func cachePoolInput(op Operation) RoutedRequest {
@@ -56,10 +53,7 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				offset := 8
-				if version != 6 {
-					offset = 32
-				}
+				offset := nativeFlagsOffset(uint16(version))
 				flags := binary.LittleEndian.Uint32(got.Front[offset:])
 				want := binary.LittleEndian.Uint32(plain.Front[offset:]) | uint32(FlagIgnoreCache)
 				if flags != want || got.Version != plain.Version || got.CompatVersion != plain.CompatVersion || string(got.Data) != string(plain.Data) {
@@ -75,6 +69,18 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 	}
 }
 
+func TestIgnoreCacheRejectsSnapshotVectorIndependentlyOfSequence(t *testing.T) {
+	r := cachePoolInput(Operation{Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte("ok")})
+	if err := ValidateIgnoreCache(r.Request, oracleFeatures|FeatureCachePool); err != nil {
+		t.Fatal(err)
+	}
+	// Check the cache rule directly, before generic snap-context validation.
+	r.Snaps = []uint64{1}
+	if err := ValidateIgnoreCache(r.Request, oracleFeatures|FeatureCachePool); !errors.Is(err, ErrRequest) {
+		t.Fatal("snapshot vector without sequence", err)
+	}
+}
+
 func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 	edits := map[string]func(*RoutedRequest){
 		"compound": func(r *RoutedRequest) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
@@ -83,7 +89,7 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 		},
 		"snapshot": func(r *RoutedRequest) { r.ReadSnap = 1 }, "snap-seq": func(r *RoutedRequest) { r.SnapSeq = 1 },
 		"enforce-snap-context": func(r *RoutedRequest) { r.EnforceSnapContext = true },
-		"snap-context":         func(r *RoutedRequest) { r.Snaps = []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
+		"snap-context":         func(r *RoutedRequest) { r.SnapSeq, r.Snaps = 1, []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
 		"balance": func(r *RoutedRequest) { r.BalanceReads = true }, "localize": func(r *RoutedRequest) { r.LocalizeReads = true },
 		"skip-locks": func(r *RoutedRequest) { r.SkipRWLocks = true }, "redirect": func(r *RoutedRequest) { r.IgnoreRedirect = true },
 		"rw-order": func(r *RoutedRequest) { r.OrderReadsWrites = true }, "retry": func(r *RoutedRequest) { r.RetryAttempt = 1 },
@@ -95,6 +101,12 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 		for name, edit := range edits {
 			t.Run(fmt.Sprintf("v%d/%s", version, name), func(t *testing.T) {
 				r := cachePoolInput(Operation{Code: ceph.OSDOpRead, Length: 2})
+				if name == "snap-seq" || name == "snap-context" {
+					r = cachePoolInput(Operation{Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte("ok")})
+				}
+				if _, err := cachePoolEncode(version, r, true); err != nil {
+					t.Fatal("valid cache request", err)
+				}
 				edit(&r)
 				want := ErrRequest
 				if name == "opcode" {

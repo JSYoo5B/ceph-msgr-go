@@ -24,15 +24,14 @@ import (
 )
 
 // daemonFatal reports whether a MON session cause ends the daemon instead
-// of being retried as MON loss: an explicit refusal, a changed global ID, a
+// of being retried as MON loss: a changed global ID, a
 // minimum release earlier than Tentacle or a terminal cause. Transport
 // loss, a missing auth reply and a reply that does not answer the oldest
 // request retire only that session; the next one starts with no
 // outstanding requests.
 func daemonFatal(err error) bool {
-	var rejection *ceph.AuthenticationError
 	var terminal *presence.TerminalError
-	return errors.As(err, &rejection) || errors.As(err, &terminal) || errors.Is(err, presence.ErrIdentityChanged) ||
+	return errors.As(err, &terminal) || errors.Is(err, presence.ErrIdentityChanged) ||
 		errors.Is(err, ceph.ErrRelease)
 }
 
@@ -169,7 +168,7 @@ type Daemon struct {
 
 	mon           *messenger.Session
 	monReady      bool
-	monEndpoint   string
+	monTarget     connect.MonTarget
 	monGeneration uint64
 	sessions      map[*messenger.Session]struct{}
 	pending       []daemonAuthRequest
@@ -271,10 +270,10 @@ func New(ctx context.Context, options Options, auth *cephx.Client, role Role) (*
 // challenge) when any ticket passes its renewal time, refreshes the
 // rotating secrets by the native rule, and on MON loss reconnects to a seed
 // or MonMap MON presenting the same global ID and AUTH ticket. An MAuth the
-// MON leaves unanswered for KeepaliveTimeout counts as MON loss. These
+// MON refuses or leaves unanswered for KeepaliveTimeout counts as MON loss. These
 // causes end the daemon instead, whether they arrive while a session is
-// admitted or while it is established, and State reports them: an explicit
-// MON rejection (ceph.AuthenticationError), a different global ID
+// admitted or while it is established, and State reports them: refusal by
+// every MON target during reconnection, a different global ID
 // (ErrIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap that does not decode, and a terminal cause of
@@ -290,11 +289,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 	return nil
 }
 
-// Lock and Unlock take and release the daemon's lock, which guards its
+// Lock takes the daemon's lock, which guards its
 // state and the state a role keeps beside it (the MGR role's maps). Methods
 // named ...Locked are called with it held.
 func (d *Daemon) Lock() { d.mu.Lock() }
 
+// Unlock releases the daemon lock acquired by Lock.
 func (d *Daemon) Unlock() { d.mu.Unlock() }
 
 // SignalLocked wakes every wait on ChangedLocked's channel. Lock held.
@@ -449,9 +449,9 @@ func (d *Daemon) Context() context.Context { return d.ctx }
 func (d *Daemon) targets() []connect.MonTarget {
 	d.mu.Lock()
 	learned := append([]ceph.Address(nil), d.monMap.Addresses...)
-	previous := d.monEndpoint
+	previous := d.monTarget
 	d.mu.Unlock()
-	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonPreference{Endpoint: previous})
+	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonPreference{Failed: previous})
 	return targets
 }
 
@@ -539,7 +539,8 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	generation = d.monGeneration
 	admission.Session, admission.Generation = s, generation
 	old := d.mon
-	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.Endpoint, nil
+	d.mon, d.monReady, d.pending = s, false, nil
+	d.monTarget = connect.MonTarget{Endpoint: target.Endpoint, Address: address}
 	d.monInbound, d.monFeatures = delivery.Queue, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: daemon MON session replaced"))
 	d.startLocked(s)
@@ -669,7 +670,7 @@ func (d *Daemon) supervise() {
 		}
 		if s == nil || !ready {
 			err := d.connect(d.ctx)
-			if err != nil && daemonFatal(err) {
+			if err != nil && (daemonFatal(err) || connect.AllMonitorsRefused(err)) {
 				d.Fail(err)
 				return
 			}
@@ -829,9 +830,8 @@ func (h *daemonSession) authReply(m message.Message) error {
 	gid := d.identity.GlobalID
 	d.mu.Unlock()
 	if reply.Result != 0 {
-		// An explicit refusal of a renewal or rotating request: the
-		// principal's key or caps changed. The daemon cannot keep serving;
-		// sessionClosed ends it with this cause.
+		// Retire this session. Only a fresh hunt can establish whether
+		// every MON refuses this identity.
 		return &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: reply.Result}
 	}
 	if reply.GlobalID != 0 && reply.GlobalID != gid {

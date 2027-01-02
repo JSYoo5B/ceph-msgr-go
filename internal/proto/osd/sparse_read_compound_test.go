@@ -53,7 +53,7 @@ func TestSparseReadCompoundAdmittedAcrossEncoders(t *testing.T) {
 		if err != nil || flags != FlagRead || input != 0 {
 			t.Fatal("reviewed SPARSE_READ/READ compound refused", name, flags, input, err)
 		}
-		for version, encode := range inactiveCopyFromEncoders() {
+		for version, encode := range requestEncoders() {
 			m, err := encode(sparseReadCompoundRequest(ops))
 			if err != nil || m.Type != ceph.OSDOpMessage || len(m.Front) == 0 || len(m.Data) != 0 || len(m.Middle) != 0 {
 				t.Fatal("reviewed compound did not encode", name, version, err)
@@ -84,12 +84,12 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 	}
 	for name, other := range others {
 		for _, ops := range [][]Operation{{sparse, other}, {other, sparse}, {compoundRead(0, 8), sparse, other}} {
-			if _, _, err := ValidateOperations(ops, wire.DefaultLimit); err == nil {
+			if _, _, err := ValidateOperations(ops, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("unreviewed SPARSE_READ companion admitted", name)
 			}
-			for version, encode := range inactiveCopyFromEncoders() {
+			for version, encode := range requestEncoders() {
 				m, err := encode(sparseReadCompoundRequest(ops))
-				if err == nil || m.Type != 0 || len(m.Front) != 0 || len(m.Data) != 0 {
+				if !errors.Is(err, cephosd.ErrOperation) || m.Type != 0 || len(m.Front) != 0 || len(m.Data) != 0 {
 					t.Fatal("unreviewed SPARSE_READ companion encoded", name, version, err)
 				}
 			}
@@ -126,8 +126,8 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 		if _, _, err := ValidateOperations(tc.ops, wire.DefaultLimit); !errors.Is(err, tc.want) {
 			t.Fatal("refused compound shape changed", name, err)
 		}
-		for version, encode := range inactiveCopyFromEncoders() {
-			if m, err := encode(sparseReadCompoundRequest(tc.ops)); err == nil || len(m.Front) != 0 {
+		for version, encode := range requestEncoders() {
+			if m, err := encode(sparseReadCompoundRequest(tc.ops)); !errors.Is(err, tc.want) || len(m.Front) != 0 {
 				t.Fatal("refused compound shape encoded", name, version, err)
 			}
 		}
@@ -188,9 +188,13 @@ func TestSparseReadCompoundRequestScope(t *testing.T) {
 	} {
 		r := sparseReadCompoundRequest(ops)
 		edit(&r)
-		for version, encode := range inactiveCopyFromEncoders() {
-			if m, err := encode(r); err == nil || len(m.Front) != 0 {
-				t.Fatal("compound scope extension admitted", name, version)
+		for version, encode := range requestEncoders() {
+			want := ErrRequest
+			if r.IgnoreCache {
+				want = ErrFeatures
+			}
+			if m, err := encode(r); !errors.Is(err, want) || len(m.Front) != 0 {
+				t.Fatal("compound scope extension", name, version, err)
 			}
 		}
 	}
@@ -239,7 +243,7 @@ func TestSparseReadCompoundReplicaReadFlags(t *testing.T) {
 				want := map[string]uint32{"balance": uint32(FlagBalanceReads), "localize": uint32(FlagLocalizeReads), "both": uint32(FlagBalanceReads | FlagLocalizeReads)}[flagName]
 				r := plain
 				edit(&r)
-				for version, encode := range inactiveCopyFromEncoders() {
+				for version, encode := range requestEncoders() {
 					base, err := encode(plain)
 					if err != nil {
 						t.Fatal("admitted compound refused", name, snap, version, err)
@@ -287,8 +291,12 @@ func TestSparseReadCompoundReplicaReadKeepsRefusals(t *testing.T) {
 				r := sparseReadCompoundRequest(ops)
 				r.ReadSnap = snap
 				edit(&r)
-				for version, encode := range inactiveCopyFromEncoders() {
-					if m, err := encode(r); err == nil || m.Type != 0 || len(m.Front) != 0 {
+				for version, encode := range requestEncoders() {
+					want := cephosd.ErrOperation
+					if name == "read-trunc" {
+						want = ErrRequest
+					}
+					if m, err := encode(r); !errors.Is(err, want) || m.Type != 0 || len(m.Front) != 0 {
 						t.Fatal("replica flag admitted a refused compound", name, snap, version, err)
 					}
 				}
@@ -423,7 +431,7 @@ func TestSparseReadCompoundSnapshotScope(t *testing.T) {
 			if err := ValidateSparseReadCompoundRequest(r); err != nil {
 				t.Fatal("snapshot compound refused", shape, snap, err)
 			}
-			for version, encode := range inactiveCopyFromEncoders() {
+			for version, encode := range requestEncoders() {
 				m, err := encode(r)
 				if err != nil || len(m.Front) == 0 {
 					t.Fatal("snapshot compound not encoded", shape, snap, version, err)
@@ -449,7 +457,7 @@ func TestSparseReadCompoundSnapshotScope(t *testing.T) {
 	}
 	alone := sparseReadCompoundRequest(sparseReadCompoundAdmitted()["read-first"][1:])
 	alone.ReadSnap = 3
-	for version, encode := range inactiveCopyFromEncoders() {
+	for version, encode := range requestEncoders() {
 		if _, err := encode(alone); err != nil {
 			t.Fatal("standalone snapshot SPARSE_READ changed", version, err)
 		}

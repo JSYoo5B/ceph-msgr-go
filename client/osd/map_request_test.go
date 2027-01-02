@@ -416,12 +416,29 @@ func TestRequestedOSDMapDeliveredBeforeCancellation(t *testing.T) {
 	defer s.Fail(messenger.ErrClosed)
 	response := make(chan MapBatch, 1)
 	cancel()
-	// Both select arms are ready. Exercise the cancellation fallback too.
-	for range 100 {
-		response <- MapBatch{NewestMap: 17}
-		got, err := c.awaitRequestedOSDMap(ctx, s, response)
-		if err != nil || got.NewestMap != 17 {
-			t.Fatal(got, err)
-		}
+	// A buffered delivery wins even when both signals are ready.
+	response <- MapBatch{NewestMap: 17}
+	if got, err := c.awaitRequestedOSDMap(ctx, s, response); err != nil || got.NewestMap != 17 {
+		t.Fatal(got, err)
+	}
+
+	// Force the cancellation arm, then deliver before it checks for a map.
+	gate := &clienttest.LoopGate{Context: ctx, Entered: make(chan struct{}), Release: make(chan struct{})}
+	gate.Armed.Store(true)
+	defer gate.Unblock()
+	done := clienttest.Go(func() (MapBatch, error) {
+		return c.awaitRequestedOSDMap(gate, s, response)
+	})
+	select {
+	case <-gate.Entered:
+	case result := <-done:
+		t.Fatal("returned before checking cancellation", result)
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not observe cancellation")
+	}
+	response <- MapBatch{NewestMap: 18}
+	gate.Unblock()
+	if got := clienttest.Receive(t, done); got.Err != nil || got.Value.NewestMap != 18 {
+		t.Fatal(got)
 	}
 }
