@@ -70,7 +70,7 @@ func TestMgrServiceClosePreservesPublishedResult(t *testing.T) {
 			}
 			svc.fail(net.ErrClosed)
 		}
-		first := <-result
+		first := clienttest.Receive(t, result)
 		if ack && first != nil {
 			t.Fatal(first)
 		}

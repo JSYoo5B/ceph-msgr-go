@@ -528,7 +528,7 @@ func testConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing.T) {
 
 	// The first call's terminal result is unconfirmed, and later and
 	// concurrent callers receive that same result rather than success.
-	if err := <-first; !errors.Is(err, ErrCloseUnconfirmed) {
+	if err := clienttest.Receive(t, first); !errors.Is(err, ErrCloseUnconfirmed) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("first Close:", err)
 	}
 	if err := svc.Close(ctx); !errors.Is(err, ErrCloseUnconfirmed) {
@@ -547,11 +547,25 @@ func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t 
 		t.Fatal(err)
 	}
 	results := make(chan error, 8)
-	for i := 0; i < cap(results); i++ {
-		go func() { results <- svc.Close(ctx) }()
+	ready := make(chan struct{}, cap(results))
+	start := make(chan struct{})
+	for range cap(results) {
+		go func() {
+			ready <- struct{}{}
+			select {
+			case <-start:
+				results <- svc.Close(ctx)
+			case <-ctx.Done():
+				results <- ctx.Err()
+			}
+		}()
 	}
+	for range cap(results) {
+		clienttest.Receive(t, ready)
+	}
+	close(start)
 	for i := 0; i < cap(results); i++ {
-		if err := <-results; err != nil {
+		if err := clienttest.Receive(t, results); err != nil {
 			t.Fatal("concurrent Close:", err)
 		}
 	}

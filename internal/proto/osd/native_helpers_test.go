@@ -45,15 +45,42 @@ func nativeV6Message(t *testing.T, name string) message.Message {
 
 func encodeNativeRequest(version uint16, r Request, features uint64, shard int8) (message.Message, error) {
 	routed := RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}
+	return encodeRoutedVersion(version, routed, features, wire.DefaultLimit)
+}
+
+func encodeRoutedVersion(version uint16, routed RoutedRequest, features uint64, limit uint32) (message.Message, error) {
 	switch version {
 	case 6:
-		return EncodeRequest(r, features, wire.DefaultLimit)
+		return EncodeRequest(routed.Request, features, limit)
 	case 8:
-		return EncodeRequestV8(routed, features, wire.DefaultLimit)
+		return EncodeRequestV8(routed, features, limit)
 	case 9:
-		return EncodeRequestV9(routed, features, wire.DefaultLimit)
+		return EncodeRequestV9(routed, features, limit)
 	}
 	return message.Message{}, fmt.Errorf("unsupported request version %d", version)
+}
+
+var unitRequestFeatures = map[uint16]uint64{6: oracleFeatures, 8: v8OracleFeatures, 9: v9UnitFeatures}
+
+func requestEncoders() map[string]func(Request) (message.Message, error) {
+	encoders := make(map[string]func(Request) (message.Message, error))
+	for version, features := range unitRequestFeatures {
+		encoders[fmt.Sprintf("v%d", version)] = func(r Request) (message.Message, error) {
+			routed := RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}
+			return encodeRoutedVersion(version, routed, features, wire.DefaultLimit)
+		}
+	}
+	return encoders
+}
+
+func nativeAdmissionTarget(version uint16, m message.Message) (RequestAdmissionTarget, error) {
+	switch version {
+	case 8:
+		return DecodeRequestV8AdmissionTarget(m, wire.DefaultLimit)
+	case 9:
+		return DecodeRequestV9AdmissionTarget(m, wire.DefaultLimit)
+	}
+	return RequestAdmissionTarget{}, fmt.Errorf("unsupported admission version %d", version)
 }
 
 func loadRequestProof[T any](t *testing.T, suite string) T {

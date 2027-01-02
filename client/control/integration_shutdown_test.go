@@ -14,6 +14,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -41,7 +42,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	baselineWorkers, baselineFDs := runtime.NumGoroutine(), fixtureFDCount()
+	baselineWorkers, baselineFDs := cleanuptest.Workers(), fixtureFDCount()
 	runtime.GC()
 	var initial runtime.MemStats
 	runtime.ReadMemStats(&initial)
@@ -53,8 +54,10 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 		var completed atomic.Int64
 		ready := make(chan struct{})
 		var readyOnce sync.Once
+		const concurrency = 16
+		failures := make(chan error, concurrency)
 		var workers sync.WaitGroup
-		for i := 0; i < 16; i++ {
+		for i := range concurrency {
 			workers.Add(1)
 			go func(i int) {
 				defer workers.Done()
@@ -71,12 +74,12 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 						var network *net.OpError
 						closing := client.Of(c).Ctx.Err() != nil
 						if !errors.Is(err, messenger.ErrClosed) && (!closing || !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, net.ErrClosed) && !errors.As(err, &network)) {
-							t.Errorf("shutdown request: %v", err)
+							failures <- err
 						}
 						return
 					}
 					if !json.Valid(result.Data) {
-						t.Error("invalid response while closing client")
+						failures <- errors.New("invalid response while closing client")
 						return
 					}
 					if completed.Add(1) >= 32 {
@@ -87,19 +90,32 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 		}
 		select {
 		case <-ready:
+		case err := <-failures:
+			t.Errorf("shutdown request: %v", err)
 		case <-ctx.Done():
-			_ = c.Close()
-			t.Fatal("traffic did not start", ctx.Err())
+			t.Error("traffic did not start", ctx.Err())
 		}
-		closed := make(chan struct{})
-		go func() { _ = c.Close(); close(closed) }()
+		closed := make(chan error, 1)
+		go func() {
+			err := c.Close()
+			workers.Wait()
+			closed <- errors.Join(err, c.Close())
+		}()
 		select {
-		case <-closed:
+		case err := <-closed:
+			if err != nil {
+				t.Fatal("repeated close", err)
+			}
 		case <-ctx.Done():
-			t.Fatal("Close blocked under traffic", ctx.Err())
+			t.Fatal("shutdown blocked under traffic", ctx.Err())
 		}
-		workers.Wait()
-		_ = c.Close()
+		close(failures)
+		for err := range failures {
+			t.Errorf("shutdown request: %v", err)
+		}
+		if t.Failed() {
+			return
+		}
 		if after := fixtureFDCount(); baselineFDs >= 0 && after > baselineFDs+2 {
 			t.Fatalf("file descriptors accumulate after cycle %d: before=%d after=%d", cycle+1, baselineFDs, after)
 		}
@@ -107,9 +123,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 	runtime.GC()
 	var final runtime.MemStats
 	runtime.ReadMemStats(&final)
-	if after := runtime.NumGoroutine(); after > baselineWorkers+4 {
-		t.Errorf("workers remain after repeated Close: before=%d after=%d", baselineWorkers, after)
-	}
+	cleanuptest.CheckWorkers(t, baselineWorkers)
 	if final.HeapAlloc > initial.HeapAlloc+8<<20 {
 		t.Errorf("heap retained across client shutdowns: before=%d after=%d", initial.HeapAlloc, final.HeapAlloc)
 	}

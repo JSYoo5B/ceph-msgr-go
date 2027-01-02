@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -10,6 +11,22 @@ import (
 )
 
 func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
+	// WRITEFULL makes the v6 request larger than its v8 reply budget.
+	prototest.CheckFrameLimit(t, "daemon MOSDOp v6 with v8 reply", func(limit uint32) (message.Message, error) {
+		r := oracleRequest()
+		const size = 4096
+		r.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: size, Data: make([]byte, size)}}
+		return EncodeObjecterRequest(r, oracleFeatures|featureNewOSDReply, limit)
+	})
+	// A long cursor makes the request larger than the minimum reply
+	// budget, so only the request frame can cause the refusal.
+	prototest.CheckFrameLimit(t, "SCRUBLS v6", func(limit uint32) (message.Message, error) {
+		return EncodeScrubListRequest(ScrubListRequest{
+			ClientInc: 1, MapEpoch: 11, PG: PG{Pool: 7, Seed: 3},
+			StartAfter: cephosd.ScrubObject{Name: strings.Repeat("x", 256)},
+			MaxReturn:  1, MaxOutputBytes: MinPGListBytes,
+		}, oracleFeatures, limit)
+	})
 	delta := cephosd.Span{Seconds: 1}
 	prototest.CheckFrameLimit(t, "MOSDPing", func(limit uint32) (message.Message, error) {
 		return EncodeOSDPing(cephosd.OSDPing{Op: 1, Padding: 2000}, limit)

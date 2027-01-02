@@ -31,3 +31,20 @@ func Run(t testing.TB, c net.Conn, serve func() error) {
 	})
 	go func() { done <- serve() }()
 }
+
+// Receive waits for one result, including after cancellation of the call's
+// own context. A missing result must fail at the caller, not the package timeout.
+func Receive[T any](t testing.TB, result <-chan T) T {
+	t.Helper()
+	select {
+	case got, ok := <-result:
+		if !ok {
+			t.Fatal("result channel closed without a value")
+		}
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for asynchronous result")
+		var zero T
+		return zero
+	}
+}

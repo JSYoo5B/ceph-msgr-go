@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -92,8 +93,8 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 			t.Fatal("supported head operation refused", code, err)
 		}
 		r.Placement = &Placement{Erasure: true}
-		if err := o.checkOptions(r); err == nil {
-			t.Fatal("EC bypass admitted")
+		if err := o.checkOptions(r); !errors.Is(err, osdproto.ErrRequest) {
+			t.Fatal("EC bypass", err)
 		}
 		r.IgnoreCache = false
 		if err := o.checkOptions(r); err != nil {

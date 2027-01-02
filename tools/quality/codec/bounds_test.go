@@ -48,7 +48,7 @@ func TestEncoderLimits(t *testing.T) {
 		start := 0
 		for _, decl := range unit.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || !fn.Name.IsExported() || fn.Type.Results == nil || len(fn.Type.Results.List) != 2 {
+			if !ok || !fn.Name.IsExported() || fn.Type.Results == nil || len(fn.Type.Results.List) != 2 {
 				continue
 			}
 			first := fn.Type.Results.List[0].Type
@@ -59,7 +59,8 @@ func TestEncoderLimits(t *testing.T) {
 			index := -1
 			for _, field := range fn.Type.Params.List {
 				for _, param := range field.Names {
-					if param.Name == "limit" || param.Name == "l" {
+					typ, ok := field.Type.(*ast.Ident)
+					if ok && typ.Name == "uint32" && (param.Name == "l" || strings.Contains(strings.ToLower(param.Name), "limit")) {
 						index = len(args)
 					}
 					args = append(args, param.Name)
@@ -70,6 +71,12 @@ func TestEncoderLimits(t *testing.T) {
 			}
 			name := fn.Name.Name
 			id := unit.Name.Name + "." + name
+			call := "probe" + name
+			if fn.Recv != nil {
+				receiver := fn.Recv.List[0]
+				id = unit.Name.Name + "." + string(src[at(receiver.Type.Pos()):at(receiver.Type.End())]) + "." + name
+				call = receiver.Names[0].Name + "." + call
+			}
 			// The limit here bounds set deduplication only. daemon/mgr checks the completed frame.
 			if id == "maps.EncodeMgrBeacon" {
 				continue
@@ -84,7 +91,7 @@ func TestEncoderLimits(t *testing.T) {
  `)
 			}
 			out.Write(src[start:at(fn.Body.Pos())])
-			fmt.Fprintf(&out, "{ frame, failure := probe%s(%s)\n", name, strings.Join(args, ","))
+			fmt.Fprintf(&out, "{ frame, failure := %s(%s)\n", call, strings.Join(args, ","))
 			// The listing reply budget is local and does not change the
 			// encoded bytes. Keep it admissible when reducing the frame limit.
 			firstArg := fn.Type.Params.List[0].Type
@@ -92,14 +99,17 @@ func TestEncoderLimits(t *testing.T) {
 			case "PGListRequest", "ScrubListRequest":
 				fmt.Fprintf(&out, "%s.MaxOutputBytes = MinPGListBytes\n", args[0])
 			}
+			args[index] = "uint32(frame.FrameSize())"
+			exact := strings.Join(args, ",")
 			args[index] = "uint32(frame.FrameSize()-1)"
 			fmt.Fprintf(&out, `if failure == nil {
- if _, short := probe%s(%s); !probeErrors.Is(short, probeWire.ErrLimit) { panic("%s did not report wire.ErrLimit") }
+ if same, err := %s(%s); err == nil && same.FrameSize() == frame.FrameSize() { println("exact %s") }
+ if _, short := %s(%s); !probeErrors.Is(short, probeWire.ErrLimit) { panic("%s did not report wire.ErrLimit") }
  println("checked %s")
  }
  return frame, failure
  }
- func probe%s`, name, strings.Join(args, ","), id, id, name)
+ %sprobe%s`, call, exact, id, call, strings.Join(args, ","), id, id, src[at(fn.Type.Func):at(fn.Name.Pos())], name)
 			start = at(fn.Name.End())
 		}
 		if start == 0 {
@@ -130,6 +140,12 @@ func TestEncoderLimits(t *testing.T) {
 		t.Fatalf("%v: %s", err, log)
 	}
 	for _, name := range encoders {
+		// An OSD call can need more space for its reply than for the
+		// request. Require at least one sample where the frame itself
+		// is the binding limit, and test every sample one byte short.
+		if !bytes.Contains(log, []byte("exact "+name+"\n")) {
+			t.Errorf("no exact frame limit success for %s", name)
+		}
 		if !bytes.Contains(log, []byte("checked "+name+"\n")) {
 			t.Errorf("no successful encoding for %s", name)
 		}

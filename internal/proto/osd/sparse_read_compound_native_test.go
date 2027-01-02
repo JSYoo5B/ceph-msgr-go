@@ -10,7 +10,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These layouts do not prove
@@ -131,12 +130,7 @@ func checkSparseRequests(t *testing.T, suite string, proof checksumCompoundNativ
 					if binary.LittleEndian.Uint64(front[len(front)-featureSize:]) != features {
 						t.Fatal("native feature mask differs")
 					}
-					var target RequestAdmissionTarget
-					if version == 8 {
-						target, err = DecodeRequestV8AdmissionTarget(native, wire.DefaultLimit)
-					} else {
-						target, err = DecodeRequestV9AdmissionTarget(native, wire.DefaultLimit)
-					}
+					target, err := nativeAdmissionTarget(version, native)
 					// Backoff admission keys on the head hobject whatever the
 					// read snap (Objecter::get_hobj, PrimaryLogPG::do_op).
 					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash ||

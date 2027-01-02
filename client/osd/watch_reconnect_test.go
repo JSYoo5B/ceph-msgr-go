@@ -113,7 +113,7 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *Connection, p *osd
 	if err := p.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
 	}
-	got := <-done
+	got := clienttest.Receive(t, done)
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -208,7 +208,7 @@ func TestOSDWatchReconnectFencesOldSessionAndPreservesAcceptedEvents(t *testing.
 		t.Fatal(err)
 	}
 	reconnectReply(t, nextPeer, req, pending, 0)
-	got := <-done
+	got := clienttest.Receive(t, done)
 	if got.err != nil || got.watch.Cookie() != watch.Cookie() {
 		t.Fatal(got.err)
 	}
@@ -310,7 +310,7 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 	if err := p.writeMessage(watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-pinged; err != nil {
+	if err := clienttest.Receive(t, pinged); err != nil {
 		t.Fatal("rejected route revoked old Ping authority", err)
 	}
 	canceled, stop := context.WithCancel(ctx)
@@ -360,7 +360,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 		t.Fatal(err)
 	}
 	stop()
-	got := <-done
+	got := clienttest.Receive(t, done)
 	var unknown *messenger.OutcomeUnknownError
 	if got.watch == nil || !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != sent.Transaction {
 		t.Fatal("unknown reconnect lost identity/owner", got.err)
@@ -391,7 +391,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 		t.Fatal("explicit retry did not advance registration generation")
 	}
 	reconnectReply(t, tp, req, pending, -107)
-	refused := <-retry
+	refused := clienttest.Receive(t, retry)
 	var server *Error
 	if refused.watch == nil || !errors.As(refused.err, &server) || server.Code != -107 || refused.reply.Code != -107 {
 		t.Fatal("signed ENOTCONN was normalized or replaced", refused.err)
@@ -428,7 +428,7 @@ func testOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 	}
 	stopUnwatch()
 	var unknown *messenger.OutcomeUnknownError
-	if err := <-unwatched; !errors.As(err, &unknown) {
+	if err := clienttest.Receive(t, unwatched); !errors.As(err, &unknown) {
 		t.Fatal("unwatch did not preserve uncertainty", err)
 	}
 	if w, _, err := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(err, ErrWatchReconnect) {
@@ -459,7 +459,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				if err := p.writeMessage(watchSyntheticReply(t, req, op, nil)); err != nil {
 					t.Fatal(err)
 				}
-				if err := <-finished; err != nil {
+				if err := clienttest.Receive(t, finished); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -471,7 +471,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				}()
 				p.next(t)
 				stop()
-				got := <-done
+				got := clienttest.Receive(t, done)
 				var unknown *messenger.OutcomeUnknownError
 				if got.watch == nil || !errors.As(got.err, &unknown) {
 					t.Fatal("initial WATCH did not retain its uncertain handle", got.err)

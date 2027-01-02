@@ -161,6 +161,10 @@ func (s *Service) waitOpen(ctx context.Context) (*Service, error) {
 	if err == nil {
 		err = ctx.Err()
 		s.fail(err)
+	} else {
+		// Cancellation can win after fail records its cause but before
+		// it releases the registration. Join that failure before retry.
+		<-s.done
 	}
 	return nil, &messenger.OutcomeUnknownError{Cause: err}
 }
@@ -442,8 +446,9 @@ func (s *Service) fail(err error) {
 
 func (s *Service) finish(err error) {
 	s.doneOnce.Do(func() {
-		close(s.done)
+		// A waiter can immediately reopen the same identity after Done.
 		releaseService(s.c, s)
+		close(s.done)
 	})
 	// Session.Fail is idempotent and calls back into fail synchronously, so it
 	// must run outside the Once.

@@ -7,7 +7,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -46,20 +45,6 @@ func inactiveCopyFromFields() map[string]CopyFromInput {
 	}
 }
 
-func inactiveCopyFromEncoders() map[string]func(Request) (message.Message, error) {
-	return map[string]func(Request) (message.Message, error){
-		"v6": func(r Request) (message.Message, error) {
-			return EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
-		},
-		"v8": func(r Request) (message.Message, error) {
-			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, wire.DefaultLimit)
-		},
-		"v9": func(r Request) (message.Message, error) {
-			return EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v9UnitFeatures, wire.DefaultLimit)
-		},
-	}
-}
-
 func TestInactiveCopyFromRejectedBeforeStandaloneBranches(t *testing.T) {
 	for name, op := range inactiveCopyFromOperations() {
 		t.Run(name, func(t *testing.T) {
@@ -67,7 +52,7 @@ func TestInactiveCopyFromRejectedBeforeStandaloneBranches(t *testing.T) {
 			if _, _, err := ValidateOperations(r.Operations, wire.DefaultLimit); err != nil {
 				t.Fatal("baseline operation must be valid", err)
 			}
-			for version, encode := range inactiveCopyFromEncoders() {
+			for version, encode := range requestEncoders() {
 				t.Run(version, func(t *testing.T) {
 					if _, err := encode(r); err != nil {
 						t.Fatal("baseline request must encode", err)
@@ -106,7 +91,7 @@ func TestActiveCopyFromAndRedirectStillEncode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: ops}
-			for version, encode := range inactiveCopyFromEncoders() {
+			for version, encode := range requestEncoders() {
 				t.Run(version, func(t *testing.T) {
 					m, err := encode(r)
 					want := expectedCopyFromData(ops[0].CopyFrom)
