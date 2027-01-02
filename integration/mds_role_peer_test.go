@@ -517,7 +517,8 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *mds.Peer, m
 		// and not yet answered; the answer resumes the session.
 		before := p.State()
 		p.Break()
-		time.Sleep(2 * time.Second)
+		// Break faults the transport synchronously. The final export check
+		// requires a separate successful resumption for each break.
 		c.mu.Lock()
 		c.breaks = append(c.breaks, fmt.Sprintf("broke session %d after %s (resumes %d, in seq %d, out seq %d)", index, event.Summary, before.Resumes, before.InSeq, before.OutSeq))
 		c.mu.Unlock()
@@ -1320,7 +1321,10 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			info, fs, ok := d.find(gid2)
 			return ok && fs == started.FSCID && info.Rank == 1 && info.State == "up:active"
 		})
-		time.Sleep(5 * time.Second)
+		second.rank.until(t, ctx, "recovered Go rank in the local map", func() bool {
+			rank, state, up := second.rank.published()
+			return up && rank == 1 && state == cephmds.StateActive
+		})
 		second.peers.mu.Lock()
 		var firstSeq []string
 		seen := map[[2]uint64]bool{}
@@ -1349,7 +1353,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		if len(errs) != 0 {
 			t.Fatal(errs)
 		}
-		subtrees = stockSubtrees(t, ctx, controlDir, "mds-peer-subtrees-go-restarted")
+		subtrees = awaitSubtree(t, ctx, controlDir, "mds-peer-subtrees-go-restarted", "/"+dirB, 1)
 		for _, dir := range []string{dirA, dirB} {
 			if a, b, ok := subtreeAuth(subtrees, "/"+dir); !ok || a != 1 || b != -2 {
 				t.Fatalf("after the Go restart rank 0 does not give /%s to mds.1: %+v", dir, subtrees)
