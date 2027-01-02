@@ -557,9 +557,12 @@ ticket checks. Other patches rely on comparison unless tested separately.
 The reference is Ceph
 `v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
 
-Stored vectors and captures apply to the patch that produced them.
+Untagged source citations follow the reference. An explicit older tag
+identifies the source used to determine that fact. Stored vectors and
+captures apply to the patch that produced them.
 Tentacle v20.2.6 requires explicit service ticket caps instead of the
-`allow_all` flag and checks the reserved UID and ticket and key timestamps.
+`allow_all` flag and checks the reserved UID and ticket and key timestamps. Do not infer
+identical validation by Go daemon roles from the older vectors (#1062).
 
 [Release pins](tools/ceph_releases.json) bind each source commit to its
 image digest. The Go implementation was written independently. Wire facts
@@ -593,10 +596,14 @@ message headers, nested versions and negotiated profiles to representative
 vector suites. Its columns follow the family order in each scope. The
 retained producer `20.2.4` and `tentacle` (20.2.6) have identical sources for
 all 163 message headers in the table. The patch comparison also found
-changes in `src/osd/OSDMap.cc` (primary distribution),
-`src/auth/cephx/CephxProtocol.cc` (ticket checks) and
-`src/msg/async/ProtocolV2.cc` (peer restarts). Shared versions alone do
-not establish identical behavior. See the
+changes to primary distribution in `src/osd/OSDMap.cc`
+(`calc_desired_primary_distribution_simple`), ticket validation in
+`src/auth/cephx/CephxProtocol.cc` (`cephx_verify_authorizer`) and connection
+tracking in `src/mgr/DaemonServer.cc` (`ms_handle_reset`). In
+`src/msg/async/ProtocolV2.cc`, `handle_existing_connection` rejects a
+stale global sequence even when the client cookie changes on 20.2.6.
+The 20.2.4 restart exception for a connection outside READY and STANDBY
+does not apply. See the
 [comparison procedure](docs/contributing/testing.md#native-vectors).
 
 To declare support for a family, pin its source tag and commit and its image

@@ -190,7 +190,7 @@ func pushArrivals(s cephfsAgentSnapshot, from int) []pushArrival {
 	return out
 }
 
-// TestCephMDSCephFSPushIntegration accepts MDS pushes against a live Tentacle
+// TestCephMDSCephFSPushIntegration accepts MDS pushes against a live fixture
 // MDS with native oracles: a dentry lease REVOKE answered with RELEASE while a
 // native rename waits for it, snapshot-realm and quota pushes provoked by
 // native mksnap and quota setxattr, RECALL_STATE (Server::recall_client_state

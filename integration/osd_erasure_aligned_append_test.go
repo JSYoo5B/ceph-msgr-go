@@ -21,7 +21,7 @@ import (
 // an isa k=2,m=2 pool that was left without allow_ec_overwrites, over the
 // four-OSD BlueStore topology. Such a pool takes data only at the end of an
 // object and only at a stripe boundary (pg_pool_t::requires_aligned_append,
-// alignment stripe_width; pinned PrimaryLogPG::do_osd_ops, v20.2.4):
+// alignment stripe_width; PrimaryLogPG::do_osd_ops, v20.2.4):
 //
 //   - WRITE and APPEND are refused with -EOPNOTSUPP (-95) when the offset is
 //     not a multiple of stripe_width, when it is not the object's size, and

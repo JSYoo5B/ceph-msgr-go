@@ -10,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently written from pinned Ceph v20.2.4 commit
+// Independently written from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MClientCaps.h,
 // messages/MClientCapRelease.h, messages/MClientLease.h,
 // messages/MClientSnap.h, messages/MClientQuota.h and include/ceph_fs.h

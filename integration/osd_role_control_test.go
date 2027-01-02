@@ -854,7 +854,7 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // separate cluster network (the fixture runs one network, so back and
 // front are told apart by endpoint, not network), and IPv6.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc
+// Sources at v20.2.4: src/mon/OSDMonitor.cc
 // (preprocess_boot, prepare_boot, prepare_alive, prepare_beacon,
 // preprocess_full, prepare_full, preprocess_failure, prepare_failure,
 // check_failure, preprocess_mark_me_down, prepare_mark_me_dead),

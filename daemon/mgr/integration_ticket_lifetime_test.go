@@ -68,7 +68,7 @@ func lifetimeStock(t *testing.T, ctx context.Context, controlDir string, admin *
 // MGR, IPv6, arm64. TestCephMgrTicketRefreshSplitIntegration covers the
 // all-ones (general) secret ID.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc
+// Sources at v20.2.4: src/auth/cephx/CephxProtocol.cc
 // (cephx_verify_authorizer), ceph/ceph/blob/v20.2.4/src/auth/RotatingKeyRing.cc
 // (get_service_secret), ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc
 // (_rotate_secret, get_service_secret and the ticket TTL cap),

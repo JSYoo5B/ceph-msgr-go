@@ -27,7 +27,7 @@ import (
 // VIP) between the network namespaces of the two stock MGR containers and
 // point those MGRs' public_addr at it.
 //
-// Pinned ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc: a stock MGR binds
+// ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc: a stock MGR binds
 // its daemon server only when it becomes active, with the address
 // pick_addresses selects from public_addr, and calls bindv without a separate
 // advertised vector; the beacon (src/mgr/MgrStandby.cc) publishes that

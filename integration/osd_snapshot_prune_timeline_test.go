@@ -136,7 +136,7 @@ func readPruneManager(ctx context.Context, c *control.Client, o *pruneObservatio
 }
 
 // prunePGMapState is the active MGR's PGMap as `pg dump` with dumpcontents
-// "all" returns it (pinned Ceph v20.2.4): DaemonServer::_handle_command wraps
+// "all" returns it (Ceph v20.2.4): DaemonServer::_handle_command wraps
 // the dump in an object with "pg_ready", PGMap::dump_basic gives version,
 // stamp and last_osdmap_epoch, and PGMap::dump_pg_stats gives one row per PG
 // with pg_stat_t::dump's fields (src/mgr/DaemonServer.cc, src/mon/PGMap.cc,

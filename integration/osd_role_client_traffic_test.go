@@ -655,7 +655,7 @@ type osdClientResult struct {
 // peer (Tentacle peers negotiate SERVER_SQUID; MOSDOp 8 is native-vector
 // evidence in internal/proto/osd.TestServerRequestDecodesNative).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (ms_fast_dispatch,
+// Sources at v20.2.4: src/osd/OSD.cc (ms_fast_dispatch,
 // handle_command), ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc
 // (do_osd_ops, _copy_some, do_copy_get),
 // ceph/ceph/blob/v20.2.4/src/osd/Watch.cc,

@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently written from pinned Ceph v20.2.4 commit
+// Independently written from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/cephfs/types.h
 // (charmap_md_t, unknown_md_t, optmetadata_singleton, optmetadata_multiton,
 // optmetadata_client_t), include/encoding.h (DECODE_START, DECODE_UNKNOWN),

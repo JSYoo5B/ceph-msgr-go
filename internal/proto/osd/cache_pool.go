@@ -5,7 +5,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
-// Pinned Ceph 20.2.4 include/ceph_features.h OSD_CACHEPOOL (incarnation 1)
+// Ceph 20.2.4 include/ceph_features.h OSD_CACHEPOOL (incarnation 1)
 // and include/rados.h CEPH_OSD_FLAG_IGNORE_CACHE. These are independent of
 // request/reply encoding versions and of object-store fadvise hints.
 // EnableOSDCachePools adds bit 35 to the supported and required features of

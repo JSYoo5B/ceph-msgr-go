@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently written from pinned Ceph v20.2.4 commit
+// Independently written from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MClientReconnect.h,
 // mds/mdstypes.{h,cc} (cap_reconnect_t, snaprealm_reconnect_t) and
 // include/ceph_fs.h (ceph_mds_cap_reconnect, ceph_mds_snaprealm_reconnect).

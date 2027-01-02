@@ -24,7 +24,7 @@ import (
 
 // The interval between the source read of a multi-chunk COPY_FROM or
 // COPY_FROM2 and the local commit of its final transaction on a replicated
-// destination primary. The pinned source (Ceph v20.2.4) gives the hold:
+// destination primary. The source (Ceph v20.2.4) gives the hold:
 //
 //   - CopyFromCallback::finish (src/osd/PrimaryLogPG.cc:344-368) runs the
 //     copy's final transaction as soon as the last chunk completes the

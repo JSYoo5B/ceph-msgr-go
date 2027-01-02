@@ -280,7 +280,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // Secure and CRC rows use IPv4 and IPv6. TestCephMonPeerSessionIntegration
 // covers stock-first dialing, WAIT and partial reset separately on IPv4.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
+// Sources at v20.2.4: src/mon/Monitor.cc,
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
 // ceph/ceph/blob/v20.2.4/src/ceph_osd.cc, ceph/ceph/blob/v20.2.4/src/ceph_mds.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,

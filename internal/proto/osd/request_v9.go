@@ -7,7 +7,7 @@ import (
 
 const emptyOTELBytes uint64 = 7
 
-// EncodeRequestV9 encodes pinned Ceph Tentacle 20.2.4 commit
+// EncodeRequestV9 encodes Ceph Tentacle 20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964 MOSDOp.h:398-427 and
 // common/tracer.h's official !HAVE_JAEGER branch: v1/compat1, body length 1,
 // is_valid=false. This is an untraced wire encoding, not an OTEL SDK or tracing

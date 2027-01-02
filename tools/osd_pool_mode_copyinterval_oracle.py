@@ -6,7 +6,7 @@ names, and reads one more placement record. It changes nothing and judges
 nothing; the copy tests judge the observation (copyIntervalHeld,
 integration/osd_copyfrom_interval_test.go).
 
-Pinned source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
+Layout source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 
 - src/osd/PrimaryLogPG.cc:1055-1075 answers ``pg <pgid> query`` with
   ``PeeringState::dump_peering_state`` (src/osd/PeeringState.cc:4559-4606):

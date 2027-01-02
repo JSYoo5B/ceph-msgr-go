@@ -17,7 +17,7 @@ import (
 // debug_mon to 10 only around its stale-report window.
 const mgrReportMONLogLimit = 256 << 20
 
-// Pinned ceph/ceph/blob/v20.2.4/src/mon/MgrStatMonitor.cc preprocess_report
+// ceph/ceph/blob/v20.2.4/src/mon/MgrStatMonitor.cc preprocess_report
 // logs, at debug_mon 10, every MMonMgrReport it drops because its nonzero
 // GID is not the MgrMap's active GID: "ignoring report from non-active mgr
 // <gid>". The receiving MON logs it before any forwarding to the leader.

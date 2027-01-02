@@ -24,7 +24,7 @@ import (
 )
 
 // Shard-local PG-log control for a partial overwrite of an optimized
-// erasure-coded object. The primary of the pinned source (Ceph v20.2.4)
+// erasure-coded object. The primary of the source (Ceph v20.2.4)
 // builds one sub-write per acting shard and hands the operation's log
 // entries to the shard inside it, but it leaves a shard out before building
 // that sub-write when the shard's transaction is empty

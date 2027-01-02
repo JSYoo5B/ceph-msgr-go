@@ -761,7 +761,7 @@ func (r *mdsRoleRank) close() {
 // imported capability, which the pinned handlers accept
 // (MDCache::handle_cache_rejoin_ack, Migrator::handle_export_ack).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mds/Migrator.cc (export_dir,
+// Sources at v20.2.4: src/mds/Migrator.cc (export_dir,
 // dispatch_export_dir, handle_export_discover_ack, export_frozen,
 // handle_export_prep_ack, export_go_synced, handle_export_ack,
 // export_logged_finish, export_finish, export_try_cancel),

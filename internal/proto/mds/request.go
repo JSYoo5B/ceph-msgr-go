@@ -10,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently written from pinned Ceph v20.2.4 commit
+// Independently written from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MClientRequest.h,
 // messages/MClientRequestForward.h, messages/MClientReply.h,
 // include/ceph_fs.h (ceph_mds_request_head, request args, releases, reply

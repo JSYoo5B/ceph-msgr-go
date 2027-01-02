@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Disposable-only native recipe for object-scope OSD backoff and failover.
 
-Pinned Tentacle 20.2.4, 7f793731f1b39eb4f465e960113d2363c311b964:
+Layout source: Tentacle 20.2.4, 7f793731f1b39eb4f465e960113d2363c311b964:
 
 - PrimaryLogPG.cc:2206-2234 (do_op): a write to an object that is degraded on
   an acting replica calls add_backoff(session, head, head) only when the

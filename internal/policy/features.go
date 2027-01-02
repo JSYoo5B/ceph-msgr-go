@@ -48,8 +48,7 @@ func featuresForRole(role uint8) uint64 {
 	return Features
 }
 
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964:
-// include/ceph_features.h OBJECTLOCATOR, PGID64, RESEND_ON_SPLIT (incarnation
+// Ceph v20.2.6 src/include/ceph_features.h defines OBJECTLOCATOR, PGID64, RESEND_ON_SPLIT (incarnation
 // 2), OSDHASHPSPOOL and NEW_OSDOP_ENCODING. Bit 21 also promises RADOS_BACKOFF,
 // OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS; selecting this internal profile is
 // therefore conditional on the complete profile's caller/codec/control gates.

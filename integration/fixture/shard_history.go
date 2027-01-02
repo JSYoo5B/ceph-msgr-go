@@ -26,7 +26,7 @@ import (
 
 // Shard-local PG-history capture for the disposable fixture. Test-only.
 //
-// The live `pg <pgid> log` command of the pinned source (Ceph v20.2.4,
+// The live `pg <pgid> log` command of the source (Ceph v20.2.4,
 // src/osd/OSD.cc:2775-2825) is answered by the PG's primary alone, so it
 // cannot show what another acting shard holds. The offline reader
 // (src/tools/ceph_objectstore_tool.cc:4410-4448 selects one exact spg_t

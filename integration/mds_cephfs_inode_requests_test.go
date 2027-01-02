@@ -65,7 +65,7 @@ type nativeMDSCephFSInodeOutput struct {
 }
 
 // Test-only consumer constants and packers for the inode and snapshot
-// requests (pinned include/ceph_fs.h and mds/mdstypes.h, v20.2.4, LGPL-2.1,
+// requests (include/ceph_fs.h and mds/mdstypes.h, v20.2.4, LGPL-2.1,
 // no code copied).
 const (
 	cephSetattrMode        = 1 << 0
@@ -177,7 +177,7 @@ type inodeReply struct {
 // TestCephMDSCephFSInodeRequestsIntegration sends, from a default CephFS
 // session through the raw Submit path, the inode and snapshot requests whose
 // op codes the product exports and no other live test sends, against a live
-// Tentacle MDS with the stock client as the independent oracle. The library
+// fixture MDS with the stock client as the independent oracle. The library
 // adds nothing for any of them: the consumer packs the arguments, chooses the
 // paths and decodes the replies with the product's trace, readdir and snap
 // trace decoders.

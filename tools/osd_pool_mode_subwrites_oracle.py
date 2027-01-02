@@ -5,7 +5,7 @@ that changes the cluster: a placement record of an owned object, then
 `dump_historic_ops` of one explicit OSD, and the MOSDECSubOpWrite entries
 among those ops for the object's PG that carry one client request identity.
 
-Pinned source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
+Layout source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 the primary of an erasure-coded PG sends each remote shard of a write one
 MOSDECSubOpWrite (src/osd/ECCommon.cc RMWPipeline, src/osd/ECBackend.cc),
 which the receiving OSD tracks as an op like any other fast-dispatched

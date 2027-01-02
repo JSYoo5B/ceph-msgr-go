@@ -21,7 +21,7 @@ import (
 // MClientReply, MClientRequestForward, MClientCaps, MClientLease,
 // MClientSnap, MClientQuota and MClientReclaimReply).
 //
-// Independently written from the pinned Ceph v20.2.4 sources (commit
+// Independently written from the Ceph v20.2.4 sources (commit
 // 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1; no code copied): the
 // message headers named above, messages/MClientMetrics.h,
 // include/cephfs/metrics/Types.h, include/ceph_fs.h, include/ceph_features.h,

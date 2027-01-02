@@ -274,7 +274,7 @@ func erasureOwnedPool(t *testing.T, ctx context.Context, width erasureWidth, opt
 // wire, on an optimized isa k=2,m=2 pool with overwrites over the four-OSD
 // BlueStore topology, and compares each with the native client.
 //
-// The pinned PrimaryLogPG::do_osd_ops (v20.2.4) answers -EOPNOTSUPP (-95)
+// PrimaryLogPG::do_osd_ops (v20.2.4) answers -EOPNOTSUPP (-95)
 // for the five OMAP writes (OMAPSETVALS, OMAPSETHEADER, OMAPCLEAR,
 // OMAPRMKEYS, OMAPRMKEYRANGE: pg_pool_t::supports_omap is false for an
 // erasure-coded pool, and the check comes before the object is looked at),

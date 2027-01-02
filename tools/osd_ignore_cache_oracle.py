@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed native-only cache-tier fixture proof; never a product dependency.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
 LGPL-2.1 librados C API. Operation flag 8 becomes wire IGNORE_CACHE 0x8000.
 No retry of an uncertain operation. Whiteout is observed through subsequent
 native reads, not a decoded object_info FLAG_WHITEOUT assertion.

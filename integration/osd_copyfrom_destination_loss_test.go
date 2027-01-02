@@ -27,7 +27,7 @@ import (
 
 // Destination primary loss after a COPY_FROM or COPY_FROM2 finished reading
 // its source and committed locally, while the primary still awaited replica
-// commits. The pinned source (Ceph v20.2.4) gives the barrier its meaning:
+// commits. The source (Ceph v20.2.4) gives the barrier its meaning:
 //
 //   - src/osd/PrimaryLogPG.cc:344-368 (CopyFromCallback::finish) runs the
 //     client's op context again with execute_ctx once the source read is

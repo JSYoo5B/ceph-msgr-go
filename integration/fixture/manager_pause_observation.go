@@ -77,7 +77,7 @@ type managerBeaconExpiry struct {
 var managerBeaconExpiryOptions = []string{"mon_mgr_beacon_grace", "mon_tick_interval", "paxos_propose_interval"}
 
 // parseConfigGetSeconds reads one admin-socket `config get <option>` reply.
-// Pinned ceph/ceph/blob/v20.2.4/src/common/options.cc:31-58 prints a secs
+// ceph/ceph/blob/v20.2.4/src/common/options.cc:31-58 prints a secs
 // option as its integer count and a float option in fixed notation.
 func parseConfigGetSeconds(data []byte, option string) (float64, error) {
 	var reply map[string]string

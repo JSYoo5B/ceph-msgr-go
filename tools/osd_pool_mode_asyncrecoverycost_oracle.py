@@ -1,6 +1,6 @@
 """Owned-pool oracle mode asyncrecoverycost: the OSDs' async recovery cost bound.
 
-Test-only; never product code. In the pinned Ceph 20.2.4 source
+Test-only; never product code. In the Ceph 20.2.4 source
 (7f793731f1b39eb4f465e960113d2363c311b964) a primary choosing the acting
 set of an erasure-coded PG takes an up shard out of it as an async
 recovery target when that shard's approximate missing count (its

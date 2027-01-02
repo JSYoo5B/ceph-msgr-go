@@ -18,7 +18,7 @@ import (
 // ServiceMap from reaching the MONs while every MGR keeps serving clients,
 // for the failure-report control of the ServiceMap lifecycle cell.
 //
-// In the pinned ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc the active
+// In v20.2.4 src/mgr/DaemonServer.cc the active
 // MGR sends its pending ServiceMap to the MONs only in send_report, which its
 // tick calls every mgr_tick_period before scheduling the next tick with the
 // period read at that time; src/mgr/MgrStandby.cc sends beacons on the same

@@ -1066,7 +1066,7 @@ const (
 )
 
 // TestCephMDSCephFSDataIntegration accepts CephFS file data I/O through the Go
-// client's MDS session and its own OSD requests against live Tentacle daemons,
+// client's MDS session and its own OSD requests against live fixture daemons,
 // compared with a native LibCephFS client: striped writes with a cap flush, a
 // native sparse file read through the layout, a native truncate and its TRUNC
 // push, a buffered write flushed on a concurrent reader's revoke, a write

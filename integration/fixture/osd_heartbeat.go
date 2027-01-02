@@ -24,7 +24,7 @@ import (
 // refuses it with IPv4-mapped IPv6 addresses, and with IPv6 both bridges
 // carry the IPv6 subnets).
 //
-// Pinned ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc check_failure: the MON
+// ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc check_failure: the MON
 // marks an OSD down once failure reports from at least
 // mon_osd_min_down_reporters distinct subtrees of the
 // mon_osd_reporter_subtree_level type (an OSD counts by itself when its CRUSH

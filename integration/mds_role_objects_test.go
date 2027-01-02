@@ -158,7 +158,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // reached the socket; the request ends with an OutcomeUnknownError, nothing
 // is repeated, and the native reader records whether the OSD executed it.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/messages/MOSDOp.h (get_reqid,
+// Sources at v20.2.4: src/messages/MOSDOp.h (get_reqid,
 // print), ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc (do_op),
 // ceph/ceph/blob/v20.2.4/src/osdc/Journaler.cc and
 // ceph/ceph/blob/v20.2.4/src/mds/CDir.cc (the operations a stock MDS

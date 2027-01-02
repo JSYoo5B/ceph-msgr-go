@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed native observer for the Go-originated cache-tier operation test.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados;
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados;
 never a product dependency. The Go test sends CACHE_FLUSH, CACHE_TRY_FLUSH,
 CACHE_EVICT, CACHE_PIN and CACHE_UNPIN itself. This oracle only seeds owned
 heads, observes them independently (IGNORE_CACHE STAT+READ in both pools and

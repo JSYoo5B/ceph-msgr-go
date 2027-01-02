@@ -1,6 +1,6 @@
 """Owned-pool oracle mode mgrpeer: a native client talking to the active MGR.
 
-Test-only; never product code. It drives the pinned Ceph 20.2.4 (commit
+Test-only; never product code. It drives the Ceph 20.2.4 (commit
 7f793731f1b39eb4f465e960113d2363c311b964) MgrClient of librados, on cluster
 handles of its own, against whatever MGR the MgrMap names active, and
 reports what that native client observed. Sources:

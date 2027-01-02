@@ -601,7 +601,7 @@ type ranksStatusSample struct {
 // request forward answered by resubmitting to the destination rank, the
 // capability EXPORT/IMPORT of a subtree migration between the ranks, and a
 // standby takeover of rank 0 followed by a CephFS reconnect to the new daemon,
-// against live Tentacle daemons with native oracles. Both sessions share one
+// against live fixture daemons with native oracles. Both sessions share one
 // GlobalID and address instance. A forward resolves the call as
 // mds.RequestForwardedError without ending the session; FLUSHMSG precedes each
 // EXPORT, and EXPORT and IMPORT of one cap arrive on different connections in

@@ -64,8 +64,8 @@ func (c *Core) awaitServiceRefusal(ctx context.Context, changed <-chan struct{},
 // (15 s): ProtocolV2::handle_auth_bad_method faults the connection while it is
 // still connecting, and ProtocolV2::_fault reconnects a connecting lossy
 // connection with that backoff instead of resetting it
-// (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
-// ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in).
+// (v20.2.6 src/msg/async/ProtocolV2.cc,
+// v20.2.6 src/common/options/global.yaml.in).
 const (
 	serviceRefusalInitialBackoff = 200 * time.Millisecond
 	serviceRefusalMaxBackoff     = 15 * time.Second
