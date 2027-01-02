@@ -560,18 +560,18 @@ a synthetic round trip, setup success or a skipped required case.
 
 ## Reference and release admission
 
-| Ceph family | First supported patch | Target scope | Implementation | Native verification |
+| Ceph family | First supported patch | Supported | Difference from Tentacle 20.2.6 | Not verified |
 | --- | --- | --- | --- | --- |
-| Tentacle (20.2) | v20.2.4 | All existing scope (reference) | Paths described above | Only the configurations with recorded evidence |
-| Umbrella (21.2) | v21.2.2 | Clients and existing daemon roles | Caps 13 and inode 9 | 11 client cases, four daemon control cases, and recovery, backfill and a Go primary of the OSD role |
-| Squid (19.2) | v19.2.8 | Clients only | AES and AES256K | 11 AES client cases |
-| Reef (18.2) | v18.2.7 | Clients only | AES only, no v9 requests | 10 AES client cases |
-| Quincy (17.2) | v17.2.8 | Clients only | AES only, no v9 requests, no CephFS fscrypt fields | 12 AES client cases |
-| Pacific (16.2) and earlier | None | None. Dial refuses them | None | None |
+| Quincy (17) | 17.2.8 | AES clients | No request v9 or MDS fscrypt fields | Per-client MDS metric values |
+| Reef (18) | 18.2.7 | AES clients | No request v9, FSMap v7 | All combinations of key and connection settings |
+| Squid (19) | 19.2.8 | AES and AES256K clients | No SERVER_TENTACLE | Mixed inode readback under Umbrella MONs |
+| Tentacle (20) | 20.2.4 | Clients and daemon roles | Earlier service ticket checks at the floor | All later patches as a group |
+| Umbrella (21) | 21.2.2 | Clients and daemon roles | Caps 13 and inode 9 | Live delivery of appended rank metrics |
 
+Pacific and earlier are outside scope. Admission checks the family only.
 Support of a family starts at its first supported patch and includes the later
 ones. It does not mean that every configuration or every later patch was tested:
-the last column and the evidence below say what was. A patch before the first
+consult release results for actual profiles. A patch before the first
 supported one may work, and the library does not refuse it, but it is not
 supported. [CI representatives](docs/contributing/ci.md#tested-releases)
 include separate advisory client probes below these floors. Reef 18.2.7 and
@@ -632,57 +632,9 @@ configurations and limits with the evidence for each family. Name its first
 supported patch in the table above, and repeat it in `README.md` and
 `docs/contributing/ci.md`.
 
-On Linux amd64 with Docker 29.9.1, IPv4 cases verified against the
-pinned v19.2.8 and v21.2.2 images covered the following configurations.
-CI runs every area on both, on Squid without the tests that need Tentacle (see
-[Tested releases](docs/contributing/ci.md#tested-releases)).
-
-- Secure MON/MGR commands used AES on Squid and AES256K on Umbrella.
-  Map waits across MON membership and active MGR changes and fractional
-  ticket renewal used secure AES. MGR service registration used CRC/AES.
-- CRC/AES object cases used one BlueStore replica for each request/reply
-  version pair (6/6, 8/6, 8/8 and 9/8). CRC/AES CephFS cases covered
-  session OPEN and renewal, metadata, striped I/O, capability flushes
-  and multi-frame reconnect after an MDS restart.
-- Umbrella secure AES256K container cases covered MON peer and client
-  admission, MGR activation and map delivery, OSD boot and heartbeat,
-  and MDS standby and rank transitions with stock daemons. The OSD-backed
-  control cases used one MemStore replica.
-- A stock Umbrella primary recovered and backfilled a Go OSD replica on a
-  size-2 pool, with secure AES256K and with CRC/AES.
-- A Go OSD primary activated stock Umbrella replicas on fresh size-2 and
-  k=2, m=1 PGs over secure AES256K. It committed one client write per PG and
-  reconstructed the EC stripe from sub-reads of the stock data and parity
-  shards. An Umbrella primary that reads from a Go shard is not verified.
-
-The daemon checks do not cover every peer message, a full daemon
-implementation or persistent storage.
-
-Reef v18.2.7 passed the same IPv4 AES command, map, renewal and service
-paths and the 6/6, 8/6 and 8/8 object cases. Its CRC/AES CephFS cases
-verified session admission and inode requests, data, flushes and multi-frame
-reconnect. The MDS fixture binds session ownership by GID and address
-against server-side auth_name filters because Reef omits the printed name.
-The Reef listsnaps CLI omits the sequence. Tests compare the OSD sequence
-to the MDS snapshot context and compare clone details against the CLI.
-Reef does not expose the later MGR autotune and MDS async directory
-operation switches. The tests make no claims about those settings.
-Its MDS always sends the delegated form of a created inode.
-The full FSMap of Reef has structure version 7, without the btime of version 8.
-Over secure IPv4 with AES, WatchFSMap matched the stock fs dump through a
-standby takeover, and StandbyCommand returned the same reply as libcephfs.
-CI runs every area on Reef but RGW, whose tests start with Squid (see
-[Tested releases](docs/contributing/ci.md#tested-releases)).
-
-Quincy v17.2.8 passed the IPv4 AES command, map, renewal and service
-registration cases and the 8/6 and 8/8 object cases. Dial refused the v9 profile
-there without contacting an OSD. Quincy has the MonMap 9, MgrMap 13 and request
-layouts of Reef, so these packages have no codec of their own for it.
-The v17.2.8 image has no `ceph-dencoder`, so comparisons with
-the stored `object_info_t` did not run. Its OSD has no command that prints the PG
-log, so no test shows there that a resubmitted copy is in the log once. TIER_FLUSH
-does nothing to an object without a manifest and answers 0, and TIER_EVICT leaves a
-clean object dirty. CI runs every area on Quincy but RGW, as on Reef.
+Quincy shares MonMap 9 and MgrMap 13 with Reef. Neither supports
+AES256K. The Quincy image lacks ceph-dencoder and a PG log dump
+command, limiting independent object and copy checks.
 
 A Quincy MDS writes four older CephFS layouts. Native vectors of v17.2.8 cover
 each of them:
@@ -704,15 +656,6 @@ A SETATTR whose mask selects an fscrypt attribute is refused in the same way eve
 the field is empty, because Reef would clear the attribute and Quincy ignores the bit.
 SendCaps refuses the fields with `ErrSessionNotOpen` until the first OPEN has arrived,
 including while the session is closing.
-
-Quincy's CRC/AES CephFS cases on IPv4 verified session admission, inode requests,
-striped data, capability flushes, reconnect after an MDS restart and multi-frame
-reconnect. FSMapUser and MDSMap watches survived a ticket renewal and the loss of
-their MON connection. The MDS tests of CI also cover session renewal and rejection,
-several ranks and held file locks there, with CRC on IPv4 and secure mode on IPv6.
-The test of a standby command and the one of the full FSMap need a second
-filesystem. The fixture creates none on Quincy, whose MON cannot keep a standby from
-the other filesystem.
 
 A Quincy MDS answers a CREATE that it had already completed differently: a replayed
 one with the bare inode instead of the delegated form, and a retried one without
@@ -875,17 +818,20 @@ MSR and unverified EC profiles do not follow from those results.
 ### Upgrades
 
 `min_mon_release` is the floor for MONs. It can rise before the last older
-OSD, MGR or MDS has restarted. Check the actual peers and
+OSD, MGR or MDS has restarted. Authenticated map updates refresh
+`Snapshot().Monitor.MinimumRelease`. Check the actual peers and
 `require_osd_release` separately. For replicated I/O across the supported
 client releases, select `control.OSDProfileReplicatedPGReplyV8`. Request v9
-requires Squid or later at the MONs and at every target OSD (#1060).
-A new profile needs a new `control.Dial`. The client keeps its chosen profile
+requires Squid or later at the MONs and at every target OSD.
+Changing profile or enabling CHARMAP requires a new `control.Dial`. The client keeps its chosen profile
 through map updates. A blocklisted client needs a fresh identity and address.
 
 If a connection loss or MGR failover ends a registration, wait for the
-active manager and explicitly reopen the service registration. After MDS failover, open the replacement rank and
+active manager with `WaitMgrReady` and explicitly reopen the service registration. After MDS failover, open the replacement rank and
 call `ReconnectSession` with the old session and retained state. An older
 rank can still reject features such as fscrypt after the MONs advance.
+Check `PeerSupported()` and the new OPEN features. Without SERVER_REEF,
+an fscrypt resend or pending flush fails the batch before transmission.
 Check uncertain writes against independent state before resubmitting.
 
 | MONs | Other daemons | Live client checks |
@@ -893,34 +839,22 @@ Check uncertain writes against independent state before resubmitting.
 | 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
 | 19.2.8 | 17.2.8 | The same paths with AES keys and service tickets |
 
-The manual rolling test retained one client from 17.2.8 to 19.2.8
-and from 19.2.8 to 21.2.2. After each MON, MGR and OSD replacement and
-after reconnecting the sole MDS rank, the client kept its global ID,
-waited for the MonMap, sent a MON tell, received log and config changes,
-reported service status and renewed the rank session. Native reads
-checked every acknowledged object write before and after each transition.
-This used one retained BlueStore OSD. The client still refused fscrypt
-updates to the Quincy rank after the MON minimum rose to 19.
+Check the actual patches in each run. CI can substitute a newer patch.
+The manual Quincy to Squid and Squid to Umbrella runs kept one client
+through daemon replacements on one BlueStore OSD. MDS authentication
+and session reconnect do not establish inode I/O with independent
+readback (tracked in #1081). The journal changes primary between OSDs
+of the same build.
 
-The journal primary change is between OSDs of the same older build. It does
-not verify an on-disk handoff between two different OSD releases.
+Daemon roles require Tentacle or Umbrella peers. Follow the OSD floor
+and metadata checks above before boot or cluster connections. With
+Umbrella MONs and Tentacle peers, selected cases cover OSD replication,
+EC writes, recovery and scrub, MGR reports, MDS control and object
+requests, and MON admission without durable voting. The MDS role can
+accept Quincy clients independently of the daemon floor.
 
-The Go daemon roles target Tentacle and Umbrella peers. With MONs on
-21.2.2 and the remaining stock daemons on 20.2.6, the Go OSD primary
-completed replicated and EC writes. Separate cases exercised recovery
-and scrub reservation. The Go MGR received stock daemon reports and the
-Go MDS used MON and MGR control sessions and issued object requests.
-The Go MON joined the 21.2.2 MonMap and accepted peers from the 20.2.6
-image. It did not become a durable voter. A replacement Go replica
-rejoined a stock 20.2.6 OSD under 21.2.2 MONs. Squid OSD peers remain outside the
-verified role combinations (#1066). The Go MDS accepts Quincy CephFS
-clients on Tentacle and Umbrella clusters. The live mount test used a
-17.2.8 client and a 20.2.6 cluster.
-
-The mirror checkpoint verified snapshot and journal recovery from
-19.2.8 to 20.2.6 with the mirror daemon at the destination. The reverse
-direction is manual. The RGW checkpoint verified a 19.2.8 gateway on
-20.2.6 OSDs across a gateway restart.
+Service tests cover separate configurations, including a Squid source
+mirrored to Tentacle and a Squid gateway on Tentacle OSDs.
 
 ## Messenger and CephX
 
@@ -941,6 +875,8 @@ compression and zlib are deferred. Bound decompression and each logical segment;
 small uncompressed frames can coexist with compressed frames. Native codec/frame
 round trips are not live compression interoperability. On the selected CRC
 CLIENT profile, MON and OSD decline the zstd and Snappy offer and serve commands.
+Stock daemons enable compression only for OSD peers
+(`src/msg/compressor_registry.cc`, `CompressorRegistry::get_mode`).
 
 Daemon roles default to no offer. The OSD role can offer and accept methods
 for OSD peers on CRC connections. Each transport negotiates afresh, including
