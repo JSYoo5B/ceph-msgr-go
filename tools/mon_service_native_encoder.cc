@@ -5,9 +5,8 @@
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
 //
-// Vectors for the MON role's quorum, synchronization and service messages
-// (internal/monrole parts 2 and 3):
-// - MON to MON, encoded with the Go MON-peer mask (session.MonPeerFeatures):
+// Vectors for the MON role's quorum, synchronization and service messages:
+// - MON to MON, encoded with the Go MON-peer mask (policy.MonPeerFeatures):
 //   every op of MMonProbe, MMonSync, MMonElection, MMonPing (with and
 //   without padding), MMonPaxos, MMonJoin, MForward (nested MStatfs and
 //   MMonCommand), MRoute (nested MStatfsReply and MMonCommandAck, and none),

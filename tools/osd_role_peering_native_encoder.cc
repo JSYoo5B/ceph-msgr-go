@@ -5,8 +5,8 @@
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
 //
-// Vectors for the OSD role's cluster session (internal/osdrole part 2,
-// peering and replication), encoded for CEPH_FEATURES_ALL, the features two
+// Vectors for the OSD role's cluster session cover peering and
+// replication. They use CEPH_FEATURES_ALL, the features two
 // stock Tentacle OSDs negotiate, or, for the nested forms a pinned encoder
 // selects by a feature, for that mask without the selecting bit:
 // - peering: MOSDPGNotify2, MOSDPGQuery2 (INFO and LOG), MOSDPGInfo2 with
