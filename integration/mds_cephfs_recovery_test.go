@@ -835,10 +835,14 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	sc.payload, payloadErr = hex.DecodeString(sc.plan.FencedPayloadHex)
 	_, tokenErr := hex.DecodeString(sc.oracle.Token)
 	fsName := sc.fresh.FSName
+	wantMDS := "allow rw fsname=" + fsName
+	if sc.fresh.StandbyName != "" && testcluster.ReleaseOf(t, "mds."+sc.fresh.StandbyName).Number >= 21 {
+		wantMDS = "allow *"
+	}
 	if !sc.fresh.matchesSources(t, sc.oracle.Source) || tokenErr != nil || len(sc.oracle.Token) != 32 || sc.oracle.Token != sc.fresh.Token || sc.oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || sc.oracle.FSID != sc.fresh.FSID ||
 		sc.oracle.FSCID != sc.fresh.FSCID || sc.oracle.FSName != fsName || sc.oracle.MDSGID != sc.fresh.MDS.GID || sc.fresh.MDS.Rank != 0 || sc.fresh.MDS.State != "up:active" ||
 		sc.identity != "client.mds-cephfs-recovery-"+sc.oracle.Token || sc.oracle.RecoveryIdentity != sc.identity ||
-		sc.oracle.RecoveryCaps["mon"] != "allow r" || sc.oracle.RecoveryCaps["mds"] != "allow rw fsname="+fsName || sc.oracle.RecoveryCaps["osd"] != "allow r tag cephfs data="+fsName ||
+		sc.oracle.RecoveryCaps["mon"] != "allow r" || sc.oracle.RecoveryCaps["mds"] != wantMDS || sc.oracle.RecoveryCaps["osd"] != "allow r tag cephfs data="+fsName ||
 		sc.plan.Directory != "ceph-msgr-cephfs-"+sc.oracle.Token+"-recovery" || !slices.Equal(sc.plan.FlushPlain, []string{"flush-plain-0", "flush-plain-1", "flush-plain-2"}) ||
 		!slices.Equal(sc.plan.FlushRequested, []string{"flush-requested-0", "flush-requested-1", "flush-requested-2"}) || sc.plan.Fenced != "fenced" || sc.plan.Held != "held" ||
 		sc.plan.Boundary != "boundary" || sc.plan.Replayed != "replayed" || sc.plan.Unanswered != "unanswered" || payloadErr != nil || len(sc.payload) != 5000 || sc.oracle.DataPoolName != fsName+"-data" || sc.oracle.DataPool < 0 {
@@ -2645,14 +2649,7 @@ func (sc *recoveryScenario) verifyFailoverFscrypt(t *testing.T, ino uint64) {
 	} else {
 		call, first, _, e := sc.submitFirst(t, sc.active, sc.agentR2, "reconnected", "set fscrypt", req)
 		safe := sc.waitSafe(t, sc.active, call, first, e, true)
-		// Umbrella requires unrestricted MDS caps for this SETATTR. The
-		// recovery principal has only filesystem-scoped read/write access.
-		if release.Number >= 21 {
-			if safe.Result != -13 || first.Result != -13 {
-				t.Fatal("scoped fscrypt SETATTR", first.Result, safe.Result)
-			}
-			mode = before.Mode
-		} else if first.Result != 0 || safe.Result != 0 {
+		if first.Result != 0 || safe.Result != 0 {
 			t.Fatal("fscrypt SETATTR", first.Result, safe.Result)
 		}
 	}
