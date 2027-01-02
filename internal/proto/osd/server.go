@@ -12,8 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The accepting OSD's side of the client operation envelopes
-// (daemon/osd "Client operation traffic at an accepting OSD"): MOSDOp
+// The accepting OSD's side of the client operation envelopes includes MOSDOp
 // as a stock librados client or OSD objecter writes it, and the
 // MOSDOpReply and MWatchNotify an OSD writes back. Independently
 // implemented from Ceph v20.2.4, commit
@@ -44,11 +43,11 @@ type ReqID struct {
 // ServerRequest is a received MOSDOp v9 or v8. Fields are as written by the
 // peer; nothing is mapped, checked against an OSDMap or executed.
 //
-// PG and Shard are the spg_t the peer computed. On a session without
-// SERVER_TENTACLE a stock OSD rewrites an erasure-coded shard other than 0
-// (osd/OSD.cc ms_fast_dispatch, OSDMap::pgtemp_undo_primaryfirst) before
-// using it; Shard is delivered unrewritten and the consumer applies that
-// rule (daemon/osd, "Feature contracts and advertisement").
+// PG and Shard preserve the peer's spg_t. Without SERVER_TENTACLE the
+// consumer must undo primary-first ordering for a nonzero erasure-coded
+// shard before dispatch, as OSD::ms_fast_dispatch does through
+// OSD::dispatch_session_waiting and OSDMap::pgtemp_undo_primaryfirst.
+// Leave shard zero, replicated PGs and SERVER_TENTACLE sessions unchanged.
 //
 // ReqID is the osd_reqid_t as written: a stock client leaves its name and
 // TID empty, with the client incarnation, and the stock OSD substitutes

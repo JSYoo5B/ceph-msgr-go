@@ -27,7 +27,7 @@ import (
 // of a held source write, the source primary itself is
 // frozen while each copy-get is
 // in flight, so the barrier can step one chunk at a time and holds a
-// snapshot source too. The pinned source (Ceph v20.2.4) gives it its
+// snapshot source too. The source (Ceph v20.2.4) gives it its
 // meaning:
 //
 //   - src/osd/PrimaryLogPG.cc:9295-9486 (do_copy_get) fills one chunk of at

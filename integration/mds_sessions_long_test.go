@@ -289,7 +289,7 @@ func waitMDSSession(ctx context.Context, s *mds.Session, limit time.Duration, do
 const mdsSessionsCaseBudget = 4 * time.Minute
 
 // TestCephMDSSessionsIntegration accepts the CephFS session against a live
-// Tentacle MDS with native `session ls`. The explicit target is first selected
+// fixture MDS with native `session ls`. The explicit target is first selected
 // from a live MDSMap watch, whose populated rank 0 (GID, name, state,
 // incarnation, msgr2 address and nonce) and session timeouts must match the
 // native fs dump of the active daemon. Then: open, renewal, STALE and resume,

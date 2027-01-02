@@ -18,7 +18,7 @@ import (
 // barrier is holdAtChunk; the erasure-coded source and destination cells of
 // TestCephOSDErasureOptimizedK2M2CopyFromSourceChunksIntegration and
 // TestCephOSDErasureOptimizedK2M2CopyFromChunksIntegration
-// give the per-pool meanings. The pinned source (Ceph v20.2.4) adds:
+// give the per-pool meanings. The source (Ceph v20.2.4) adds:
 //
 //   - A write under a SnapContext newer than the head's snapset clones the
 //     head first (make_writeable, src/osd/PrimaryLogPG.cc:8806-8950) on any

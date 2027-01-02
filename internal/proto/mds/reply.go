@@ -8,7 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently written from pinned Ceph v20.2.4 commit
+// Independently written from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MClientReply.h
 // (LeaseStat, DirStat, InodeStat), mds/CInode.cc encode_inodestat,
 // mds/Locker.cc encode_lease, mds/CDir.cc encode_dirstat, mds/Server.cc

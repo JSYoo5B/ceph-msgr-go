@@ -19,7 +19,7 @@ import (
 
 // What a nonprimary data shard of an optimized erasure-coded PG holds after
 // its OSD left the PG and returned, following a partial write that left the
-// shard out. The pinned source (Ceph v20.2.4) makes two cases deterministic:
+// shard out. The source (Ceph v20.2.4) makes two cases deterministic:
 //
 //   - Nothing was written while the OSD was away. The primary still holds the
 //     partial-write range of the shard, applies it to the returning shard's

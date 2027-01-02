@@ -5,7 +5,7 @@ explicit OSD and changes nothing: ``bluestore collections`` and
 ``bluestore list <pgid>_head GHMIN <max>``. It reports how many objects the
 listing holds, whether it is complete, and every temporary object in it.
 
-Pinned source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
+Layout source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 
 - src/os/bluestore/BlueAdmin.cc:24-38 registers both commands on the OSD's
   admin socket, which an OSD also answers for a command sent to it

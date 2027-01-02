@@ -14,7 +14,7 @@ import (
 
 // MGR-side daemon messages:
 // what a MGR daemon role receives from the daemons and clients connected to
-// it, and what it sends back. Wire authority, pinned Ceph v20.2.4
+// it, and what it sends back. Wire layout determined from Ceph v20.2.4
 // 7f793731f1b39eb4f465e960113d2363c311b964:
 // ceph/ceph/blob/v20.2.4/src/messages/MMgrOpen.h, MMgrUpdate.h, MMgrReport.h
 // (PerfCounterType), MMgrClose.h, MMgrConfigure.h, MMgrCommand.h,

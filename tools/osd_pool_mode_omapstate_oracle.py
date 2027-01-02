@@ -13,7 +13,7 @@ object is reported with code -2 and no OMAP or header. Bounds are those of
 the reused readers: 128 entries and 128 KiB of OMAP keys and values, a
 64 KiB header and 1 MiB of data. A page that is not complete fails.
 
-Pinned source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
+Layout source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 src/include/rados/librados.h rados_read_op_omap_get_vals2 and
 rados_read_op_omap_get_vals_by_keys2, src/tools/rados/rados.cc
 getomapheader.

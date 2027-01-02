@@ -5,7 +5,7 @@ client, sending nothing that changes the cluster. It reports the map epoch
 and, for the requested OSD, its up and in states and its up_from, up_thru
 and down_at epochs.
 
-Pinned source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
+Layout source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 OSDMap::dump prints the epoch and every existing OSD through dump_osd, with
 "up" and "in" as integers and the osd_info_t epochs beside them
 (src/osd/OSDMap.cc:4137-4145, :4015-4030, osd_info_t::dump :73-81). When an

@@ -77,7 +77,7 @@ type Options struct {
 	// SERVER_OCTOPUS, so use MonTellTo for daemon-local commands instead
 	// of relying on legacy forwarding of a MonCommand.
 	EnableFullOSDMapEncoding bool
-	// EnableMDSMaps opts MON sessions into the current Tentacle MDSENC map
+	// EnableMDSMaps opts MON sessions into the MDSENC map
 	// encoding before Dial. It permits explicit raw filesystem/MDS map watches;
 	// it requests no MDS service ticket and enables no MDS daemon or CephFS API.
 	EnableMDSMaps bool
@@ -160,6 +160,8 @@ type Options struct {
 	ExpectedFSID ceph.FSID
 	// ConnectTimeout bounds each endpoint's setup, additional bootstrap
 	// retries after transient connection errors, and retired MON draining.
+	// The default is ten seconds. MON targets are tried sequentially. Only
+	// explicit refusal by every target invalidates live sessions on renewal.
 	ConnectTimeout time.Duration
 	// KeepaliveInterval controls Messenger probes, independently of TCP
 	// keepalive. Defaults to 15 seconds.
@@ -223,6 +225,7 @@ func (c *Client) MonCommand(ctx context.Context, command ceph.Command) (ceph.Res
 
 // MgrCommand sends a raw MGR module command to the active MGR, waiting under
 // ctx for an available MGR in the MgrMap and opening its session on demand.
+// An available MGR without an msgr2 endpoint returns ceph/mgr.ErrNoMsgr2Address.
 // Uncertainty, replay and server-code handling follow MonCommand; an active
 // MGR change after transmission starts reports ErrManagerChanged as the Cause
 // of a messenger.OutcomeUnknownError. While the MON admits the client and the
@@ -244,7 +247,8 @@ func (c *Client) MonTell(ctx context.Context, command ceph.Command) (ceph.Result
 	return c.command(ctx, command, monitorTell, "")
 }
 
-// MgrTell sends a daemon-local command to the current active MGR. These commands
+// MgrTell sends a daemon-local command to the current active MGR. An available
+// MGR without an msgr2 endpoint returns ceph/mgr.ErrNoMsgr2Address. These commands
 // use the daemon's admin command schema, distinct from MGR module commands, and
 // require the server's allow-all MGR capability. Context cancellation ends the
 // local wait; an uncertain command is never replayed after recovery. The wire

@@ -101,46 +101,53 @@ func (c *Client) beginMonitorOperation(ctx context.Context) (context.Context, fu
 }
 
 func (c *Client) namedMonitorAddresses(ctx context.Context, name string) (ceph.FSID, []ceph.Address, error) {
-	for {
-		primary, err := c.core.Monitor(ctx)
-		if err != nil {
-			return [16]byte{}, nil, err
-		}
-		c.core.Mu.Lock()
-		current, err := c.checkPrimaryLocked(primary)
-		if err != nil {
-			c.core.Mu.Unlock()
-			return ceph.FSID{}, nil, err
-		}
-		if !current {
-			c.core.Mu.Unlock()
-			continue
-		}
-		fsid := c.core.FSID
-		for _, member := range c.core.MonMap.Members {
-			if member.Name == name {
-				addresses := append([]ceph.Address(nil), member.Addresses...)
-				c.core.Mu.Unlock()
-				return fsid, addresses, nil
-			}
-		}
-		c.core.Mu.Unlock()
-		return [16]byte{}, nil, fmt.Errorf("%w: %q", ErrMonitorNotFound, name)
+	if err := c.lockNamedMap(ctx); err != nil {
+		return ceph.FSID{}, nil, err
 	}
+	defer c.core.Mu.Unlock()
+	for _, member := range c.core.MonMap.Members {
+		if member.Name == name {
+			return c.core.FSID, append([]ceph.Address(nil), member.Addresses...), nil
+		}
+	}
+	return ceph.FSID{}, nil, fmt.Errorf("%w: %q", ErrMonitorNotFound, name)
 }
 
 func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid ceph.FSID, address ceph.Address) (_ *messenger.Session, err error) {
 	return c.core.OpenPrivateMonitor(ctx, name, fsid, address, nil)
 }
 
-// checkPrimaryLocked rechecks the MON selected before taking the map
-// lock. Both named lookups must retry if admission changed meanwhile.
-func (c *Client) checkPrimaryLocked(primary *messenger.Session) (bool, error) {
-	if c.core.Closed {
-		return false, messenger.ErrClosed
+// lockNamedMap returns with the core lock held on success. Both named
+// lookups must read a map admitted by the selected primary.
+func (c *Client) lockNamedMap(ctx context.Context) error {
+	primary, err := c.core.Monitor(ctx)
+	if err != nil {
+		return err
 	}
-	if c.core.AuthErr != nil {
-		return false, c.core.AuthErr
+	return c.lockMapForPrimary(ctx, primary)
+}
+
+// A replacement between Monitor and the map read requires fresh admission.
+// Never wait for the replacement while holding the map lock.
+func (c *Client) lockMapForPrimary(ctx context.Context, primary *messenger.Session) error {
+	for {
+		c.core.Mu.Lock()
+		switch {
+		case c.core.Closed:
+			c.core.Mu.Unlock()
+			return messenger.ErrClosed
+		case c.core.AuthErr != nil:
+			err := c.core.AuthErr
+			c.core.Mu.Unlock()
+			return err
+		case c.core.Mon == primary && c.core.MonReady && primary.Err() == nil:
+			return nil
+		}
+		c.core.Mu.Unlock()
+		var err error
+		primary, err = c.core.Monitor(ctx)
+		if err != nil {
+			return err
+		}
 	}
-	return c.core.Mon == primary && c.core.MonReady && primary.Err() == nil, nil
 }

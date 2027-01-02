@@ -25,6 +25,7 @@ type tellVersion struct {
 // TestCephTellIntegration compares version replies with the native daemon
 // versions for the selected recipients.
 //
+//spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
 func TestCephTellIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

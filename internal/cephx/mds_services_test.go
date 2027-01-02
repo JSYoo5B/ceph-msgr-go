@@ -12,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Source-derived synthetic exchanges only: pinned Ceph v20.2.4 commit
+// Source-derived synthetic exchanges only: Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964, include/msgr.h:92,
 // auth/cephx/CephxClientHandler.cc:61-97, CephxProtocol.h:177-202,
 // 324-361,511-570 (LGPL-2.1). No source implementation copied. These tests

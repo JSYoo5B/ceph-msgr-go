@@ -23,7 +23,7 @@ import (
 // erasurePGBackoffScenario leave open: a PG-wide BLOCK from a primary
 // that leads under a primary-first pg_temp, and an object-scope BLOCK of an
 // object that a returned shard is missing. Both read the native op history
-// for the ACK. Pinned source (Ceph v20.2.4):
+// for the ACK. Source (Ceph v20.2.4):
 //
 //   - The OSD sends a BLOCK with its own spg_t (src/osd/PG.cc add_backoff,
 //     add_pg_backoff), so a primary on actual shard 2 names shard 2 although

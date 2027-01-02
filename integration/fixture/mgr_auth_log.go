@@ -22,7 +22,7 @@ const (
 // retains. A truncated list is never returned as complete.
 var errAuthEventsExceedBound = errors.New("authorizer refusal log has more lines than its bound")
 
-// Pinned ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc
+// v20.2.6 src/auth/cephx/CephxProtocol.cc
 // cephx_verify_authorizer logs why it refused a ticket at level 0, which a
 // daemon writes with its default debug_auth: the general secret (secret ID
 // all-ones) is looked up by the service's entity name with an empty ID and

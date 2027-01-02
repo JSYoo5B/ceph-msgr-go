@@ -14,6 +14,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
@@ -76,7 +77,7 @@ func (s *stalledSession) releaseFirst(t *testing.T) {
 	if m := readRequest(t, s.reader); string(m.Front) != "first" {
 		t.Fatal("first message", m)
 	}
-	if err := <-s.first; err != nil {
+	if err := peertest.Receive(t, s.first); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -125,11 +126,11 @@ func TestQueuedSmallFramesShareOneWrite(t *testing.T) {
 		messages++
 	}
 	for _, r := range delivered {
-		if err := <-r.delivered; err != nil {
+		if err := peertest.Receive(t, r.delivered); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := <-skipped.delivered; !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
+	if err := peertest.Receive(t, skipped.delivered); !errors.Is(err, ErrNotSent) || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled message", err)
 	}
 	if n := s.conn.writes.Load(); n != 2 {
@@ -169,7 +170,7 @@ func TestSkippedMessagesDoNotDelayHeldFrames(t *testing.T) {
 		}
 		seen[f.Tag] = true
 	}
-	if err := <-held.delivered; err != nil || !seen[transport.Message] || !seen[transport.KeepaliveAck] {
+	if err := peertest.Receive(t, held.delivered); err != nil || !seen[transport.Message] || !seen[transport.KeepaliveAck] {
 		t.Fatal("held frames", seen, err)
 	}
 }
@@ -210,7 +211,7 @@ func TestJoinedWriteFailureIsUnknownForEveryStartedMessage(t *testing.T) {
 		}
 		cancel()
 		var unknown *OutcomeUnknownError
-		if err := <-call; !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
+		if err := peertest.Receive(t, call); !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 			t.Fatal("started call", err)
 		}
 		select {
@@ -220,14 +221,18 @@ func TestJoinedWriteFailureIsUnknownForEveryStartedMessage(t *testing.T) {
 		}
 		_ = s.peer.Close()
 		for _, r := range joined {
-			if err := <-r.delivered; !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
+			if err := peertest.Receive(t, r.delivered); !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
 				t.Fatal("started message", err)
 			}
 		}
-		if err := <-large; !errors.Is(err, ErrNotSent) || errors.As(err, &unknown) {
+		if err := peertest.Receive(t, large); !errors.Is(err, ErrNotSent) || errors.As(err, &unknown) {
 			t.Fatal("message that never started", err)
 		}
-		<-released
+		select {
+		case <-released:
+		case <-time.After(5 * time.Second):
+			t.Fatal("payload charge survived the failed write")
+		}
 	})
 }
 
@@ -238,7 +243,7 @@ func TestJoinedWriteKeepsItsDeadline(t *testing.T) {
 	s.releaseFirst(t)
 	var unknown *OutcomeUnknownError
 	for _, r := range joined {
-		if err := <-r.delivered; !errors.As(err, &unknown) || !errors.Is(err, os.ErrDeadlineExceeded) {
+		if err := peertest.Receive(t, r.delivered); !errors.As(err, &unknown) || !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatal("stalled write", err)
 		}
 	}
@@ -272,10 +277,10 @@ func TestRefusedMessageDoesNotStrandHeldFrames(t *testing.T) {
 			if m := readRequest(t, s.reader); string(m.Front) != "held" {
 				t.Fatal("held message", m)
 			}
-			if err := <-held.delivered; err != nil {
+			if err := peertest.Receive(t, held.delivered); err != nil {
 				t.Fatal("held message", err)
 			}
-			if err := <-refused.delivered; !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrLimitExceeded) {
+			if err := peertest.Receive(t, refused.delivered); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrLimitExceeded) {
 				t.Fatal("refused message", err)
 			}
 			s.Wait()
@@ -309,11 +314,11 @@ func TestResumeAfterJoinedWriteFailure(t *testing.T) {
 	}
 	var unknown *OutcomeUnknownError
 	for _, r := range joined {
-		if err := <-r.delivered; !errors.As(err, &unknown) {
+		if err := peertest.Receive(t, r.delivered); !errors.As(err, &unknown) {
 			t.Fatal("message in the failed write", err)
 		}
 	}
-	if err := errors.Join(<-large.delivered, <-last.delivered); err != nil || s.Err() != nil {
+	if err := errors.Join(peertest.Receive(t, large.delivered), peertest.Receive(t, last.delivered)); err != nil || s.Err() != nil {
 		t.Fatal("message after resumption", err, s.Err())
 	}
 }

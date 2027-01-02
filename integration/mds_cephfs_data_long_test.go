@@ -1068,7 +1068,7 @@ const (
 )
 
 // TestCephMDSCephFSDataIntegration accepts CephFS file data I/O through the Go
-// client's MDS session and its own OSD requests against live Tentacle daemons,
+// client's MDS session and its own OSD requests against live fixture daemons,
 // compared with a native LibCephFS client: striped writes with a cap flush, a
 // native sparse file read through the layout, a native truncate and its TRUNC
 // push, a buffered write flushed on a concurrent reader's revoke, a write
@@ -1088,6 +1088,7 @@ const (
 // several writers, concurrent server execution of two FLUSHSNAPs and
 // persistence across an OSD restart.
 //
+//spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1
 //mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=mds-data-failover
@@ -1107,6 +1108,7 @@ func TestCephMDSCephFSDataIntegration(t *testing.T) {
 // flushed" branch. Only head UPDATE is exercised: a FLUSHSNAP refused by a
 // Lost session and a frame lost before Messenger receipt are not.
 //
+//spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_data=1 capabilities=exclusive-mds-cephfs-data
 //scenario:covers CLIENT to MDS/CephFS

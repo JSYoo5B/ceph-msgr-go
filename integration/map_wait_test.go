@@ -21,6 +21,7 @@ import (
 // TestCephMapWaitIntegration checks map progress while the sole command slot
 // is busy, using fixture membership changes as the trigger.
 //
+//spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 //mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 run=^TestCeph(MapWait|Tell)Integration$
 //mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 run=^TestCeph(MapWait|Tell)Integration$

@@ -19,7 +19,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-type configTestPeer struct {
+// subscriptionPeer serves MON map, log, configuration, digest and service map
+// subscriptions on one connection. Tests control each publication.
+type subscriptionPeer struct {
 	*logTestPeer
 	controlItems            chan map[string]uint64
 	rejectGate              chan struct{}
@@ -30,10 +32,10 @@ type configTestPeer struct {
 	serviceMapSubscriptions chan logTestSubscription
 }
 
-func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
+func (p *subscriptionPeer) serveSubscriptions(t testing.TB, early bool) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: uint8(ceph.EntityTypeMon)})
 	if err != nil {
 		peertest.Check(t, err)
 		return
@@ -170,15 +172,15 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 	}
 }
 
-func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*Client, context.Context, <-chan *configTestPeer) {
+func subscriptionFixture(t *testing.T, configure ...func(int, *subscriptionPeer)) (*Client, context.Context, <-chan *subscriptionPeer) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	options := mockOptions(t, 20, [16]byte{1})
 	options.MaxFrameSize, options.MaxInFlight = 64<<10, 1
 	dial := options.DialContext
-	peers := make(chan *configTestPeer, 16)
+	peers := make(chan *subscriptionPeer, 16)
 	var mu sync.Mutex
-	var all []*configTestPeer
+	var all []*subscriptionPeer
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if !strings.HasSuffix(endpoint, ":3300") {
 			mu.Lock()
@@ -194,12 +196,12 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 		mu.Lock()
 		index := len(all)
 		mu.Unlock()
-		p := &configTestPeer{logTestPeer: &logTestPeer{sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan message.Message, 128), done: make(chan struct{}), release: 20}, configs: make(chan message.Message, 8), configSubscriptions: make(chan logTestSubscription, 8), digestSubscriptions: make(chan logTestSubscription, 8), serviceMapSubscriptions: make(chan logTestSubscription, 8)}
+		p := &subscriptionPeer{logTestPeer: &logTestPeer{sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan message.Message, 128), done: make(chan struct{}), release: 20}, configs: make(chan message.Message, 8), configSubscriptions: make(chan logTestSubscription, 8), digestSubscriptions: make(chan logTestSubscription, 8), serviceMapSubscriptions: make(chan logTestSubscription, 8)}
 		for _, configurePeer := range configure {
 			configurePeer(index, p)
 		}
 		if p.owner != nil && ctx.Value(logTestOwnerKey{}) != p.owner {
-			return nil, errors.New("config fixture candidate requires its explicit operation context")
+			return nil, errors.New("subscription fixture candidate requires its explicit operation context")
 		}
 		client, server := net.Pipe()
 		p.conn = server
@@ -207,13 +209,13 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 		all = append(all, p)
 		mu.Unlock()
 		peers <- p
-		go p.serveConfig(t, index != 0)
+		go p.serveSubscriptions(t, index != 0)
 		return client, nil
 	}
 	c, err := Dial(ctx, options)
 	if err != nil {
 		cancel()
-		t.Fatal("admit config fixture", err)
+		t.Fatal("admit subscription fixture", err)
 	}
 	t.Cleanup(func() {
 		cancel()
@@ -225,25 +227,25 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 			select {
 			case <-p.done:
 			case <-time.After(time.Second):
-				t.Error("config fixture peer did not terminate")
+				t.Error("subscription fixture peer did not terminate")
 			}
 		}
 	})
 	return c, ctx, peers
 }
 
-func configTestNextPeer(t *testing.T, ctx context.Context, peers <-chan *configTestPeer) *configTestPeer {
+func nextSubscriptionPeer(t *testing.T, ctx context.Context, peers <-chan *subscriptionPeer) *subscriptionPeer {
 	t.Helper()
 	select {
 	case p := <-peers:
 		return p
 	case <-ctx.Done():
-		t.Fatal("config recovery did not dial another MON", ctx.Err())
+		t.Fatal("subscription recovery did not dial another MON", ctx.Err())
 		return nil
 	}
 }
 
-func (p *configTestPeer) registration(t *testing.T, ctx context.Context, identity string) {
+func (p *subscriptionPeer) registration(t *testing.T, ctx context.Context, identity string) {
 	t.Helper()
 	select {
 	case sub := <-p.configSubscriptions:
@@ -256,7 +258,7 @@ func (p *configTestPeer) registration(t *testing.T, ctx context.Context, identit
 	select {
 	case m := <-p.configs:
 		d := wire.NewDecoder(m.Front)
-		if m.Type != ceph.GetConfigMessage || m.Version != 1 || m.CompatVersion != 1 || m.Transaction != 0 || len(m.Middle) != 0 || len(m.Data) != 0 || d.U32() != 8 || d.String() != strings.TrimPrefix(identity, "client.") || d.String() != "" || d.String() != "" || d.Done() != nil {
+		if m.Type != ceph.GetConfigMessage || m.Version != 1 || m.CompatVersion != 1 || m.Transaction != 0 || len(m.Middle) != 0 || len(m.Data) != 0 || d.U32() != ceph.EntityTypeClient || d.String() != strings.TrimPrefix(identity, "client.") || d.String() != "" || d.String() != "" || d.Done() != nil {
 			t.Fatal("full-map request selected another identity or host/class", m)
 		}
 	case <-ctx.Done():

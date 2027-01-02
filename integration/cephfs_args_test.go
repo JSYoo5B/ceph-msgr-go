@@ -8,7 +8,7 @@ import (
 // Test-only consumer helpers that pack ceph_mds_request_args for live CephFS
 // metadata acceptance. Request construction belongs to the consumer layer;
 // the product sends the caller's packed union unchanged. Offsets follow the
-// packed union in pinned include/ceph_fs.h (v20.2.4, LGPL-2.1, no code copied).
+// packed union in include/ceph_fs.h (v20.2.4, LGPL-2.1, no code copied).
 
 const cephfsArgsBytes = 56
 

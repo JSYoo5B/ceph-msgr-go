@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Disposable-only native PG state recipe for actual OSD backoff acceptance.
 
-Pinned Tentacle 20.2.4, 7f793731f1b39eb4f465e960113d2363c311b964:
+Layout source: Tentacle 20.2.4, 7f793731f1b39eb4f465e960113d2363c311b964:
 PrimaryLogPG.cc:1868-1901 sends PG-wide BLOCK for peered/inactive PGs;
 PG.cc:570-657,1423-1429 sends BLOCK/UNBLOCK and releases on activation.
 PeeringState.cc:4559-4606 exposes the actual OSD map epoch in `pg query`.

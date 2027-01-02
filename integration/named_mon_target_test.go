@@ -120,7 +120,7 @@ func namedMonTarget(t *testing.T, ctx context.Context, controlDir string, args .
 // address under the new name d. Once the client's admitted map has d, the
 // test holds a MonTellTo(d) at its dial: the client has selected d's address
 // and sent nothing. The fixture then thaws the process started as mon.c.
-// Pinned v20.2.4 ceph-mon finds its rank by address, rejoins the quorum and,
+// Ceph v20.2.4 ceph-mon finds its rank by address, rejoins the quorum and,
 // finding its address named d, renames it back to c through the leader
 // (MMonJoin); the fixture returns once the native map and that process's own
 // admin socket show c at the address again. Released, the held dial reaches

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed, development-only actual upmap oracle; no product routing or retry.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1):
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1):
 OSDMonitor.cc:12589-12868 checks/sets/removes explicit upmap vectors;
 OSDMap.cc:2803-2847 applies full upmaps and membership replacements;
 OSDMap.cc:1776-1778 requires the existing incarnation-2 bit21 mask.

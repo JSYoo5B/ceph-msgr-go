@@ -17,7 +17,7 @@ import (
 // (0x4xx) that MDSRank::handle_message dispatches, in both directions, and
 // the MMDSMap a rank sends a peer before its first message.
 //
-// Independently written from the pinned Ceph v20.2.4 sources (commit
+// Independently written from the Ceph v20.2.4 sources (commit
 // 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1; no code copied):
 // messages/MMDSResolve.h, MMDSResolveAck.h, MMDSCacheRejoin.h, MDiscover.h,
 // MDiscoverReply.h, MDirUpdate.h, MCacheExpire.h, MDentryUnlink.h,

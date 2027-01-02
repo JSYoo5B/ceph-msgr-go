@@ -1,7 +1,7 @@
 // The Go implementation of msgr2.1 compression is independent.
-// Wire behaviour was determined from Ceph v20.2.4
-// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
-// ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc, frames_v2.h,
+// Wire behaviour was determined from Ceph v20.2.6
+// (93037348b1a1afd7601232d52dd4748e7f9c75f5, LGPL-2.1),
+// src/msg/async/ProtocolV2.cc handle_compression_request, frames_v2.h,
 // frames_v2.cc, compression_onwire.cc, src/msg/compressor_registry.cc
 // and the Compressor plugins.
 //

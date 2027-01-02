@@ -100,10 +100,7 @@ def native_attempts(pages):
             key = (row["name"], row["started_at"], row["completed_at"])
             number = row["run_attempt"]
             original[key] = min(number, original.get(key, number))
-    latest = {}
-    for (name, _, _), number in original.items():
-        latest[name] = max(number, latest.get(name, 0))
-    return latest
+    return {(name, number) for (name, _, _), number in original.items()}
 
 
 def previous_rotation(path, artifact):
@@ -141,7 +138,10 @@ def unrecorded(directory, run_id, attempts, plan, pages, uploads):
 
     # A Record-only retry has no new native jobs. A partial retry has a
     # different latest attempt for each job. Never substitute a former pass.
-    latest = native_attempts(pages)
+    executions = native_attempts(pages)
+    latest = {}
+    for name, number in executions:
+        latest[name] = max(number, latest.get(name, 0))
     if not plan or "Plan" not in latest:
         raise ValueError("missing Periodic plan")
     expected = {job["artifact"]: job for job in plan}
@@ -157,12 +157,15 @@ def unrecorded(directory, run_id, attempts, plan, pages, uploads):
     results = []
     for (attempt, artifact), path in sorted(paths.items()):
         if attempt < latest["Plan"]:
-            results.append(previous_rotation(path, artifact))
-            continue
-        job = expected.get(artifact)
-        if not job or attempt > latest[job["title"]]:
-            raise ValueError("unexpected Periodic artifact " + path.parent.name)
-        results.append(native_results.read(path, job, allow_failures=True))
+            report = previous_rotation(path, artifact)
+        else:
+            job = expected.get(artifact)
+            if not job or attempt > latest[job["title"]]:
+                raise ValueError("unexpected Periodic artifact " + path.parent.name)
+            report = native_results.read(path, job, allow_failures=True)
+        if (report["title"], attempt) not in executions:
+            raise ValueError("no execution for " + path.parent.name)
+        results.append(report)
     if paths:
         attempts[run_id] = max(paths)[0]
     return results

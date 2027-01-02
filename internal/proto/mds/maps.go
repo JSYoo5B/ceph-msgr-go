@@ -10,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently written from pinned Ceph v20.2.4 commit
+// Independently written from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MFSMapUser.h,
 // messages/MMDSMap.h, mds/{FSMapUser,MDSMap}.{h,cc}, include/CompatSet.h,
 // mds/mdstypes.cc and include/cephfs/types.h. LGPL-2.1 sources; no code copied.

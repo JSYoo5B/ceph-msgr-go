@@ -2,7 +2,9 @@ package mds
 
 import (
 	"errors"
+	"io"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -154,19 +156,39 @@ func TestQuincyCapsEndAfterSubdirs(t *testing.T) {
 		t.Fatalf("accepting MDS: %+v %v", in.Caps, err)
 	}
 	for name, c := range map[string]struct {
-		version uint16
-		front   []byte
-	}{"truncated": {11, full[:end-1]}, "trailing": {11, full[:end+1]}, "version 12 fields": {11, full}, "11 as 12": {12, full[:end]}} {
+		version  uint16
+		front    []byte
+		trailing bool
+	}{
+		"truncated":         {11, full[:end-1], false},
+		"trailing":          {11, full[:end+1], true},
+		"version 12 fields": {11, full, true},
+		"11 as 12":          {12, full[:end], false},
+	} {
 		m.Version, m.Front = c.version, c.front
-		if _, err := DecodeCaps(m, 0); err == nil {
-			t.Error("accepted", name)
-		}
+		checkCapsBoundary(t, name, m, c.trailing)
 	}
 	for _, version := range []uint16{0, 10} {
 		m.Version, m.Front = version, full[:end]
 		if _, err := DecodeCaps(m, 0); !errors.Is(err, wire.ErrVersion) {
 			t.Error("version", version, err)
 		}
+	}
+}
+
+func checkCapsBoundary(t *testing.T, name string, m message.Message, trailing bool) {
+	t.Helper()
+	_, err := DecodeCaps(m, 0)
+	if !errors.Is(err, message.ErrFrame) {
+		t.Fatalf("%s: expected a malformed frame, got %v", name, err)
+	}
+	if trailing {
+		// Decoder.Done reports trailing bytes without a dedicated sentinel.
+		if !strings.Contains(err.Error(), "trailing bytes") {
+			t.Errorf("%s: expected trailing bytes, got %v", name, err)
+		}
+	} else if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("%s: expected a truncated field, got %v", name, err)
 	}
 }
 
@@ -185,13 +207,9 @@ func TestSubvolumeBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.Version = 12
-		if _, err := DecodeCaps(m, 0); err == nil {
-			t.Fatal("v12 accepted v13 trailer")
-		}
+		checkCapsBoundary(t, "v13 subvolume in v12", m, true)
 		m.Version = 13
 		m.Front = m.Front[:len(m.Front)-1]
-		if _, err := DecodeCaps(m, 0); err == nil {
-			t.Fatal("truncated subvolume accepted")
-		}
+		checkCapsBoundary(t, "truncated subvolume", m, false)
 	}
 }

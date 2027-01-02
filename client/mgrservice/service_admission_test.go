@@ -1,9 +1,11 @@
 package mgrservice
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
+	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -163,5 +166,106 @@ func TestBeaconQueueFailureEndsService(t *testing.T) {
 		if !errors.Is(svc.Err(), cause) || registry(core).services.Len() != 0 {
 			t.Fatal("beacon failure", svc.Err())
 		}
+	})
+}
+
+// Hold the registry lock so failure cannot release the key. A mutex wait
+// is not a durable block for synctest. Observe the releaser on the stack
+// before checking Done, independently of the scheduling of the waiter.
+func TestServiceFailureReleasesKeyBeforeDone(t *testing.T) {
+	core := &client.Core{}
+	options := Options{Service: "svc", Daemon: "retry"}
+	svc := newService(core, options)
+	if err := reserveService(core, svc); err != nil {
+		t.Fatal(err)
+	}
+	retry := newService(core, options)
+	if err := reserveService(core, retry); !errors.Is(err, ErrExists) {
+		t.Fatal("live duplicate", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	waiter := clienttest.Go(func() (*Service, error) { return svc.waitOpen(ctx) })
+	core.Mu.Lock()
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		svc.fail(messenger.ErrLimitExceeded)
+	}()
+	func() {
+		defer core.Mu.Unlock()
+		buf := make([]byte, 64<<10)
+		for {
+			n := runtime.Stack(buf, true)
+			if bytes.Contains(buf[:n], []byte("/mgrservice.releaseService(")) {
+				break
+			}
+			if n == len(buf) {
+				buf = make([]byte, 2*len(buf))
+			}
+			if ctx.Err() != nil {
+				t.Fatal("failure did not reach registry release")
+			}
+			runtime.Gosched()
+		}
+		select {
+		case <-svc.Done():
+			t.Error("failure published while the registration was still held")
+		default:
+		}
+	}()
+	got := clienttest.Receive(t, waiter)
+	if got.Value != nil || !errors.As(got.Err, new(*messenger.OutcomeUnknownError)) || !errors.Is(got.Err, messenger.ErrLimitExceeded) {
+		t.Fatal("open outcome", got)
+	}
+	if err := reserveService(core, retry); err != nil {
+		t.Fatal("immediate retry", err)
+	}
+	select {
+	case <-finished:
+	case <-ctx.Done():
+		t.Fatal("failure blocked", ctx.Err())
+	}
+	svc.finish(messenger.ErrClosed)
+	if err := reserveService(core, newService(core, options)); !errors.Is(err, ErrExists) {
+		t.Fatal("late finish released the replacement", err)
+	}
+	retry.finish(messenger.ErrClosed)
+}
+
+// Cancellation can wake waitOpen after fail publishes its error under mu
+// but before finish has removed the registration.
+func TestCanceledOpenJoinsRecordedFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		core := &client.Core{}
+		opts := Options{Service: "svc", Daemon: "cancel"}
+		svc := newService(core, opts)
+		if err := reserveService(core, svc); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		waiter := clienttest.Go(func() (*Service, error) { return svc.waitOpen(ctx) })
+		synctest.Wait()
+		svc.mu.Lock()
+		svc.err = messenger.ErrLimitExceeded
+		svc.mu.Unlock()
+		cancel()
+		synctest.Wait()
+		select {
+		case got := <-waiter:
+			t.Fatal("returned before registry release", got)
+		default:
+		}
+		svc.finish(messenger.ErrLimitExceeded)
+		got := clienttest.Receive(t, waiter)
+		var unknown *messenger.OutcomeUnknownError
+		if got.Value != nil || !errors.As(got.Err, &unknown) || !errors.Is(got.Err, messenger.ErrLimitExceeded) {
+			t.Fatal("cancellation lost the recorded failure", got)
+		}
+		retry := newService(core, opts)
+		if err := reserveService(core, retry); err != nil {
+			t.Fatal("retry after cancellation", err)
+		}
+		retry.finish(messenger.ErrClosed)
 	})
 }

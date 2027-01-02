@@ -65,7 +65,7 @@ type nativeMDSCephFSInodeOutput struct {
 }
 
 // Test-only consumer constants and packers for the inode and snapshot
-// requests (pinned include/ceph_fs.h and mds/mdstypes.h, v20.2.4, LGPL-2.1,
+// requests (include/ceph_fs.h and mds/mdstypes.h, v20.2.4, LGPL-2.1,
 // no code copied).
 const (
 	cephSetattrMode        = 1 << 0
@@ -177,7 +177,7 @@ type inodeReply struct {
 // TestCephMDSCephFSInodeRequestsIntegration sends, from a default CephFS
 // session through the raw Submit path, the inode and snapshot requests whose
 // op codes the product exports and no other live test sends, against a live
-// Tentacle MDS with the stock client as the independent oracle. The library
+// fixture MDS with the stock client as the independent oracle. The library
 // adds nothing for any of them: the consumer packs the arguments, chooses the
 // paths and decodes the replies with the product's trace, readdir and snap
 // trace decoders.
@@ -220,6 +220,7 @@ type inodeReply struct {
 // namespace, a snapshot of a nonempty directory with data, nested or parent
 // snapshots, the LSSNAP offset, the snapshot count limit and multiple ranks.
 //
+//spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests

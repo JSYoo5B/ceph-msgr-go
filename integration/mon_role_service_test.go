@@ -65,7 +65,7 @@ func monSend[T mon.Payload](t *testing.T, ctx context.Context, p *mon.Peer, gene
 	}
 }
 
-// monQuorumExchanges runs the part-2 exchanges with no sender-membership
+// monQuorumExchanges runs the exchanges with no sender-membership
 // check against a stock MON over a Go MON-peer session: MMonProbe, MForward
 // of an MStatfs answered through MRoute, and store synchronization (a full
 // scan, with a forced transport break in the middle, and a recent catch-up)

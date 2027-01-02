@@ -1,12 +1,12 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.4 headers
-// and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Use the selected Ceph headers and ceph-common. Retained Tentacle
+// vectors used v20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
 //
-// Vectors for the OSD role's cluster session (internal/osdrole part 2,
-// peering and replication), encoded for CEPH_FEATURES_ALL, the features two
+// Vectors for the OSD role's cluster session cover peering and
+// replication. They use CEPH_FEATURES_ALL, the features two
 // stock Tentacle OSDs negotiate, or, for the nested forms a pinned encoder
 // selects by a feature, for that mask without the selecting bit:
 // - peering: MOSDPGNotify2, MOSDPGQuery2 (INFO and LOG), MOSDPGInfo2 with

@@ -346,7 +346,7 @@ var errWindowMissed = errors.New("window missed")
 // stock MGR's own rotating set (inferred from its handshake outcomes and its
 // refusal log).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc
+// Sources at v20.2.4: src/auth/cephx/CephxProtocol.cc
 // (cephx_verify_authorizer), ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc
 // (get_service_secret, _rotate_secret, build_session_auth_info),
 // ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc (get_authorizer),

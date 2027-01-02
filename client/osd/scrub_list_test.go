@@ -60,7 +60,7 @@ func TestListInconsistent(t *testing.T) {
 		if err := peer.writeMessage(m); err != nil {
 			t.Fatal(err)
 		}
-		got := <-done
+		got := clienttest.Receive(t, done)
 		if got.Value.Submission.Transaction != sent.Transaction || got.Value.Code != code {
 			t.Fatal("submission", got)
 		}

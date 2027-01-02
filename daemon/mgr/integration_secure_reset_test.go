@@ -486,7 +486,7 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 // package because the rewrite needs the Go daemon's rotating MGR secrets,
 // which no exported API returns.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+// Sources at v20.2.4: src/msg/async/ProtocolV2.cc
 // (handle_server_ident adopts the lossy bit; start_session_connect,
 // handle_session_reset, reset_session).
 //

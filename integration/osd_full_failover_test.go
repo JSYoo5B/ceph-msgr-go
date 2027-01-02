@@ -26,7 +26,6 @@ import (
 // and reports, so the test waits for the full set to empty and for clean PGs.
 //
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.

@@ -8,7 +8,7 @@ takes OMAP entries only if it is an optimized one of Umbrella.
 
 Action execute builds ONE rados_read_op from the listed actions, in order,
 and runs one rados_read_op_operate with no flags. Each action is one native C
-builder of the pinned librados API (Ceph 20.2.4 commit
+builder of the librados API (Ceph 20.2.4 commit
 7f793731f1b39eb4f465e960113d2363c311b964, src/include/rados/librados.h):
 read (rados_read_op_read), stat (stat2), assert (assert_version), cmpext,
 getxattrs, cmpxattr, keys (omap_get_keys2), vals (omap_get_vals2), bykeys

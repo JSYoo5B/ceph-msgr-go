@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
@@ -172,7 +173,9 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 // the new session reaches its new handle, and native dumps keep the daemon
 // active. Rotating MGR secret IDs are recorded across a native refresh, with
 // a surviving and a new ID, and across the MON reconnect; in-session ticket
-// renewals are counted. No key material is logged. Finally the stopped
+// renewals are counted. The active Go MGR then advertises only a v1 address.
+// A stock MON publishes it and still answers the client while MGR setup
+// fails locally. No key material is logged. Finally the stopped
 // daemons restart and a stock MGR is active and available again.
 //
 // It does not verify accepting the OSD session, service authorizers
@@ -475,6 +478,26 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	final := waitDaemonState(t, ctx, daemon, func(s mgr.State) bool { return s.Renewals > 0 })
 	mgrTicket := final.Tickets[slices.IndexFunc(final.Tickets, func(t presence.Ticket) bool { return t.Service == "mgr" })]
 	t.Logf("%d in-session ticket renewals; MGR service ticket secret ID %d, held rotating IDs %v", final.Renewals, mgrTicket.SecretID, rotatingIDs(final.RotatingKeys))
+
+	// Exercise the stock MON's MgrMap publication without running an msgr1
+	// server. Only the address type changes, on the same disposable endpoint.
+	legacy := slices.Clone(advertised)
+	legacy[0].Type = ceph.AddressLegacy
+	beacons.set(mgr.Beacon{Available: true, Addresses: legacy, Metadata: map[string]string{"gotest": "active"}})
+	legacyMap := nextMgrEvent(t, ctx, daemon, "v1-only", func(e mgr.MapEvent) bool {
+		return e.Role == mgr.RoleActive && e.Map.Available && slices.Equal(e.Map.ActiveAddresses, legacy)
+	})
+	waitMgrDump(t, ctx, controlDir, "legacy", func(d nativeMgrDump) bool {
+		return d.Epoch >= legacyMap.Map.Epoch && d.ActiveGID == identity.GlobalID && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, legacy)
+	})
+	active, err := admin.WaitMgrMap(ctx, legacyMap.Map.Epoch-1)
+	if err != nil || !active.Available || active.Ready || active.GlobalID != identity.GlobalID || len(active.Endpoints) != 0 {
+		t.Fatal("v1-only active manager", active, err)
+	}
+	if err := admin.WaitMgrReady(ctx); !errors.Is(err, cephmgr.ErrNoMsgr2Address) {
+		t.Fatal("v1-only manager setup", err)
+	}
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "mon dump", "format": "json"})
 
 	// Restore a stock active MGR.
 	if err := beacons.close(); err != nil {

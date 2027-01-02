@@ -5,8 +5,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// Feature masks of the OSD daemon role's sessions (daemon/osd,
-// "Feature contracts and advertisement"). Bit numbers are from
+// Feature masks of the OSD daemon role's sessions. Bit numbers are from
 // ceph/ceph/blob/v20.2.4/src/include/ceph_features.h; a feature of
 // incarnation 2 also needs bit 57, which Features always carries.
 
@@ -61,8 +60,7 @@ const OSDMgrFeatures uint64 = MgrOSDPeerFeatures
 const OSDHeartbeatFeatures uint64 = Features
 
 // OSDPublicFeatures is what the OSD role's public acceptor advertises to
-// clients and OSD objecter peers (daemon/osd, "Client operation
-// traffic at an accepting OSD"). Beyond the base mask each bit is
+// clients and OSD objecter peers. Beyond the base mask each bit is
 // classified against what the stock peer sends or does on this session:
 //
 //   - OSDREPLYMUX (12): admission only. librados (lossy_client(OSDREPLYMUX),

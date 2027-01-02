@@ -84,7 +84,7 @@ func wipeFingerprints(d *Daemon, probe []byte) map[uint64][]byte {
 // wipe, CRC mode, IPv6, and restoration of the wiped service keys, which
 // the cluster cannot undo.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/AuthMonitor.cc (wipe
+// Sources at v20.2.4: src/mon/AuthMonitor.cc (wipe
 // command, auth epoch bump), ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc
 // (prepare_rotating_update), ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
 // (a daemon's reaction to a raised auth epoch),

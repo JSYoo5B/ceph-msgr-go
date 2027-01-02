@@ -601,7 +601,7 @@ type ranksStatusSample struct {
 // request forward answered by resubmitting to the destination rank, the
 // capability EXPORT/IMPORT of a subtree migration between the ranks, and a
 // standby takeover of rank 0 followed by a CephFS reconnect to the new daemon,
-// against live Tentacle daemons with native oracles. Both sessions share one
+// against live fixture daemons with native oracles. Both sessions share one
 // GlobalID and address instance. A forward resolves the call as
 // mds.RequestForwardedError without ending the session; FLUSHMSG precedes each
 // EXPORT, and EXPORT and IMPORT of one cap arrive on different connections in
@@ -640,6 +640,7 @@ type ranksStatusSample struct {
 // directory), a filesystem that requires CHARMAP with several ranks, and the
 // charmap across the takeover.
 //
+//spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_ranks=1
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_ranks=1
 //scenario:covers CLIENT to MDS/CephFS

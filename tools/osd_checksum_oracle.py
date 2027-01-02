@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test-only independent Tentacle rados_checksum oracle for owned fixture objects.
 
-Pinned Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964,
+Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964,
 include/rados/librados.h:1585-1618 and librados/librados_c.cc:1444-1474
 (LGPL-2.1; public header LGPL-2.1 or LGPL-3.0). No implementation copied.
 Only reads the exclusive OMAP-write fixture ownership set. Native librados may

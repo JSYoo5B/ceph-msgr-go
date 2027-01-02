@@ -5,7 +5,7 @@ Test-only; never product code. The owned-pool oracle (osd_pool_oracle.py,
 mode ``pghistory``) sends the PG ``log`` command to the bracketed primary OSD
 and passes the raw reply here together with the placement observed before and
 after the command. This module copies no Ceph code; it reads the JSON shape
-that the pinned Ceph 20.2.4 source
+that the Ceph 20.2.4 source
 (7f793731f1b39eb4f465e960113d2363c311b964) emits:
 
 - src/osd/OSD.cc:2775-2825 resolves the PG's primary shard and answers only

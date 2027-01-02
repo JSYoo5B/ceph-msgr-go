@@ -22,7 +22,7 @@ import (
 )
 
 // A primary lost between the chunks of a multi-chunk COPY_FROM or
-// COPY_FROM2. The pinned source (Ceph v20.2.4) gives the barrier its meaning:
+// COPY_FROM2. The source (Ceph v20.2.4) gives the barrier its meaning:
 //
 //   - src/osd/PrimaryLogPG.h:1398-1407 (get_copy_chunk_size) bounds every
 //     copy-get by the destination primary's osd_copyfrom_max_chunk.

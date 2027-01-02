@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed native observer for the Go copy source cache-flag test.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados;
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados;
 never a product dependency. The Go test sends COPY_FROM and COPY_FROM2 with
 and without the source-read flags IGNORE_CACHE and IGNORE_OVERLAY itself.
 This oracle only seeds owned heads, observes them independently and removes

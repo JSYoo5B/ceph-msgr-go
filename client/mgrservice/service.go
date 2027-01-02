@@ -60,10 +60,9 @@ type serviceKey struct{ service, daemon string }
 //
 // This is a communication primitive, not an RGW or daemon implementation.
 // Registration was implemented independently in Go. Its protocol behaviour
-// was determined from Ceph v20.2.4
-// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
-// src/mgr/MgrClient.cc and src/mgr/DaemonServer.cc
-// (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc). The ordinary MGR command
+// was determined from Ceph v20.2.6
+// (93037348b1a1afd7601232d52dd4748e7f9c75f5, LGPL-2.1),
+// src/mgr/MgrClient.cc and src/mgr/DaemonServer.cc. The ordinary MGR command
 // session sends no MMgrOpen (MgrClient::reconnect opens only for a service
 // daemon or a non-CLIENT entity), and enabling registration adds no feature bit.
 // Pinned DaemonServer behaviour bounds what a handle can promise:
@@ -78,7 +77,8 @@ type serviceKey struct{ service, daemon string }
 //     omitted keys) but not the initial metadata in the MON's ServiceMap, so a
 //     ServiceMap watch or "service status" cannot show an applied update. It
 //     ignores an empty map, which UpdateMetadata therefore refuses locally.
-//   - ms_handle_reset does not unregister CLIENT services; a daemon whose close
+//   - ms_handle_reset drops tracked connections but does not unregister
+//     CLIENT services. A daemon whose close
 //     was lost stays listed until mgr_service_beacon_grace expires.
 //
 // Not verified against a live daemon: repeated Configure delivery to a CLIENT
@@ -118,7 +118,8 @@ type Service struct {
 // cancellation or failure returns *messenger.OutcomeUnknownError,
 // and the MGR may have registered the daemon. A registered service continues
 // sending on its bound MGR connection during MON recovery. A change of
-// manager or authenticated client identity ends the handle.
+// manager or authenticated client identity ends the handle. An available
+// active MGR without an msgr2 endpoint makes Open return ceph/mgr.ErrNoMsgr2Address.
 func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
 	if !c.Config.EnableMgrService {
@@ -161,6 +162,10 @@ func (s *Service) waitOpen(ctx context.Context) (*Service, error) {
 	if err == nil {
 		err = ctx.Err()
 		s.fail(err)
+	} else {
+		// Cancellation can win after fail records its cause but before
+		// it releases the registration. Join that failure before retry.
+		<-s.done
 	}
 	return nil, &messenger.OutcomeUnknownError{Cause: err}
 }
@@ -442,8 +447,9 @@ func (s *Service) fail(err error) {
 
 func (s *Service) finish(err error) {
 	s.doneOnce.Do(func() {
-		close(s.done)
+		// A waiter can immediately reopen the same identity after Done.
 		releaseService(s.c, s)
+		close(s.done)
 	})
 	// Session.Fail is idempotent and calls back into fail synchronously, so it
 	// must run outside the Once.

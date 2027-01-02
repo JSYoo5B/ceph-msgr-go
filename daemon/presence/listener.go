@@ -356,7 +356,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 	generation := p.identity.Generation
 	if p.commandsOnly && m.Type != ceph.TellCommandMessage {
 		// The MDS role's acceptor decodes MCommand alone; a stock MDS
-		// dispatches nothing else from these peers in part 1.
+		// dispatches nothing else from these peers.
 		return false, nil
 	}
 	var err error

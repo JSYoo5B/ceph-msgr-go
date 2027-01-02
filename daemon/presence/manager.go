@@ -12,6 +12,7 @@ import (
 // msgr2 addresses. OSD, MDS and MGR use their own tickets and require a nonzero ID.
 // Only MON uses SecretID, Secret, Caps and TTL to issue a ticket and allows
 // a zero ID to omit the identity check. A zero TTL selects one hour.
+// DialManager returns ceph/mgr.ErrNoMsgr2Address if none uses msgr2.
 type ManagerDial struct {
 	GlobalID  uint64
 	Addresses []ceph.Address

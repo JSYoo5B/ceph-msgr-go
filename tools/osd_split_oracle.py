@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Owned, development-only Tentacle PG split/merge recipe; no product retry.
 
-Pinned 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1):
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1):
 OSDMonitor.cc:8593-8757 sets target counts; mgr/DaemonServer.cc:3340-3595
 advances actual counts and merges one PG at a time; PG.cc:1926-1988 drops
 pre-split-epoch ops without a reply; OSD.cc:7616-7745 dispatches explicit spg.

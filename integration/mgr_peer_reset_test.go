@@ -379,7 +379,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // fixture with an owned filesystem. Not covered natively: the stock MGR's
 // own MON sessions.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
+// Sources at v20.2.4: src/msg/async/ProtocolV2.cc,
 // ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc (socket failure
 // injection), ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,

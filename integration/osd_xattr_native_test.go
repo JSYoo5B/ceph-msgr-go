@@ -24,7 +24,8 @@ import (
 // no per-op CMPXATTR/SET/RM result, so the positive CMP result 1 is source
 // evidence (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), not observed.
 //
-//scenario:covers CLIENT to OSD
+//spec:reference OSD operations
+//native:no-path
 func TestCephOSDXattrNativeOracleIntegration(t *testing.T) {
 	if nativeProfile().OSD != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires the opt-in disposable OSD fixture")

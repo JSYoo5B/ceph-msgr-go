@@ -34,6 +34,7 @@ type daemonLogCase struct {
 // in log last, then change a scoped option after the first full snapshot.
 // No peer dials the synthetic advertised address.
 //
+//spec:live Daemon logs and configuration
 //ceph:cluster
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon

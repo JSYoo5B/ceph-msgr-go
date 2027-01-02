@@ -271,6 +271,7 @@ class Rules(unittest.TestCase):
         self.assertIn("name: attempt-${{ github.run_attempt }}-${{ fromJSON(inputs.job).artifact }}", action)
         record = jobs(WORKFLOWS["periodic.yml"])["record"]
         self.assertIn("pattern: attempt-*-*", record)
+        self.assertIn("digest-mismatch: error", record)
         self.assertIn("actions: read", record)
         self.assertIn("--paginate --slurp", record)
         self.assertIn("jobs?filter=all", record)

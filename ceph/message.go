@@ -197,7 +197,7 @@ const (
 	// (version 0, deprecated session MON -1, its TID 0), a health_check_map_t,
 	// the encoded ServiceMap bufferlist (empty when absent), a map of
 	// string to ProgressEvent (v2+) and the reporting GID (v3+). The data
-	// segment carries the PGMapDigest. Wire authority, pinned Ceph v20.2.4
+	// segment carries the PGMapDigest. Wire layout determined from Ceph v20.2.4
 	// 7f793731f1b39eb4f465e960113d2363c311b964:
 	// ceph/ceph/blob/v20.2.4/src/messages/MMonMgrReport.h,
 	// ceph/ceph/blob/v20.2.4/src/messages/PaxosServiceMessage.h,

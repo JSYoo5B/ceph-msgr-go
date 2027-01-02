@@ -22,7 +22,7 @@ import (
 //   - freeze: MON c is frozen, the quorum continues with a and b, "mon rm c"
 //     and "mon add d <c's address>" give c's address the new name d. The
 //     process stays frozen.
-//   - thaw: the process started as mon.c is thawed. Pinned v20.2.4 ceph-mon
+//   - thaw: the process started as mon.c is thawed. Ceph v20.2.4 ceph-mon
 //     finds its rank by address (MonMap::get_rank(entity_addrvec_t) in
 //     ceph/ceph/blob/v20.2.4/src/mon/MonMap.h, Monitor::bootstrap in
 //     ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc), so it rejoins as rank 2,
@@ -273,7 +273,7 @@ func (c *fixtureCluster) namedMonQuorum(ctx context.Context) ([]string, error) {
 // "mon rm c" is sent thaws the freeze again, bounded by
 // daemonLeaseResumeBound (namedMonResumeAfterFailure). A later one leaves MON c frozen
 // until the cluster thaws it at Terminate: thawed while its address is in no
-// monmap, its election pings crash the other MONs at pinned v20.2.4
+// monmap, its election pings crash the other MONs at v20.2.4
 // (Elector::handle_ping passes the rank -1 of an unknown address to
 // begin_peer_ping, whose MonMap::get_addrs asserts; Elector.cc in
 // ceph/ceph/blob/v20.2.4/src/mon/), which would hide the failure that

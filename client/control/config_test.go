@@ -15,8 +15,8 @@ import (
 )
 
 func TestConfigWatchCoalescesFullMapsAndTransfersOwnership(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchConfig(ctx, ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +65,8 @@ func TestConfigWatchCoalescesFullMapsAndTransfersOwnership(t *testing.T) {
 }
 
 func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	mutation, cancel := context.WithCancel(ctx)
 	finished := make(chan error, 1)
 	go func() {
@@ -118,8 +118,8 @@ func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
 func TestConfigWatchOverflowKeepsAcceptedMapAndFirstCause(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		t.Run(map[bool]string{false: "first map oversized", true: "replacement oversized"}[pending], func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			stream, err := c.WatchConfig(ctx, ConfigOptions{MaxBufferedBytes: 1024})
 			if err != nil {
 				t.Fatal(err)
@@ -156,8 +156,8 @@ func TestConfigWatchOverflowKeepsAcceptedMapAndFirstCause(t *testing.T) {
 func TestConfigWatchLifetimeCancellationAndClientCloseJoin(t *testing.T) {
 	for _, mode := range []string{"lifetime", "client"} {
 		t.Run(mode, func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			lifetime, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			stream, err := c.WatchConfig(lifetime, ConfigOptions{})
@@ -195,8 +195,8 @@ func TestConfigWatchLifetimeCancellationAndClientCloseJoin(t *testing.T) {
 }
 
 func TestConfigWatchRejectsOptionsAndDoesNotManufactureDeliveryFromAck(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	for _, options := range []ConfigOptions{{MaxBufferedBytes: 1}, {MaxBufferedBytes: (1 << 30) + 1}} {
 		if stream, err := c.WatchConfig(ctx, options); err == nil {
 			_ = stream.Close()

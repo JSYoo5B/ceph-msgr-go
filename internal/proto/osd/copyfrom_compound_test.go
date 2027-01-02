@@ -43,7 +43,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 	} {
 		shapes = append(shapes, shape{name + " then stat", []Operation{op, {Code: ceph.OSDOpStat}}, false})
 		r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
-		for version, encode := range inactiveCopyFromEncoders() {
+		for version, encode := range requestEncoders() {
 			if _, err := encode(r); err != nil {
 				t.Fatalf("%s standalone %s control: %v", name, version, err)
 			}
@@ -52,7 +52,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 	for _, test := range shapes {
 		t.Run(test.name, func(t *testing.T) {
 			_, _, validation := ValidateOperations(test.ops, wire.DefaultLimit)
-			for version, encode := range inactiveCopyFromEncoders() {
+			for version, encode := range requestEncoders() {
 				t.Run(version, func(t *testing.T) {
 					r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: test.ops}
 					m, err := encode(r)

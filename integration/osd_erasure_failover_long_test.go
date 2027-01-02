@@ -20,7 +20,6 @@ import (
 // request carrying that new shard is answered.
 //
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureFailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M1, false, "")
 }
@@ -48,7 +47,6 @@ func TestCephOSDErasureOptimizedFailoverIntegration(t *testing.T) {
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK2M2FailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M2, true, "isa")
 }
@@ -57,7 +55,6 @@ func TestCephOSDErasureOptimizedK2M2FailoverIntegration(t *testing.T) {
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK2M2JerasureFailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK2M2, true, "jerasure")
 }
@@ -73,7 +70,6 @@ func TestCephOSDErasureOptimizedK2M2JerasureFailoverIntegration(t *testing.T) {
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK3M1FailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK3M1, true, "isa")
 }
@@ -87,7 +83,6 @@ func TestCephOSDErasureOptimizedK3M1FailoverIntegration(t *testing.T) {
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK4M2FailoverIntegration(t *testing.T) {
 	erasureFailoverScenario(t, erasureK4M2, true, "isa")
 }

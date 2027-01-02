@@ -369,6 +369,7 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 // (mds/MDSDaemon.cc). Not established: CephFS OPEN, sessions, metadata I/O,
 // failover and replay.
 //
+//spec:live Messenger/CephX
 //mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 osd=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1
 //mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 osd=1 osd_profile=replicated-pg-reply-v8 mds_fresh=1
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 mds_fresh=1

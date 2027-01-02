@@ -18,7 +18,7 @@ const MaxOSDMapBlobs = 4096
 // DecodeOSDMessage reads MOSDMap 4/3, compatible extensions and the older 1/1 envelope.
 // The client offers PGPOOL3 and OSDENC together to avoid the unsupported
 // intermediate 2/2 layout.
-// Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
+// Layout source: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h. Its LGPL-2.1 source is not copied here.
 func DecodeOSDMessage(m message.Message, limit uint32) (decoded cephmaps.OSDMessage, decodeErr error) {
 	defer codec.WrapDecode("OSDMessage", &decodeErr)

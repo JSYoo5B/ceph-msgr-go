@@ -33,7 +33,7 @@ import (
 // marks every shard written to update the object info
 // (src/osd/ECTransaction.cc:580-603), so every shard gets a sub-write
 // whatever the byte plan; the full stripe only keeps the data shards' chunks
-// in the plan as well. The pinned source (Ceph v20.2.4) gives the expected
+// in the plan as well. The source (Ceph v20.2.4) gives the expected
 // native behaviour:
 //
 //   - do_op marks the op started and executes it (src/osd/PrimaryLogPG.cc:2541);

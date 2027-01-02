@@ -139,7 +139,7 @@ type ClientReply struct {
 	Trace, Extra, Snap []byte
 }
 
-// Pinned Ceph v20.2.4 include/ceph_fs.h request and directory flags and operations.
+// Ceph v20.2.4 include/ceph_fs.h request and directory flags and operations.
 const (
 	// RequestFlagReplay marks a replayed request.
 	RequestFlagReplay = 1

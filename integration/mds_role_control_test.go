@@ -281,7 +281,7 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmds.Daemon, bool) {
 // key without mds caps authenticates but its boot beacon is ignored (no
 // reply, absent from `fs dump`); a beacon with another FSID is ignored.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/MDSMonitor.cc
+// Sources at v20.2.4: src/mon/MDSMonitor.cc
 // (preprocess_beacon, prepare_beacon, check_sub, preprocess_offload_targets),
 // ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc (preprocess_remove_snaps),
 // ceph/ceph/blob/v20.2.4/src/mds/Beacon.cc,

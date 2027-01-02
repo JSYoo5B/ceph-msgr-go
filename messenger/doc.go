@@ -1,7 +1,7 @@
 // Package messenger implements msgr2.1 handshakes, transports and sessions.
 // Dial connects and Accept handles incoming connections. Session supports
 // optional resumption and Lossless manages persistent links. References to
-// the pinned tag in this package mean Ceph v20.2.4 unless otherwise stated.
+// the pinned tag in this package mean Ceph v20.2.6 unless otherwise stated.
 //
 // The package is public and supported for Ceph communication only.
 // Its shape is protocol-neutral: authentication is a plugin (Authenticator
@@ -33,25 +33,25 @@
 //
 // Lossless manages sessions where either peer can connect (MON, OSD or MDS)
 // and the server side of MDS sessions initiated by clients. Native
-// policies, from ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
+// policies, from src/msg/Policy.h:
 // lossless_peer_reuse (not lossy, not server, standby, resetcheck), given by
-// ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers; lossless_peer (the
+// src/ceph_mon.cc to MON peers; lossless_peer (the
 // same without resetcheck, PeerNoReset), given by
-// ceph/ceph/blob/v20.2.4/src/ceph_osd.cc to OSD peers on the cluster
-// messenger and by ceph/ceph/blob/v20.2.4/src/ceph_mds.cc to MDS peers; and
+// src/ceph_osd.cc to OSD peers on the cluster
+// messenger and by src/ceph_mds.cc to MDS peers; and
 // stateful_server (not lossy, server, standby, resetcheck,
 // StatefulServer), given by ceph_mds.cc to CLIENT peers.
 // The Go implementation is independent.
-// Session behaviour was determined from Ceph v20.2.4
-// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
-// ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
+// Session behaviour was determined from Ceph v20.2.6
+// (93037348b1a1afd7601232d52dd4748e7f9c75f5, LGPL-2.1),
+// src/msg/async/ProtocolV2.cc:
 // _fault, requeue_sent, discard_requeued_up_to, reset_session,
 // send_client_ident, send_reconnect, handle_session_reset,
 // handle_session_retry, handle_session_retry_global, handle_wait,
 // handle_reconnect_ok, handle_server_ident, handle_reconnect,
 // reuse_connection, send_server_ident and send_reconnect_ok.
 // For handle_existing_connection, including the stale CLIENT_IDENT check,
-// see ceph/ceph/blob/v20.2.6/src/msg/async/ProtocolV2.cc.
+// see src/msg/async/ProtocolV2.cc.
 //
 // A Link is the session with one peer, found by the peer's msgr2 address
 // (Decision: native looks connections up by the whole address vector; a
@@ -167,9 +167,9 @@
 // Accepting msgr2.1 handshake of a daemon role.
 //
 // Accept implements the server handshake independently in Go.
-// Protocol behaviour was determined from Ceph v20.2.4
-// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
-// the accepting path of ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+// Protocol behaviour was determined from Ceph v20.2.6
+// (93037348b1a1afd7601232d52dd4748e7f9c75f5, LGPL-2.1),
+// the accepting path of src/msg/async/ProtocolV2.cc
 // (_handle_peer_banner_payload, handle_hello, handle_auth_request,
 // _handle_auth_request, finish_auth, handle_auth_signature,
 // handle_compression_request, handle_client_ident, handle_reconnect and

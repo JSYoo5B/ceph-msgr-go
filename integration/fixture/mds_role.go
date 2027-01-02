@@ -15,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
-// The MDS daemon role's stock observers (part 1):
+// The MDS daemon role's stock observers:
 // the native CLI and libcephfs of the fixture's client container read and
 // act on the owned filesystem of the mgr-peer-mds control, beside which the
 // test runs a Go MDS daemon. Nothing here runs Go code or a fake daemon;
@@ -44,8 +44,7 @@ import (
 //	objects <pool>:<namespace>:<object>
 //	            read one object back through native librados and the rados
 //	            CLI of the client container, as client.admin: its bytes,
-//	            size, xattrs, omap values and omap header (part 3 of the
-//	            MDS role: an independent reader of what the Go daemon wrote)
+//	            size, xattrs, omap values and omap header
 //
 //	stock-file   create and sync a file through libcephfs on the owned filesystem
 //	stock-unlink remove that file through the same native client library

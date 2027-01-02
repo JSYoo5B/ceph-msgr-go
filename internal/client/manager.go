@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -93,6 +94,9 @@ func (c *Core) tryManager(ctx context.Context, binding *ManagerBinding, h *Manag
 	if !mapSnapshot.Available {
 		return nil, c.waitManagerChange(ctx, changed)
 	}
+	if len(mapSnapshot.Addresses) == 0 {
+		return nil, cephmgr.ErrNoMsgr2Address
+	}
 	authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
 	if errors.Is(err, cephx.ErrTicket) {
 		// No command or MGR handshake has started. Let the coordinator
@@ -127,9 +131,6 @@ func (c *Core) tryManager(ctx context.Context, binding *ManagerBinding, h *Manag
 			continue
 		}
 		return c.attachManager(transport, selected, h)
-	}
-	if len(failures) == 0 {
-		return nil, nil
 	}
 	return nil, c.awaitServiceRefusal(ctx, changed, refusal, failures)
 }

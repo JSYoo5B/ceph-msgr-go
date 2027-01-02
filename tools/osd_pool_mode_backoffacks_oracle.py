@@ -5,7 +5,7 @@ that changes the cluster: a placement record of an owned object, then
 `dump_historic_ops` of that object's primary, or of an explicit OSD, and the
 MOSDBackoff ACK_BLOCK entries among those ops for the object's PG.
 
-Pinned source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
+Layout source (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 the OSD tracks a received MOSDBackoff as an op like any other message
 (src/osd/OSD.cc ms_fast_dispatch, enqueue_op), and the op tracker keeps a
 completed op in its history with the description MOSDBackoff::print gives,

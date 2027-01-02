@@ -171,7 +171,7 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 // It starts with Tentacle because it is the reference of the MGR role, whose
 // acceptor resetSpecimen starts. This file does not import that role.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/ceph_mds.cc,
+// Sources at v20.2.4: src/ceph_mds.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc and

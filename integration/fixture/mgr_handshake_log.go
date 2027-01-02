@@ -26,7 +26,7 @@ const (
 // receipt retains. A truncated event list is never returned as complete.
 var errHandshakeEventsExceedBound = errors.New("handshake log has more events than its bound")
 
-// Ceph v20.2.4/src/msg/async/ProtocolV2.cc prefixes every
+// Ceph v20.2.4 src/msg/async/ProtocolV2.cc prefixes every
 // line with _conn_prefix: "--2- <own addrs> >> <peer addrs> conn(<connection>
 // <protocol> <mode> :<port> s=<state> pgs=.. gs=.. cs=.. l=<lossy>
 // c_cookie=<decimal> s_cookie=<decimal> reconnecting=.. rev1=.. crypto rx=.. tx=..
@@ -36,7 +36,7 @@ var errHandshakeEventsExceedBound = errors.New("handshake log has more events th
 // address vector prints empty until its CLIENT_IDENT is handled. A Ceph log
 // line starts with its
 // timestamp, after an optional stderr prefix word (log_stderr_prefix).
-// In v20.2.6 src/msg/async/ProtocolV2.cc omits gs, both cookies and
+// In v20.2.6 _conn_prefix omits gs, both cookies and
 // reconnecting from the prefix. The ready event still logs both cookies.
 var (
 	handshakeV2Prefix   = regexp.MustCompile(`--2- (\S+) >> (\S*) conn\((0x[0-9a-f]+) 0x[0-9a-f]+ \S+ :-?\d+ s=(\S+) pgs=\d+ (?:gs=\d+ )?cs=\d+ l=([01]) (?:c_cookie=(\d+) s_cookie=(\d+) reconnecting=[01] )?rev1=[01] crypto rx=\S+ tx=\S+ comp rx=\S+ tx=\S+\)\.(\w+)(.*)$`)

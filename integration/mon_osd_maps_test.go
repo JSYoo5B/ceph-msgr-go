@@ -116,6 +116,7 @@ func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *osd.MapStream, epoch 
 // TestCephMonOSDMapsIntegration compares fixed and continuous map delivery
 // and, from Reef, compares map encodings with the native codec.
 //
+//spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonOSDMapsIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
@@ -202,6 +203,7 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 // TestCephMonOSDMapsRecoveryIntegration checks map watch progress and session
 // identity across renewal and recovery without assuming all epochs arrive.
 //
+//spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)

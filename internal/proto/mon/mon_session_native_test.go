@@ -29,7 +29,7 @@ type sessionMessageVector struct {
 	Header  string `json:"header_hex"`
 }
 
-// Regenerate with the pinned Ceph v20.2.4 image on Linux amd64 using
+// Regenerate with the Ceph v20.2.4 image on Linux amd64 using
 // the mon_session_native_encoder driver and an empty work directory.
 // The retained MessageFrame headers are offline projections.
 func sessionMessageVectors(t *testing.T) map[string]sessionMessageVector {

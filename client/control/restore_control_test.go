@@ -14,7 +14,7 @@ import (
 func TestRestoreRenewsBothControlMapsWithoutWatches(t *testing.T) {
 	gate := make(chan struct{})
 	owner := make(chan struct{})
-	c, ctx, peers := configTestFixture(t, func(i int, p *configTestPeer) {
+	c, ctx, peers := subscriptionFixture(t, func(i int, p *subscriptionPeer) {
 		p.controlItems = make(chan map[string]uint64, 4)
 		if i == 0 {
 			p.managerDials = make(chan string, 4)
@@ -22,7 +22,7 @@ func TestRestoreRenewsBothControlMapsWithoutWatches(t *testing.T) {
 		}
 		p.owner, p.release, p.rejectGate = owner, 16, gate
 	})
-	old := configTestNextPeer(t, ctx, peers)
+	old := nextSubscriptionPeer(t, ctx, peers)
 	registration := func() {
 		select {
 		case got := <-old.controlItems:
@@ -50,7 +50,7 @@ func TestRestoreRenewsBothControlMapsWithoutWatches(t *testing.T) {
 	command("192.0.2.1:6800")
 	result := make(chan error, 1)
 	go func() { result <- c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)) }()
-	candidate := configTestNextPeer(t, ctx, peers)
+	candidate := nextSubscriptionPeer(t, ctx, peers)
 	select {
 	case <-candidate.controlItems:
 	case <-ctx.Done():

@@ -1,6 +1,6 @@
 """Receiver-side replicated transactions in a bounded in-flight snapshot.
 
-Pinned Ceph v20.2.4: src/messages/MOSDRepOp.h print names the client
+Ceph v20.2.4: src/messages/MOSDRepOp.h print names the client
 identity, receiving PG and map epochs; only finish_decode adds object and
 version. ReplicatedBackend.cc:1190-1288 decodes before mark_started and
 queues the transaction, and :1293-1323 marks commit_sent only in its commit

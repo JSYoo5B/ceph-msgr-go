@@ -14,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
+// Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/msg/Message.h MSG_MGR_*: the MGR service-daemon lifecycle messages.
 
 // Bounds for caller-supplied service registration data. They apply to names,

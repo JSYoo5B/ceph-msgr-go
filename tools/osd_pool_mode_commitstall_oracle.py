@@ -1,6 +1,6 @@
 """Owned-pool oracle mode commitstall: arm one OSD's BlueStore commit stall.
 
-Test-only; never product code. The pinned source (Ceph 20.2.4 commit
+Test-only; never product code. The source (Ceph 20.2.4 commit
 7f793731f1b39eb4f465e960113d2363c311b964) gives the stock control:
 
 - src/blk/kernel/KernelDevice.cc:502-543 (``KernelDevice::flush``): while

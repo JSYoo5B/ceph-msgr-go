@@ -43,7 +43,10 @@
 //
 // For ticket renewal the client tries the healthy admitting MON first,
 // requesting its existing GlobalID. Configured seeds and learned MonMap
-// addresses provide alternatives. MON, MGR and OSD sessions do not resume
+// addresses provide alternatives. Refusal by every target ends attached
+// sessions and watches. The client continues to seek admission. A refusal
+// mixed with a timeout leaves healthy sessions and watches intact.
+// MON, MGR and OSD sessions do not resume
 // by cookie. Ending a local wait cannot establish remote rollback.
 //
 // The client offers only the selected connection mode. Both modes
@@ -52,6 +55,6 @@
 // traffic unencrypted. If the peer advertises compression in CRC mode,
 // the client offers snappy and zstd and honors the peer's selection.
 // The frame limit bounds decompression before allocation. There is no
-// secure-mode compression or zlib codec. The pinned daemons declined
-// compression in client tests, so live compressed frames remain unverified.
+// secure-mode compression or zlib codec. Stock daemons select
+// compression only for OSD peers and decline the CLIENT offer.
 package control

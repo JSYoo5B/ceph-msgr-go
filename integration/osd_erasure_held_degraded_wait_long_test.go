@@ -22,7 +22,7 @@ import (
 // A write to an object that a returned shard of an optimized isa pool
 // (k=2,m=2, k=3,m=1 or k=4,m=2) is missing, while the norecover and nobackfill flags keep the PG from
 // recovering it and osd_backoff_on_degraded keeps its default (false). The
-// pinned source (Ceph v20.2.4) gives the expected native behaviour:
+// source (Ceph v20.2.4) gives the expected native behaviour:
 //
 //   - do_op decodes the ops first and resets the op's description, so the
 //     op tracker prints the object and the ops from then on

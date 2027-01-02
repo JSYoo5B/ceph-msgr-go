@@ -1,13 +1,12 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.4 headers
-// and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Use the selected Ceph headers and ceph-common. Retained Tentacle
+// vectors used v20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
 //
-// Vectors for the MON role's quorum, synchronization and service messages
-// (internal/monrole parts 2 and 3):
-// - MON to MON, encoded with the Go MON-peer mask (session.MonPeerFeatures):
+// Vectors for the MON role's quorum, synchronization and service messages:
+// - MON to MON, encoded with the Go MON-peer mask (policy.MonPeerFeatures):
 //   every op of MMonProbe, MMonSync, MMonElection, MMonPing (with and
 //   without padding), MMonPaxos, MMonJoin, MForward (nested MStatfs and
 //   MMonCommand), MRoute (nested MStatfsReply and MMonCommandAck, and none),

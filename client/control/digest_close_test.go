@@ -81,8 +81,8 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 }
 
 func TestDigestWatchConcurrentNextTransfersPairOnceAndCloseReleasesWaiters(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchDigest(context.Background(), DigestOptions{})
 	if err != nil {
 		t.Fatal(err)

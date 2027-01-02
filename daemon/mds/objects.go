@@ -16,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// mdsObjectOperations is the part-3 operation subset.
+// mdsObjectOperations is the MDS object operation subset.
 var mdsObjectOperations = map[osd.Opcode]bool{
 	osd.Opcode(ceph.OSDOpRead): true, osd.Opcode(ceph.OSDOpWrite): true, osd.Opcode(ceph.OSDOpWriteFull): true, osd.Opcode(ceph.OSDOpZero): true,
 	osd.Opcode(ceph.OSDOpTruncate): true, osd.Opcode(ceph.OSDOpStat): true, osd.Opcode(ceph.OSDOpCreate): true, osd.Opcode(ceph.OSDOpDelete): true,
@@ -163,7 +163,7 @@ func (s *ObjectSession) Close() error {
 	return s.session.Close()
 }
 
-// Request sends one object operation vector of the part-3 subset (see
+// Request sends one object operation vector of the MDS object subset (see
 // ObjectSession) and returns the OSD's reply. ctx governs the local wait;
 // failures before writing wrap messenger.ErrNotSent. Cancellation after
 // the write started yields a messenger.OutcomeUnknownError,

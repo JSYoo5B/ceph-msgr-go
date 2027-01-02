@@ -36,8 +36,8 @@ func (ctx *configTestReentrantContext) Value(key any) any {
 }
 
 func TestConfigWatchCallerContextCallbacksRunOutsideClientLock(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	lifetime := &configTestReentrantContext{Context: ctx, client: c}
 	type registered struct {
 		stream *ConfigStream
@@ -98,8 +98,8 @@ func (err *configTestReentrantError) Is(target error) bool {
 }
 
 func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	stream, err := c.WatchConfig(ctx, ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)

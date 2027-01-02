@@ -59,7 +59,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		}
 	}
 	replyWatch(oldPeer, sent, route, cephosd.WatchRegister, 7)
-	watch := <-initial
+	watch := clienttest.Receive(t, initial)
 	if watch.err != nil {
 		t.Fatal(watch.err)
 	}
@@ -100,7 +100,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	ping := oldPeer.next(t)
 	assertReplicatedRequestProfile(t, refOf(c).options.OSDProfile, ping)
 	replyWatch(oldPeer, ping, route, cephosd.WatchPing, 7)
-	if err := <-pinged; err != nil {
+	if err := clienttest.Receive(t, pinged); err != nil {
 		t.Fatal("old owner lost Ping", err)
 	}
 	done := startReconnect(ctx, next, watch.w, nextRoute)
@@ -111,7 +111,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		t.Fatal("reconnect lost explicit PG", decoded, err)
 	}
 	replyWatch(nextPeer, reconnect, nextRoute, cephosd.WatchReconnect, 8)
-	got := <-done
+	got := clienttest.Receive(t, done)
 	if got.err != nil || got.watch == nil || got.watch.options.RegistrationGeneration != 8 || got.reply.Submission.Transaction != reconnect.Transaction || dials.Load() != 2 {
 		t.Fatal("explicit reconnect failed", got, dials.Load())
 	}
@@ -143,7 +143,7 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 			} else {
 				cancel()
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			want := error(context.Canceled)
 			if closeConnection {
@@ -315,7 +315,7 @@ func TestOSDRequestV9Placement(t *testing.T) {
 		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
-		got := <-done
+		got := clienttest.Receive(t, done)
 		placement := got.Value.Submission.Placement
 		if got.Err != nil || placement == nil || placement.Shard != tc.shard || placement.Erasure != tc.erasure || got.Value.Submission.Transaction != sent.Transaction || !bytes.Equal(got.Value.RawData, []byte{42}) {
 			t.Fatal(got)

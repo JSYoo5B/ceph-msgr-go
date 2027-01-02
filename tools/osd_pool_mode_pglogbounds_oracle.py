@@ -1,6 +1,6 @@
 """Owned-pool oracle mode pglogbounds: the OSDs' PG-log and duplicate bounds.
 
-Test-only; never product code. In the pinned Ceph 20.2.4 source
+Test-only; never product code. In the Ceph 20.2.4 source
 (7f793731f1b39eb4f465e960113d2363c311b964) a primary computes how far to trim
 its PG log on every write from the target entry count
 (src/osd/OSD.cc:9675-9694 OSDService::get_target_pg_log_entries: the per-OSD

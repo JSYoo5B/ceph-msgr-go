@@ -48,6 +48,7 @@ type ModuleOption struct {
 // entries with an endpoint that a client may dial; ActiveAddresses is the
 // complete active_addrs vector in wire order, with every type, nonce and
 // family, as a MGR daemon role compares it with what it advertised.
+// Available can be true with no msgr2 addresses, for example on a v1-only MGR.
 type Mgr struct {
 	Epoch                uint32
 	GlobalID             uint64

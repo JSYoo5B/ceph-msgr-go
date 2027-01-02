@@ -14,16 +14,7 @@ import (
 )
 
 func enforceSnapEncode(version int, r RoutedRequest) (message.Message, error) {
-	switch version {
-	case 6:
-		return EncodeRequest(r.Request, oracleFeatures, 4096)
-	case 8:
-		return EncodeRequestV8(r, v8OracleFeatures, 4096)
-	case 9:
-		return EncodeRequestV9(r, v9UnitFeatures, 4096)
-	default:
-		panic("unsupported test version")
-	}
+	return encodeRoutedVersion(uint16(version), r, unitRequestFeatures[uint16(version)], 4096)
 }
 
 func TestEnforceSnapContextChangesOnlyRequestFlagEveryLayout(t *testing.T) {

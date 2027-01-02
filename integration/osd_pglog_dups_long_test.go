@@ -21,7 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// Duplicate-tier control of the PG log. In the pinned source (Ceph v20.2.4)
+// Duplicate-tier control of the PG log. In the source (Ceph v20.2.4)
 // a primary answers a write whose full request identity (entity,
 // incarnation, TID) it still finds in its log with the original result and
 // versions instead of executing it (src/osd/PrimaryLogPG.cc:2274-2300 do_op,

@@ -17,6 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -145,7 +146,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			if err != nil || reply.Tag != transport.ServerIdent {
 				t.Fatalf("%d/%d: server ident %v %v", kind, mode, reply.Tag, err)
 			}
-			result := <-done
+			result := peertest.Receive(t, done)
 			if result.err != nil {
 				t.Fatal(result.err)
 			}
@@ -215,7 +216,7 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 		t.Fatal("lost peer method or mode list")
 	}
 	_ = client.Close()
-	acceptRefusal(t, <-done, AcceptAuthentication, true, ErrModeRefused)
+	acceptRefusal(t, peertest.Receive(t, done), AcceptAuthentication, true, ErrModeRefused)
 
 	// Unknown secret ID, foreign service key and a wrong ticket key all end
 	// with AUTH_BAD_METHOD -EACCES and the verifier's reason.
@@ -238,7 +239,7 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 			t.Fatal(name, "peer saw", err)
 		}
 		_ = client.Close()
-		result := <-done
+		result := peertest.Receive(t, done)
 		var refusal *cephx.AuthorizerError
 		if !errors.As(result.err, &refusal) {
 			t.Fatal(name, result.err)
@@ -256,7 +257,7 @@ func TestAcceptRejectsExhaustedGlobalSequence(t *testing.T) {
 	if _, reply, err := f.osdPeer(client, CRCMode, osdIdent{id: 3}); err == nil {
 		t.Fatalf("got frame %d after sequence exhaustion", reply.Tag)
 	}
-	acceptRefusal(t, <-done, AcceptIdentification, false, errGlobalSeqExhausted)
+	acceptRefusal(t, peertest.Receive(t, done), AcceptIdentification, false, errGlobalSeqExhausted)
 }
 
 func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
@@ -299,7 +300,7 @@ func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
 			t.Fatalf("%s: got frame %d instead of a close", c.name, reply.Tag)
 		}
 		_ = client.Close()
-		acceptRefusal(t, <-done, c.stage, c.refused, c.cause)
+		acceptRefusal(t, peertest.Receive(t, done), c.stage, c.refused, c.cause)
 		if f.seq != 0 {
 			t.Fatalf("%s consumed a global sequence", c.name)
 		}
@@ -315,7 +316,7 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 	if _, reply, err := f.osdPeer(client, SecureMode, osdIdent{id: 3, reconnectFirst: true}); err != nil || reply.Tag != transport.ServerIdent {
 		t.Fatal("after reset", reply.Tag, err)
 	}
-	result := <-done
+	result := peertest.Receive(t, done)
 	if result.err != nil || seen.PeerID != 3 || ticketOf(seen.Auth).EntityID != "3" || seen.ServerGlobalSeq != 0 {
 		t.Fatal("authorization input", seen, result.err)
 	}
@@ -330,7 +331,7 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 		t.Fatal("denied peer got SERVER_IDENT")
 	}
 	_ = client.Close()
-	acceptRefusal(t, <-done, AcceptAuthorization, true, denied)
+	acceptRefusal(t, peertest.Receive(t, done), AcceptAuthorization, true, denied)
 	if f.seq != 1 {
 		t.Fatal("a denied peer consumed a global sequence", f.seq)
 	}
@@ -366,7 +367,7 @@ func TestAcceptRefusesSignatureSkew(t *testing.T) {
 		done := f.accept(server)
 		_, _, _ = f.osdPeer(client, mode, osdIdent{id: 3})
 		_ = client.Close()
-		acceptRefusal(t, <-done, AcceptSignature, false, transport.ErrAuthentication)
+		acceptRefusal(t, peertest.Receive(t, done), AcceptSignature, false, transport.ErrAuthentication)
 	}
 }
 func TestAcceptRefusesCorruptSignatureFrame(t *testing.T) {
@@ -379,7 +380,7 @@ func TestAcceptRefusesCorruptSignatureFrame(t *testing.T) {
 		const peerSignatureWrite = 5
 		_, _, _ = f.osdPeer(&tamperingWriter{Conn: client, at: peerSignatureWrite}, mode, osdIdent{id: 3})
 		_ = client.Close()
-		acceptRefusal(t, <-done, AcceptSignature, false, cause)
+		acceptRefusal(t, peertest.Receive(t, done), AcceptSignature, false, cause)
 	}
 }
 func TestAcceptStalledBanner(t *testing.T) {
@@ -408,7 +409,7 @@ func TestAcceptCanceledBanner(t *testing.T) {
 		go func() { _, _, err := Accept(ctx, server, policy); done <- err }()
 		synctest.Wait()
 		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
+		if err := peertest.Receive(t, done); !errors.Is(err, context.Canceled) {
 			t.Fatal("canceled handshake", err)
 		}
 		_ = client.Close()
@@ -423,7 +424,7 @@ func TestAcceptCorruptHelloWrite(t *testing.T) {
 	done := f.accept(&tamperingWriter{Conn: server, at: acceptorHelloWrite})
 	_, _, _ = f.osdPeer(client, CRCMode, osdIdent{id: 3})
 	_ = client.Close()
-	if result := <-done; result.transport != nil || result.err == nil {
+	if result := peertest.Receive(t, done); result.transport != nil || result.err == nil {
 		t.Fatal("published after a corrupted hello", result.err)
 	}
 }

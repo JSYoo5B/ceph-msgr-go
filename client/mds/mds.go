@@ -220,7 +220,9 @@ func (m *Connection) resumeTransport(ctx context.Context, state messenger.Resume
 			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, ErrIdentityChanged)
 		}
 		authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
-		if errors.Is(err, cephx.ErrTicket) {
+		// Authorizer only returns ErrTicket for an unavailable ticket.
+		// Its nonce comes from crypto/rand.Read, which cannot return an error.
+		if err != nil {
 			c.core.WakeMonitor()
 			select {
 			case <-changed:
@@ -228,9 +230,6 @@ func (m *Connection) resumeTransport(ctx context.Context, state messenger.Resume
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, err)
 		}
 		linked, release := c.core.LinkedContext(ctx)
 		t, err := c.resumeCephFS(linked, m.address, policy.ServiceAuth{Authorizer: authorizer}, state)

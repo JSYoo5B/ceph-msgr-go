@@ -6,7 +6,7 @@ compared with it. Each request runs exactly one of:
 
 - action write: ONE rados_write_op built from the listed operations, in
   order, and one rados_write_op_operate2 with a fixed mtime and no flags
-  (pinned librados C API, Ceph 20.2.4 commit
+  (librados C API, Ceph 20.2.4 commit
   7f793731f1b39eb4f465e960113d2363c311b964, src/include/rados/librados.h).
   Operations: writefull, write, append, zero, truncate, setxattr, create,
   delete, the OMAP writes set, remove, clear and rmrange, and call

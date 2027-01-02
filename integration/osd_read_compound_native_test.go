@@ -296,7 +296,7 @@ func sameXattrMaps(a, b map[string][]byte) bool {
 }
 
 // rcCarriesResult reports an operation that leaves do_osd_ops' running
-// result as it was when it succeeds (pinned PrimaryLogPG.cc at v20.2.4:
+// result as it was when it succeeds (PrimaryLogPG.cc at v20.2.4:
 // STAT, ASSERT_VER, the OMAP page and by-keys reads and OMAP_CMP assign it
 // only on failure), so its per-op result is the previous operation's, for
 // example the 1 of a true CMPXATTR. Every other operation here assigns its

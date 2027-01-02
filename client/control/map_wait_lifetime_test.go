@@ -98,3 +98,38 @@ func TestWaitMapCloseReleasesBothRoles(t *testing.T) {
 	}
 	mapWaitTestLocalOnly(t, f, 0)
 }
+
+func TestMapWaitDropsSnapshotOnTerminationAfterEpochSample(t *testing.T) {
+	for _, exit := range []string{"cancel", "close", "authentication rejection"} {
+		t.Run(exit, func(t *testing.T) {
+			f := mapWaitTestFixture(t)
+			s := f.c.Snapshot()
+			if s.Monitor.MapEpoch == 0 || s.Manager.MapEpoch == 0 {
+				t.Fatal("missing admitted maps")
+			}
+			ctx, cancel := context.WithCancel(f.ctx)
+			defer cancel()
+			var want error
+			switch exit {
+			case "cancel":
+				cancel()
+				want = context.Canceled
+			case "close":
+				if err := f.c.Close(); err != nil {
+					t.Fatal(err)
+				}
+				want = messenger.ErrClosed
+			default:
+				refusal := &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: -cephEACCES}
+				f.c.core.RejectAuthentication(refusal)
+				want = refusal
+			}
+			for _, mgr := range []bool{false, true} {
+				got, err := f.c.mapWaitSnapshot(ctx, mgr)
+				if !errors.Is(err, want) || !reflect.DeepEqual(got, State{}) {
+					t.Fatalf("mgr=%t: got %v and %v, want an empty snapshot and %v", mgr, got, err, want)
+				}
+			}
+		})
+	}
+}

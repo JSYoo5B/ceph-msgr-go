@@ -23,7 +23,7 @@ type RequestAdmissionTarget struct {
 // locally encoded outgoing v8 request. This is not a general request decoder
 // or operation validator. It checks the current envelopes and structural tail
 // so truncated/unsupported input cannot silently bypass an installed gate.
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964:
+// Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964:
 // MOSDOp.h:368-396,446-454; Objecter.h:1893-1905; LGPL-2.1, no code copied.
 func DecodeRequestV8AdmissionTarget(m message.Message, limit uint32) (decoded RequestAdmissionTarget, decodeErr error) {
 	defer codec.WrapDecode("RequestV8AdmissionTarget", &decodeErr)

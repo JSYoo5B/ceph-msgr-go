@@ -157,7 +157,7 @@ func mdsRetryVerdict(log handshakeLog, fresh uint64, attempts []mdsRetryAttempt)
 // sequence raised to mdsRetryHighSeq, and a second client instance, whose
 // sequence starts below 1<<62, resumes the same session identity: the MDS
 // answers SESSION_RETRY_GLOBAL with mdsRetryHighSeq+1 and the client must
-// accept exactly mdsRetryHighSeq+2 (pinned ceph/ceph/blob/v20.2.4/src/msg/
+// accept exactly mdsRetryHighSeq+2 (v20.2.6 src/msg/
 // async/ProtocolV2.cc handle_reconnect, stale global_seq and stale
 // connect_seq branches; src/ceph_mds.cc gives CLIENT peers the
 // stateful_server policy). Each answer is also read from the MDS's own
