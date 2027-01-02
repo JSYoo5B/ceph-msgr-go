@@ -1,5 +1,5 @@
-// Development-only Ceph 20.2.4 native encoder; never a product dependency.
-// Pinned commit: 7f793731f1b39eb4f465e960113d2363c311b964.
+// Development-only encoder built with the selected Ceph SDK.
+// Retained vectors used Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // Ceph headers/library are LGPL-2.1. This wrapper constructs public objects
 // and invokes unchanged native codecs; no Ceph implementation is copied.
 //

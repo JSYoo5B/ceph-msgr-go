@@ -1,4 +1,4 @@
-// Offline Tentacle v20.2.4 oracle, 7f793731f1b39eb4f465e960113d2363c311b964.
+// Offline oracle. Retained vectors used Tentacle v20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // Invoke the LGPL-2.1 Ceph library for the MGR command objecter. The
 // messenger supplies the source, and MCommand has no client_inc field.
 #include "native_bytes.h"
