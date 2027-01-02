@@ -313,3 +313,23 @@ func TestMDSCephFSDataRestartJournalsDurableIntentAndOutcome(t *testing.T) {
 		t.Fatal("native outcome was not retained without adoption", j)
 	}
 }
+
+func TestDataCleanupBeforeStandbyAdoption(t *testing.T) {
+	old := dataRestartDaemon()
+	f := mdsFreshOracle{StandbyName: "spare", StandbyGID: 200}
+	rank := mdsCephFSRankDaemon{Name: "spare", GID: 200, State: "up:active", Endpoint: "192.0.2.1:6800", Nonce: 77, Incarnation: 9}
+	for _, tc := range []struct {
+		state       string
+		gid         uint64
+		present, ok bool
+	}{
+		{"armed", 200, false, false}, {"applied", 200, true, false}, {"uncertain", 201, false, false}, {"uncertain", 200, false, true}, {"applied", 200, false, true},
+	} {
+		x := mdsCephFSDataScope{current: old, restart: &mdsCephFSRestart{State: tc.state, Armed: old}}
+		rank.GID = tc.gid
+		err := x.cleanupRank(f, mdsCephFSRankStatus{Rank0: &rank, ArmedPresent: tc.present})
+		if (err == nil) != tc.ok || tc.ok && x.current.Name != "spare" || !tc.ok && x.current.Name != old.Name {
+			t.Fatalf("cleanup %+v selected %s: %v", tc, x.current.Name, err)
+		}
+	}
+}
