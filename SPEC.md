@@ -897,6 +897,13 @@ restarted in CRC mode on the same address, port and nonce. It acquired
 a new GID, exchanged resolve and rejoin messages with the stock rank
 and returned to active with both subtrees.
 
+Across Quincy to Reef, Reef to Quincy and Squid to Umbrella failover,
+native reads checked replayed requests, capability flushes and snapshot
+data. The client refused fscrypt fields locally on Quincy and read them
+back from Reef and Umbrella. The Umbrella SETATTR used an unrestricted
+MDS grant. A separate session test checked the outgoing capability
+layout after the replacement rank's first grant.
+
 | MONs | Other daemons | Live client checks |
 | --- | --- | --- |
 | 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
