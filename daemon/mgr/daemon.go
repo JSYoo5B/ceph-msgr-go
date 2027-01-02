@@ -55,7 +55,10 @@ type Options struct {
 	// The effective limit must be between MaxFrameSize and 1 GiB.
 	MaxInboundBytes int
 	// MaxInFlight bounds simultaneous commands across OSD sessions. Zero selects 64. Valid limits are 1 through 1024.
-	MaxInFlight       int
+	MaxInFlight int
+	// ConnectTimeout bounds setup per target and defaults to ten seconds.
+	// MON targets are tried sequentially, the lost endpoint last. Only
+	// refusal by every target ends the role for authentication failure.
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -192,10 +195,11 @@ func (r presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.M
 // server challenge) when any ticket passes its renewal time, refreshes the
 // rotating secrets by the native rule, and on MON loss reconnects to a seed
 // or MonMap MON presenting the same global ID and AUTH ticket. An MAuth the
-// MON leaves unanswered for KeepaliveTimeout counts as MON loss. These causes
+// MON refuses or leaves unanswered for KeepaliveTimeout counts as MON loss.
+// The failed endpoint comes last in the next hunt. These causes
 // end the daemon instead, whether they arrive while a session is admitted or
-// while it is established, and State reports them: an explicit MON
-// rejection (ceph.AuthenticationError), a different global ID
+// while it is established, and State reports them: authentication refusal
+// by every MON target during recovery, a different global ID
 // (presence.ErrIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap or MgrMap that does not decode, and

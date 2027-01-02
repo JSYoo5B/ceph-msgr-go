@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -153,29 +154,17 @@ func TestRealTentacleIPv6Maps(t *testing.T) {
 }
 func TestMgrUnavailableAndActive(t *testing.T) {
 	for _, available := range []bool{false, true} {
-		e := wire.Encoder{}
-		e.U32(8)
-		codec.EncodeAddresses(&e, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
-		e.U64(99)
-		if available {
-			e.U8(1)
-		} else {
-			e.U8(0)
-		}
-		e.String("a")
-		e.U32(0)                // standby map
-		e.U32(0)                // explicit enabled modules
-		e.U32(0)                // services
-		e.U32(0)                // active available modules
-		e.Raw(make([]byte, 44)) // empty v7–v14 MgrMap tail
-		out := wire.Encoder{}
-		out.Struct(14, 6, e.Data)
-		m, err := DecodeMgr(out.Data, 0)
-		if err != nil || m.Available != available || m.GlobalID != 99 {
+		front := clienttest.ManagerMap(8, 99, available, nil)
+		m, err := DecodeMgr(front, 0)
+		if err != nil || m.Available != available || m.GlobalID != 99 || len(m.Addresses) != 0 {
 			t.Fatal(m, err)
 		}
 	}
+	if _, err := DecodeMgr(clienttest.MgrMap(8, 0, 6800), 0); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("available manager without a global ID", err)
+	}
 }
+
 func FuzzMaps(f *testing.F) {
 	f.Add(monFixture(20))
 	for _, name := range []string{"monmap-v20.2.4.bin", "monmap-3-ipv6-v20.2.4.bin", "mgrmap-ipv6-v20.2.4.bin"} {

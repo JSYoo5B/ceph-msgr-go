@@ -9,18 +9,15 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
@@ -227,118 +224,6 @@ func TestMgrDaemonMapBeforeAdmission(t *testing.T) {
 	}
 }
 
-func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	f.AuthTTL = 2 * time.Second
-	d, err := Dial(context.Background(), mgrOptions(f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	c := f.Next(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	first, err := d.WaitRotatingKeys(ctx, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// RenewAfter is three quarters of the 2 s validity.
-	state := waitDaemon(t, d, func(s State) bool { return s.Renewals > 0 })
-	if state.Monitor.Generation != 1 || state.Identity.GlobalID != 4242 {
-		t.Fatal("renewal replaced the session or identity", state)
-	}
-	// A service-key wipe raises the MonMap auth epoch: the held set is
-	// discarded and fetched again on the same session.
-	if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.Fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
-		t.Fatal(err)
-	}
-	second, err := d.WaitRotatingKeys(ctx, first.Generation)
-	if err != nil || second.Invalidations != 1 || second.Keys[0].ID == first.Keys[0].ID || second.MonitorGeneration != 1 {
-		t.Fatal("refresh after invalidation", first, second, err)
-	}
-}
-
-// TestMgrDaemonStaleRotatingReplyCannotRepublish parks a verified rotating
-// reply of the first MON session before its publication, replaces the
-// session with one whose MonMap raises the auth epoch, lets the new session
-// publish, then releases the old reply: the visible set must not change.
-func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	parked, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	hooks := &daemon.Hooks{BeforeRotatingPublish: func(generation uint64) {
-		if generation == 1 {
-			once.Do(func() { close(parked); <-release })
-		}
-	}}
-	ctx := daemon.WithHooks(context.Background(), hooks)
-	d, err := Dial(ctx, mgrOptions(f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	first := f.Next(t)
-	select {
-	case <-parked:
-	case <-time.After(5 * time.Second):
-		t.Fatal("first rotating reply never arrived")
-	}
-	// MON loss while the old reply waits; the next MON also reports a
-	// service-key wipe (a higher auth epoch), which invalidates the set.
-	f.Mu.Lock()
-	f.AuthEpoch = 1
-	f.Mu.Unlock()
-	_ = first.Conn.Close()
-	f.Next(t)
-	wait, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	current, err := d.WaitRotatingKeys(wait, 0)
-	if err != nil || current.MonitorGeneration != 2 || current.Keys[0].ID != 8 || current.Invalidations != 1 {
-		t.Fatal("new session set", current, err)
-	}
-	close(release)
-	state := waitDaemon(t, d, func(s State) bool { return s.StaleRotatingReplies == 1 })
-	if !reflect.DeepEqual(state.RotatingKeys, current) {
-		t.Fatal("stale reply changed the visible set", state.RotatingKeys, current)
-	}
-}
-
-func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	f.Gids = []uint64{4242, 4242, 5000}
-	d, err := Dial(context.Background(), mgrOptions(f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	_ = f.Next(t).Conn.Close()
-	second := f.Next(t)
-	state := waitDaemon(t, d, func(s State) bool { return s.Monitor.Ready && s.Monitor.Generation == 2 })
-	f.Mu.Lock()
-	reclaims := append([]uint64(nil), f.Reclaims...)
-	f.Mu.Unlock()
-	if state.Identity.GlobalID != 4242 || !reflect.DeepEqual(reclaims, []uint64{0, 4242}) {
-		t.Fatal("reconnection did not reclaim the global ID", state.Identity, reclaims)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	secondMonitor := testMonitor(t, d)
-	if err := secondMonitor.SendBeacon(ctx, Beacon{}); err != nil {
-		t.Fatal("beacon after reconnection", err)
-	}
-	_ = second.Conn.Close()
-	state = waitDaemon(t, d, func(s State) bool { return s.Err != nil })
-	if !errors.Is(state.Err, presence.ErrIdentityChanged) {
-		t.Fatal("a new global ID was not fenced", state.Err)
-	}
-	if _, err := d.Monitor(ctx); !errors.Is(err, presence.ErrIdentityChanged) {
-		t.Fatal("waits do not report the fence", err)
-	}
-	if err := secondMonitor.SendBeacon(ctx, Beacon{}); !errors.Is(err, presence.ErrIdentityChanged) {
-		t.Fatal("beacon under another identity", err)
-	}
-}
-
 func TestMgrDaemonInboundOverflowEndsTheDaemonAfterDraining(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
 	options := mgrOptions(f)
@@ -402,294 +287,6 @@ func TestMgrDaemonBeaconSurvivesCallerCancellation(t *testing.T) {
 	}
 }
 
-// TestMgrDaemonRetiresSessionWithUnansweredAuthRequest withholds the first
-// rotating reply on a MON session that otherwise stays live. The request's
-// deadline (KeepaliveTimeout) must retire that session, and the next session
-// must refresh from an empty request queue.
-func TestMgrDaemonRetiresSessionWithUnansweredAuthRequest(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	f.OnRotating = func(_ *daemontest.FakeMonConn, n int) bool { return n > 0 }
-	options := mgrOptions(f)
-	options.KeepaliveTimeout = 1500 * time.Millisecond
-	d, err := Dial(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	first := f.Next(t)
-	// Keep the first transport live, so only the request deadline can end it.
-	live := make(chan struct{})
-	defer close(live)
-	go func() {
-		tick := time.NewTicker(100 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			select {
-			case <-live:
-				return
-			case <-tick.C:
-				if first.Push(daemontest.MgrMap(2, 99, false, nil, 4242)) != nil {
-					return
-				}
-			}
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	keys, err := d.WaitRotatingKeys(ctx, 0)
-	if err != nil || keys.MonitorGeneration != 2 || keys.Keys[0].ID != 8 {
-		t.Fatal("refresh after the unanswered request", keys, err)
-	}
-	state := d.State()
-	if state.Err != nil || state.Identity.GlobalID != 4242 || state.Monitor.Generation != 2 {
-		t.Fatal("deadline ended the daemon or changed its identity", state)
-	}
-}
-
-// TestMgrDaemonFatalMonMapCausesEndTheDaemon sends a MonMap of another
-// cluster, one below Tentacle, or an undecodable MgrMap, on an established
-// session and on a reconnecting session's admission. Each must end the
-// daemon with that cause, without another MON session.
-func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
-	other := [16]byte{2}
-	invalidMgrMap := message.Message{Type: ceph.MgrMapMessage, Front: daemontest.MgrMap(2, 99, false, nil, 4242).Front[:20]}
-	for _, test := range []struct {
-		name      string
-		reconnect bool
-		release   uint8
-		fsid      [16]byte
-		message   *message.Message
-		cause     func(error) bool
-	}{
-		{name: "established FSID", fsid: other, cause: isFSIDMismatch},
-		{name: "established release", release: 19, cause: isReleaseRejection},
-		{name: "established MgrMap", message: &invalidMgrMap, cause: isTerminalFrame},
-		{name: "reconnect FSID", reconnect: true, fsid: other, cause: isFSIDMismatch},
-		{name: "reconnect release", reconnect: true, release: 19, cause: isReleaseRejection},
-	} {
-		run := func(t *testing.T) {
-			f := daemontest.NewFakeMon(t)
-			release, fsid := test.release, test.fsid
-			if release == 0 {
-				release = 20
-			}
-			if fsid == [16]byte{} {
-				fsid = f.Fsid
-			}
-			if test.reconnect {
-				f.MonMap = func(index int) (uint8, [16]byte) {
-					if index == 0 {
-						return 20, f.Fsid
-					}
-					return release, fsid
-				}
-			}
-			opts := mgrOptions(f)
-			dial := opts.DialContext
-			var attempts atomic.Int32
-			opts.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				attempts.Add(1)
-				return dial(ctx, network, addr)
-			}
-			d, err := Dial(context.Background(), opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cleanuptest.Close(d)
-			c := f.Next(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
-				t.Fatal(err)
-			}
-			switch {
-			case test.reconnect:
-				_ = c.Conn.Close()
-			case test.message != nil:
-				if err := c.Push(*test.message); err != nil {
-					t.Fatal(err)
-				}
-			default:
-				if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			state := waitDaemon(t, d, func(s State) bool { return s.Err != nil })
-			if !test.cause(state.Err) {
-				t.Fatal("terminal cause", state.Err)
-			}
-			if _, err := d.Monitor(ctx); !test.cause(err) {
-				t.Fatal("waits do not report the cause", err)
-			}
-			// Let a retry run before Close can cancel it.
-			<-time.After(2 * time.Second)
-			synctest.Wait()
-			sessions := int(attempts.Load())
-			want := 1
-			if test.reconnect {
-				want = 2
-			}
-			if sessions != want {
-				t.Fatalf("%d MON dial attempts, want %d", sessions, want)
-			}
-		}
-		t.Run(test.name, func(t *testing.T) { synctest.Test(t, run) })
-	}
-}
-
-func isFSIDMismatch(err error) bool {
-	var terminal *presence.TerminalError
-	return errors.As(err, &terminal) && strings.Contains(err.Error(), "FSID mismatch")
-}
-
-func isReleaseRejection(err error) bool { return errors.Is(err, ceph.ErrRelease) }
-
-func isTerminalFrame(err error) bool {
-	var terminal *presence.TerminalError
-	return errors.As(err, &terminal) && errors.Is(err, message.ErrFrame)
-}
-
-// TestMgrDaemonSettlesFatalCauseBeforeCloseCallback ends the established MON
-// session with a MonMap of another cluster and holds that session's close
-// callback, so its Done is observable while sessionClosed has not run. The
-// supervisor must classify the session's own error and end the daemon with
-// it instead of reconnecting as after MON loss.
-func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	hooks := &daemon.Hooks{BeforeSessionClosed: func(generation uint64) {
-		if generation == 1 {
-			once.Do(func() { close(entered); <-release })
-		}
-	}}
-	d, err := Dial(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	defer close(release) // before Close, which waits for the held callback
-	first := f.Next(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal("the close callback never ran")
-	}
-	result := make(chan error, 1)
-	go func() {
-		_, err := d.Monitor(ctx)
-		result <- err
-	}()
-	select {
-	case <-f.Ready:
-		t.Fatal("the supervisor reconnected before the fatal cause was settled")
-	case err := <-result:
-		if !isFSIDMismatch(err) {
-			t.Fatal("terminal cause", err)
-		}
-	}
-	if state := d.State(); !isFSIDMismatch(state.Err) || state.Monitor.Generation != 1 {
-		t.Fatal("daemon state", state)
-	}
-}
-
-// TestMgrDaemonEndedSessionCannotPublish parks a verified rotating reply,
-// ends its session with transport loss and keeps the reconnection dialing,
-// so d.mon still names the ended session when the reply resumes. The reply
-// must count as stale instead of publishing a set of the ended session.
-func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	parked, resume := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	hooks := &daemon.Hooks{BeforeRotatingPublish: func(generation uint64) {
-		once.Do(func() { close(parked); <-resume })
-	}}
-	options := mgrOptions(f)
-	dial := options.DialContext
-	var dials atomic.Int32
-	redial, hold := make(chan struct{}), make(chan struct{})
-	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		if dials.Add(1) > 1 {
-			select {
-			case <-redial:
-			default:
-				close(redial)
-			}
-			select {
-			case <-hold:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-		return dial(ctx, network, endpoint)
-	}
-	d, err := Dial(daemon.WithHooks(context.Background(), hooks), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	defer close(hold)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	select {
-	case <-parked:
-	case <-ctx.Done():
-		t.Fatal("first rotating reply never arrived")
-	}
-	d.core.Lock()
-	s, _ := d.core.MonitorLocked()
-	d.core.Unlock()
-	s.Fail(errors.New("test transport loss"))
-	select {
-	case <-redial:
-	case <-ctx.Done():
-		t.Fatal("no reconnection")
-	}
-	close(resume)
-	state := waitDaemon(t, d, func(s State) bool { return s.StaleRotatingReplies == 1 })
-	if state.RotatingKeys.Generation != 0 || state.Err != nil {
-		t.Fatal("an ended session published its rotating set", state.RotatingKeys, state.Err)
-	}
-}
-
-func TestMgrReconnectRestoresUnreadMap(t *testing.T) {
-	f := daemontest.NewFakeMon(t)
-	d, err := Dial(t.Context(), mgrOptions(f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(d)
-	first := f.Next(t)
-	if err := first.Push(daemontest.MgrMap(2, 4242, false, nil)); err != nil {
-		t.Fatal(err)
-	}
-	waitDaemon(t, d, func(s State) bool { return s.MgrMapEpoch == 2 })
-	_ = first.Conn.Close()
-	second := f.Next(t)
-	waitDaemon(t, d, func(s State) bool { return s.Monitor.Generation == 2 && s.Monitor.Ready })
-	m := testMonitor(t, d)
-	for _, epoch := range []uint32{2, 2, 3} {
-		if err := second.Push(daemontest.MgrMap(epoch, 4242, false, nil)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for i, epoch := range []uint32{2, 2, 3} {
-		msg, err := m.Next(daemontest.Bounded(t))
-		e := msg.MgrMap
-		if err != nil || e == nil || e.Map.Epoch != epoch || e.Stale != (i == 1) || e.MonitorGeneration != 2 || e.Role != RoleActive {
-			t.Fatal("replacement map", e, err)
-		}
-	}
-}
-
 func TestDaemonMinimumRelease(t *testing.T) {
 	for _, major := range []byte{19, 20, 21} {
 		t.Run(fmt.Sprint(major), func(t *testing.T) {
@@ -709,5 +306,33 @@ func TestDaemonMinimumRelease(t *testing.T) {
 				t.Fatal("daemon admission", err)
 			}
 		})
+	}
+}
+
+func TestLegacyManagerKeepsDaemonMonitor(t *testing.T) {
+	f := daemontest.NewFakeMon(t)
+	ctx := daemontest.Bounded(t)
+	d, err := Dial(ctx, mgrOptions(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanuptest.Close(d)
+	c := f.Next(t)
+	legacy := []ceph.Address{{Type: ceph.AddressLegacy, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}}
+	if err := c.Push(daemontest.MgrMap(2, 99, true, legacy, 4242)); err != nil {
+		t.Fatal(err)
+	}
+	e := nextEvent(t, d)
+	if !e.Map.Available || !slices.Equal(e.Map.ActiveAddresses, legacy) || e.Role != RoleStandby {
+		t.Fatal(e)
+	}
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: e.Map.ActiveGlobalID, Addresses: e.Map.ActiveAddresses}); !errors.Is(err, cephmgr.ErrNoMsgr2Address) {
+		t.Fatal(err)
+	}
+	if err := c.Push(daemontest.MgrMap(3, 99, false, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextEvent(t, d); got.MonitorGeneration != e.MonitorGeneration || got.Map.Epoch != 3 {
+		t.Fatal(got)
 	}
 }

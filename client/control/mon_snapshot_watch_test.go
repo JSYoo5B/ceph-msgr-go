@@ -21,7 +21,7 @@ type snapshotWatchHandle struct {
 
 type snapshotWatchCase struct {
 	watch    func(*Client, context.Context) (snapshotWatchHandle, error)
-	register func(*testing.T, context.Context, *configTestPeer, *Client)
+	register func(*testing.T, context.Context, *subscriptionPeer, *Client)
 	message  func(int) message.Message
 	active   error
 	closed   error
@@ -39,7 +39,7 @@ func serviceMapTestMessage(epoch uint32) message.Message {
 	return message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
-func serviceMapTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer) {
+func serviceMapTestRegistration(t *testing.T, ctx context.Context, p *subscriptionPeer) {
 	t.Helper()
 	select {
 	case sub := <-p.serviceMapSubscriptions:
@@ -63,7 +63,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 				return m["value"], err
 			}, close: s.Close, stop: s.watch.stop}, nil
 		},
-		register: func(t *testing.T, ctx context.Context, p *configTestPeer, c *Client) {
+		register: func(t *testing.T, ctx context.Context, p *subscriptionPeer, c *Client) {
 			p.registration(t, ctx, c.options.Identity)
 		},
 		message: func(n int) message.Message { return configTestMessage("value", strconv.Itoa(n)) },
@@ -80,7 +80,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 				return string(d.MonStatus), err
 			}, close: s.Close, stop: s.watch.stop}, nil
 		},
-		register: func(t *testing.T, ctx context.Context, p *configTestPeer, _ *Client) {
+		register: func(t *testing.T, ctx context.Context, p *subscriptionPeer, _ *Client) {
 			digestTestRegistration(t, ctx, p)
 		},
 		message: func(n int) message.Message { return digestTestMessage(strconv.Itoa(n), "") },
@@ -100,7 +100,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 				return strconv.FormatUint(uint64(m.Epoch), 10), nil
 			}, close: s.Close, stop: s.watch.stop}, nil
 		},
-		register: func(t *testing.T, ctx context.Context, p *configTestPeer, _ *Client) {
+		register: func(t *testing.T, ctx context.Context, p *subscriptionPeer, _ *Client) {
 			serviceMapTestRegistration(t, ctx, p)
 		},
 		message: func(n int) message.Message { return serviceMapTestMessage(uint32(n)) },
@@ -114,8 +114,8 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 func TestMonSnapshotWatchesShareTerminalTransition(t *testing.T) {
 	for name, test := range snapshotWatchCases {
 		t.Run(name, func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			first, err := test.watch(c, ctx)
 			if err != nil {
 				t.Fatal(err)

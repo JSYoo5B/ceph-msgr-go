@@ -176,7 +176,7 @@ MDS consumers own lock, table, balancing, scrub and quiesce decisions.
 OSD roles can opt into CRC compression with OSD peers. Live tests verified
 Snappy and Zstd on front and back heartbeats in both directions with either
 side dialing. Stock OSDs acknowledged compressed OSDMaps sent by Go over
-Go-initiated cluster connections. Live compressed CLIENT frames are unverified.
+Go-initiated cluster connections. Stock daemons decline compression with clients.
 
 For mixed clusters, see [Upgrades](SPEC.md#upgrades) for the verified
 release pairs, the OSD profile and the actions to take at failover.
@@ -201,8 +201,18 @@ pool, choose request v8 as described in [OSD request profiles](SPEC.md#osd-reque
 To change that choice or opt in to CephFS CHARMAP, call `control.Dial`
 again. A map update leaves those options unchanged.
 
+During MON replacement the client updates `Snapshot().Monitor.MinimumRelease`
+from authenticated maps. A single refusal with other targets unreachable
+leaves live sessions intact. See [MON recovery](SPEC.md#mon-refusal-and-recovery)
+for the final refusal rule and its consequences for daemon roles.
+The Go daemon roles target Tentacle and Umbrella peers. Check the release
+of each peer separately during an upgrade.
+
 After MGR failover, use `WaitMgrReady` and reopen any service registration
-that ended. For an MDS rank replacement, open the new connection and pass
+that ended. If the active MGR advertises only v1 addresses, MON calls and
+watches continue. MGR setup returns `ceph/mgr.ErrNoMsgr2Address`.
+Use `WaitMgrMap` to wait for a newer map with an msgr2 endpoint before
+retrying setup. For an MDS rank replacement, open the new connection and pass
 the lost session and retained state to `ReconnectSession`. Check
 `PeerSupported()` on that connection and the new OPEN's CephFS features.
 If the replacement lacks SERVER_REEF, an fscrypt resend or pending flush
@@ -219,16 +229,15 @@ key types (`aes`, `aes256k`), connection mode
 (secure, CRC), address family (IPv4, IPv6), product runtime (in a container
 or on the host behind a relay), OSD store and request profile. A profile
 that passed is not a claim about another, and the axes are not supported in
-every combination. The
-[final platform and profile matrix](https://github.com/JSYoo5B/ceph-msgr-go/issues/363#issuecomment-7425642216)
-names the tested sources, profiles and runs behind this table. Each release
+every combination. See the [release notes](https://github.com/JSYoo5B/ceph-msgr-go/releases)
+for the checks that passed on a particular version. Each release
 candidate runs [the native tests on every tested release](docs/contributing/ci.md#release-pull-requests)
 on its exact commit. Earlier results do not qualify that commit.
 
 | Product platform | Evidence | Boundary |
 | --- | --- | --- |
-| Linux amd64 | Every case of the frozen native acceptance set, in container and host product runtimes as each case declares; a case added after that set has only its own results | Acceptance is per test and oracle; native-only daemon observations are not Go messages |
-| Linux arm64 | Three representative cases: MON/MGR (secure, `aes256k`, IPv4, container), one BlueStore OSD (secure, `aes256k`, IPv4, container) and CephFS (CRC, `aes`, IPv4, host) | No full-catalog, RBD, erasure-code or native-vector-build claim |
+| Linux amd64 | Release candidate suites use the container or host runtime declared by each case | Acceptance is per test and oracle; native-only daemon observations are not Go messages |
+| Linux arm64 | Weekly and release checks select the smoke tests on the reference release | No full-catalog, RBD, erasure-code or native-vector-build claim |
 | Windows amd64 | Reference 20.2.6 clients only. `windows/amd64` product executables built with `CGO_ENABLED=0`, reaching Linux daemon containers in WSL2 through an IPv4 loopback relay: fixed MON/MGR, OSD and MDS-session tests | Ceph daemons do not run on Windows; broader CephFS, RBD, RGW, an IPv6 relay and Windows arm64 are deferred |
 | macOS arm64 | Build, vet, unit tests and the pure-Go dependency policy | Live interoperability is deferred; containers in a Linux VM are Linux evidence |
 | Others | None | macOS amd64, other Linux architectures and other operating systems are deferred |

@@ -266,7 +266,9 @@ func DecodeMgr(front []byte, limit uint32) (result cephmaps.Mgr, err error) {
 	if err := p.Err(); err != nil {
 		return m, err
 	}
-	if m.Available && (m.GlobalID == 0 || len(m.Addresses) == 0) {
+	// MgrMonitor copies the beacon's addresses independently of availability.
+	// Zero GID denotes no active daemon (v20.2.6 src/mon/MgrMonitor.cc).
+	if m.Available && m.GlobalID == 0 {
 		return m, errors.New("ceph: invalid active manager")
 	}
 	return m, nil // Compatible future fields remain in the consumed envelope.

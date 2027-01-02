@@ -61,8 +61,8 @@ func serviceMapLimitsSession(c *Client) *messenger.Session {
 // stable, the shared MON session stays admitted without a reconnect, and a
 // new watch with a larger budget receives the same map on that session.
 func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	const budget = 2 << 10
 	// The budget counts the raw map plus 512 bytes: find the largest admitted
 	// padding, so that one more byte is the first refused size.
@@ -150,8 +150,8 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, ctx, peers := configTestFixture(t)
-			p := configTestNextPeer(t, ctx, peers)
+			c, ctx, peers := subscriptionFixture(t)
+			p := nextSubscriptionPeer(t, ctx, peers)
 			watch, err := c.WatchServiceMap(ctx, ServiceMapOptions{})
 			if err != nil {
 				t.Fatal(err)
@@ -189,7 +189,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 				}
 				first = err
 			}
-			recovered := configTestNextPeer(t, ctx, peers)
+			recovered := nextSubscriptionPeer(t, ctx, peers)
 			logTestBarrier(t, ctx, c)
 			if current := serviceMapLimitsSession(c); current == source || current.Err() != nil {
 				t.Fatal("client did not recover on a new admitted MON session")
@@ -216,8 +216,8 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 // Next with a canceled context consumes nothing from an overflowed watch:
 // the accepted map and the terminal cause both remain for a live caller.
 func TestServiceMapOverflowKeepsAcceptedMapForLiveNext(t *testing.T) {
-	c, ctx, peers := configTestFixture(t)
-	p := configTestNextPeer(t, ctx, peers)
+	c, ctx, peers := subscriptionFixture(t)
+	p := nextSubscriptionPeer(t, ctx, peers)
 	watch, err := c.WatchServiceMap(ctx, ServiceMapOptions{MaxBufferedBytes: 1 << 10})
 	if err != nil {
 		t.Fatal(err)

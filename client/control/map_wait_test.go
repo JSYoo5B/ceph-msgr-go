@@ -29,15 +29,20 @@ func mapWaitTestFixture(t *testing.T) *namedTestFixture {
 
 func mapWaitTestStart(t *testing.T, f *namedTestFixture, ctx context.Context, mgr bool, after uint32) <-chan mapWaitTestResult {
 	t.Helper()
+	return startMapWait(t, f.c, ctx, mgr, after)
+}
+
+func startMapWait(t *testing.T, c *Client, ctx context.Context, mgr bool, after uint32) <-chan mapWaitTestResult {
+	t.Helper()
 	observedReady := make(chan struct{}, 1)
 	observed := clienttest.ObserveWait(ctx, observedReady)
 	result := make(chan mapWaitTestResult, 1)
 	go func() {
 		var got mapWaitTestResult
 		if mgr {
-			got.mgr, got.err = f.c.WaitMgrMap(observed, after)
+			got.mgr, got.err = c.WaitMgrMap(observed, after)
 		} else {
-			got.mon, got.err = f.c.WaitMonMap(observed, after)
+			got.mon, got.err = c.WaitMonMap(observed, after)
 		}
 		result <- got
 	}()
@@ -45,8 +50,8 @@ func mapWaitTestStart(t *testing.T, f *namedTestFixture, ctx context.Context, mg
 	case <-observedReady:
 	case got := <-result:
 		t.Fatal("map wait returned before a newer epoch", got)
-	case <-f.ctx.Done():
-		t.Fatal("map wait did not begin", f.ctx.Err())
+	case <-ctx.Done():
+		t.Fatal("map wait did not begin", ctx.Err())
 	}
 	return result
 }
