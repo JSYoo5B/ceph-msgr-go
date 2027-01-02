@@ -29,6 +29,18 @@
 // establish a quorum decision. Check committed state before retrying
 // uncertain work.
 //
+// Each CLIENT_IDENT/SERVER_IDENT exchange that establishes a MON session
+// starts a new [PeerIdentity.Generation]. A resumption keeps the generation.
+// An acknowledgement completes a [Peer.Send] handle when the peer messenger
+// receives the message, independently of application processing.
+//
+//   - On resumption, the peer's sequence confirms received messages. The
+//     remaining messages are sent in order under their original handles.
+//   - A partial SESSION_RESET carries both unacknowledged writes and queued
+//     messages into the new generation under their original handles.
+//   - A full SESSION_RESET discards pending messages. A handle reports an
+//     uncertain outcome if a write began and not sent if no write began.
+//
 // # Release differences
 //
 // On Umbrella, MON-to-MON sessions offer SERVER_UMBRELLA (52 with 57). The quorum

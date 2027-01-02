@@ -187,7 +187,7 @@ type EndpointOptions struct {
 // PeerIdentity is what a published peer's current session established.
 // It holds no key or ticket material.
 type PeerIdentity struct {
-	// Generation numbers the session (see the package comment); zero in
+	// Generation numbers the session (see Handle disconnects); zero in
 	// Authorize.
 	Generation uint64
 	// EntityType is the peer's (HELLO) entity type.
@@ -615,7 +615,8 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 	return p.decoded(m), nil
 }
 
-// Send queues m for the session of generation (see the package comment).
+// Send queues m for the specified generation. See Handle disconnects in
+// the package documentation for MON send outcomes across resets.
 // ctx bounds only the decision to queue (a MON peer) or the write's start
 // (a client). For a client, WrittenIn reports the generation only for
 // a complete write. A partial write can leave WrittenIn empty with

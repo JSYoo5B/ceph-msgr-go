@@ -8,8 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// EncodeOSDMessage writes MOSDMap 4/3 for an accepting OSD role
-// (daemon/osd, "Client operation traffic at an accepting OSD"): the
+// EncodeOSDMessage writes MOSDMap 4/3 for an accepting OSD role. It writes the
 // FSID, the incremental and full maps in ascending epoch order, the
 // cluster_osdmap_trim_lower_bound (OldestMap) and newest_map bounds, and
 // the always-empty gap_removed_snaps map. Each blob is the consumer's
