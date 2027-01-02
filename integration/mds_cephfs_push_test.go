@@ -218,6 +218,7 @@ func pushArrivals(s cephfsAgentSnapshot, from int) []pushArrival {
 // TestCephMDSCephFSCharmapIntegration and a leaf of
 // TestCephMDSSessionsIntegration).
 //
+//spec:live MDS/CephFS transport
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	sc := &pushScenario{}

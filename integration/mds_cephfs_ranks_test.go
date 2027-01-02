@@ -640,6 +640,7 @@ type ranksStatusSample struct {
 // directory), a filesystem that requires CHARMAP with several ranks, and the
 // charmap across the takeover.
 //
+//spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_ranks=1
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_ranks=1
 //scenario:covers CLIENT to MDS/CephFS

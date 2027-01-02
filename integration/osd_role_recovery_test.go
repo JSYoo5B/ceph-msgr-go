@@ -24,6 +24,7 @@ import (
 // and require the primary to restart in a new interval. Break the transport
 // on the restarted push. Check every byte and cursor before replying, then
 // require a clean stock PG. The replica keeps data only in memory.
+// This checks replicated pushes, not EC recovery, pulls or deletions.
 //
 //spec:live OSD daemon recovery and backfill
 //mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=osd-role-peering

@@ -84,6 +84,8 @@ func rollingWrite(t *testing.T, ctx context.Context, c *control.Client, name str
 // OSD. No inode operation is checked against a native readback.
 //
 //spec:live MON subscriptions
+//spec:live MON/MGR commands
+//spec:live MGR service registration
 //spec:live MDS/CephFS transport
 //spec:live OSD operations
 //mixed:cluster ceph=19.2.8 upgrade_ceph=21.2.2 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1

@@ -87,6 +87,7 @@ func requireDefaultCrush(t *testing.T, ctx context.Context, admin *control.Clien
 //
 // Not verified: placement and object requests, which belong to the caller.
 //
+//spec:live Messenger/CephX
 //ceph:cluster capabilities=osd-default-crush
 //ceph:cluster key_type=aes connection_mode=crc capabilities=osd-default-crush
 //scenario:covers CLIENT to OSD

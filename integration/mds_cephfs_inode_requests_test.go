@@ -220,6 +220,7 @@ type inodeReply struct {
 // namespace, a snapshot of a nonempty directory with data, nested or parent
 // snapshots, the LSSNAP offset, the snapshot count limit and multiple ranks.
 //
+//spec:live MDS/CephFS transport
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //scenario:covers CLIENT to MDS/CephFS

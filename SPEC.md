@@ -537,9 +537,9 @@ a synthetic round trip, setup success or a skipped required case.
 | Ceph family | First supported patch | Supported | Difference from Tentacle 20.2.6 | Not verified |
 | --- | --- | --- | --- | --- |
 | Quincy (17) | 17.2.8 | AES clients | No request v9 or MDS fscrypt fields | Per-client MDS metric values |
-| Reef (18) | 18.2.7 | AES clients | No request v9, FSMap v7 | All combinations of key and connection settings |
+| Reef (18) | 18.2.7 | AES clients | No request v9, FSMap v7 | Full FSMap during a rolling upgrade |
 | Squid (19) | 19.2.8 | AES and AES256K clients | No SERVER_TENTACLE | Mixed inode readback under Umbrella MONs |
-| Tentacle (20) | 20.2.4 | Clients and daemon roles | Earlier service ticket checks at the floor | All later patches as a group |
+| Tentacle (20) | 20.2.4 | Clients and daemon roles | Earlier service ticket checks at the floor | Standalone Quincy client caps at the MDS role |
 | Umbrella (21) | 21.2.2 | Clients and daemon roles | Caps 13 and inode 9 | Live delivery of appended rank metrics |
 
 Pacific and earlier are outside scope. Admission checks the family only.
@@ -780,9 +780,8 @@ with `EnableOSDDefaultCrush`, by which the caller states that it evaluates
 these CRUSH features. The option needs a profile with v8 replies, which carries
 bit 58. Bit 41 is also OSD_PRIMARY_AFFINITY. Negotiation cannot tell the two
 apart, so the caller's statement includes primary affinity. Without the option
-such OSDs refuse the session before any object request. Stock OSDs of v17.2.8, v18.2.7,
-v19.2.8, v20.2.4, v20.2.6 and v21.2.2 identified a client with the option.
-Placement and object I/O on default maps are left to the consumer to verify.
+such OSDs refuse the session before any object request. Identification does
+not verify placement or object I/O on default maps.
 The MDS and OSD roles each have their own `EnableOSDDefaultCrush` for
 the same consumer commitment. It adds all five bits to daemon objecters
 and both directions of OSD cluster and heartbeat sessions. Object requests
@@ -792,9 +791,9 @@ admission-only exception for both roles. Daemon-role sessions follow the stock
 daemon's messenger policy for the same session type. A bit a stock peer requires
 of the role that changes no encoding or behaviour inside the role's declared
 message scope is a narrow admission-only exception for that session type only;
-a bit that changes such an encoding or behaviour is advertised only once the part
-implementing it lands. Each role's contract records every such bit with its
-pinned source and outcome. Payload feature claims of a daemon role (boot, beacon
+a bit that changes such an encoding or behaviour requires implementation
+of that path. See `internal/policy` for the masks and admission rules.
+Payload feature claims of a daemon role (boot, beacon
 and election features) are supplied by the consumer and never defaulted, as a
 stock daemon claims its own. Reject other unsupported requirements.
 Selected optimized EC profiles may require explicit primary-first shard numbering;

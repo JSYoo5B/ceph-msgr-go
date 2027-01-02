@@ -786,6 +786,7 @@ func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request
 // Not exercised: reconnect denial or a missed window, standby or multiple
 // ranks, non-root realms, waiting locks and crash durability.
 //
+//spec:live MDS/CephFS transport
 //scenario:covers Messenger/CephX
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSRecoveryIntegration(t *testing.T) {
