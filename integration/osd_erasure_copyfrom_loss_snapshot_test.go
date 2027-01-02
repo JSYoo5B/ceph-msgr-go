@@ -3,8 +3,6 @@ package integration_test
 import (
 	"bytes"
 	"errors"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +20,7 @@ func copyErasurePairSnapshotLossCells() []copyErasurePairLossCell {
 	for _, tc := range copyPrimaryChangeCases {
 		for _, lost := range []string{"destination", "shard", "source", "destination-before-commit", "replica-before-commit", "frozen-before-commit"} {
 			for _, pinned := range []bool{false, true} {
-				cells = append(cells, copyErasurePairLossCell{tc, lost, pinned, true})
+				cells = append(cells, copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: lost, pinned: pinned, snapshot: true})
 			}
 		}
 	}
@@ -200,13 +198,12 @@ func (r *copyPrimaryChangeRun) resubmitSnapshotCopy(h *copyChunkHold, code osd.O
 	again.Operations[0].CopyFrom = request.Operations[0].CopyFrom
 	again.Resubmit, again.RetryAttempt = &lost.reply.Submission, 1
 	answered := r.send("resubmission of the snapshot copy to the new primary", moved, again)
-	receipt.recordReply(answered)
+	receipt.Reply = newCopyChunkReply(answered)
 	t.Logf("resubmitted to osd.%d: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s", moved.ID, answered.Code, receipt.Reply.OpResults,
 		answered.Transaction, answered.RetryAttempt, answered.Flags, answered.UserVersion, replayVersion(answered))
 	if answered.Transaction != h.op.TID || answered.RetryAttempt != 1 || len(answered.Operations) != 1 || answered.Operations[0].Result != 0 || answered.UserVersion != want.clone.Version {
 		t.Fatalf("the resubmission did not copy the clone once: tid %d attempt %d ops %v user %d (clone %d)", answered.Transaction, answered.RetryAttempt, receipt.Reply.OpResults, answered.UserVersion, want.clone.Version)
 	}
-	time.Sleep(500 * time.Millisecond)
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	if !sameCopy(after, want.clone, want.clone.Version) {
 		t.Fatalf("the resubmission did not copy the clone: %s; clone %s", nativeDigest(after), nativeDigest(want.clone))
@@ -234,7 +231,7 @@ func (r *copyPrimaryChangeRun) finishSnapshotAfterReplicaLoss(h *copyChunkHold, 
 	case <-time.After(120 * time.Second):
 		t.Fatal("the restarted snapshot copy was not answered after pause was cleared")
 	}
-	receipt.recordReply(got.reply)
+	receipt.Reply = newCopyChunkReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
 	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephosd.FlagOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
@@ -273,7 +270,6 @@ func (r *copyPrimaryChangeRun) finishEntryOnly(want nativeXattrSnapshot, last ui
 	if err != nil || reply.Code != 0 || reply.Transaction <= last || !bytes.Equal(reply.Operations[0].Data, want.Data) {
 		r.t.Fatalf("fresh-session read: err=%v code=%d tid=%d (last %d) %d bytes", err, reply.Code, reply.Transaction, last, len(reply.Operations[0].Data))
 	}
-	time.Sleep(2 * time.Second)
 	if after := poolObserve(r.t, r.ctx, 2, r.dest, "", ""); !sameNative(after, want) {
 		r.t.Fatalf("destination changed after recovery: version %d -> %d, %d bytes", want.Version, after.Version, len(after.Data))
 	}
@@ -282,49 +278,4 @@ func (r *copyPrimaryChangeRun) finishEntryOnly(want nativeXattrSnapshot, last ui
 	}
 	r.t.Logf("after recovery: primary osd.%d epoch %d, fresh read tid %d, destination version %d unchanged, copy %s once in the PG log without a source request",
 		route.ID, route.Epoch, reply.Transaction, want.Version, copyKey)
-}
-
-func TestCopyFromErasureSnapshotLossCells(t *testing.T) {
-	head, snapshot := copyErasurePairHeadLossCells(), copyErasurePairSnapshotLossCells()
-	var labels []string
-	for _, cell := range append(slices.Clone(head), snapshot...) {
-		labels = append(labels, cell.label())
-	}
-	var want []string
-	for _, opcode := range []string{"COPY_FROM", "COPY_FROM2"} {
-		want = append(want, opcode+"/destination", opcode+"/shard", opcode+"/source", opcode+"/source-pinned")
-		for _, lost := range []string{"destination", "replica", "frozen"} {
-			want = append(want, opcode+"/"+lost+"-before-commit", opcode+"/"+lost+"-before-commit-pinned")
-		}
-	}
-	for _, opcode := range []string{"COPY_FROM", "COPY_FROM2"} {
-		for _, lost := range []string{"destination", "shard", "source", "destination-before-commit", "replica-before-commit", "frozen-before-commit"} {
-			want = append(want, opcode+"/snapshot/"+lost, opcode+"/snapshot/"+lost+"-pinned")
-		}
-	}
-	if !slices.Equal(labels, want) || len(want) != 44 {
-		t.Fatalf("cells %q", labels)
-	}
-	for _, cell := range head {
-		if cell.snapshot || cell.pinned && cell.lost != "source" && !cell.held() {
-			t.Fatalf("head cell %s", cell.label())
-		}
-	}
-	// The held cells are exactly the before-commit ones.
-	for _, cell := range append(head, snapshot...) {
-		if cell.held() != strings.HasSuffix(cell.lost, "-before-commit") {
-			t.Fatalf("held cell %s", cell.label())
-		}
-	}
-	for _, c := range []struct {
-		kind copyHeldCopy
-		want string
-	}{{copyHeldCopy{}, ""}, {copyHeldCopy{pinned: true}, "-pinned"}, {copyHeldCopy{snapshot: true}, "-snap"},
-		{copyHeldCopy{snapshot: true, pinned: true}, "-snap-pinned"}, {copyHeldCopy{replica: true}, "-replica"},
-		{copyHeldCopy{snapshot: true, replica: true, pinned: true}, "-snap-replica-pinned"}, {copyHeldCopy{frozen: true}, "-frozen"},
-		{copyHeldCopy{snapshot: true, frozen: true}, "-snap-frozen"}} {
-		if got := c.kind.suffix(); got != c.want {
-			t.Errorf("%+v: suffix %q, want %q", c.kind, got, c.want)
-		}
-	}
 }

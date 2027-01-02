@@ -41,11 +41,7 @@ import (
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which decodes the stored object_info
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	type cell struct {
@@ -91,12 +87,12 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	defer cleanuptest.Close(sourceConn)
 	// Raise the source user version so the lower nonzero assertion is distinct
 	// from version zero, which disables checking.
-	setup := request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})
+	setup := profileRequest(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})
 	if _, err := sourceConn.Request(ctx, setup); err != nil {
 		t.Fatal(err)
 	}
 	snap := nativeSnapCreate(t, ctx, base, 1)[0]
-	overwrite := request(srcRoute, osd.Operation{Code: osd.WriteFull, Length: 9, Data: []byte("head-data")}, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("head")})
+	overwrite := profileRequest(srcRoute, osd.Operation{Code: osd.WriteFull, Length: 9, Data: []byte("head-data")}, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("head")})
 	overwrite.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	overwrite.ModificationTime = osd.Time{Seconds: 1700010000}
 	if _, err := sourceConn.Request(ctx, overwrite); err != nil {
@@ -121,11 +117,11 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 			route := place(dst)
 			o := mutationConnection(t, c, ctx, route)
 			defer cleanuptest.Close(o)
-			if _, err := o.Request(ctx, request(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("seed")})); err != nil {
+			if _, err := o.Request(ctx, profileRequest(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("seed")})); err != nil {
 				t.Fatal(err)
 			}
 			good := osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}}
-			read := request(route, osd.Operation{Code: osd.Read, Length: 64})
+			read := profileRequest(route, osd.Operation{Code: osd.Read, Length: 64})
 			first, err := o.Request(ctx, read)
 			if err != nil {
 				t.Fatal(err)
@@ -147,7 +143,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 				edits = append(edits, func(r *osd.Request) { r.Operations[0].CopyFrom.TruncateSequence = 2 })
 			}
 			for _, edit := range edits {
-				r := request(route, good)
+				r := profileRequest(route, good)
 				edit(&r)
 				reply, err := o.Request(ctx, r)
 				var server *osd.Error
@@ -165,12 +161,12 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 				name  string
 				snap  uint64
 				state snapOracleRead
-			}{{"clone", snap, receipt.Clone}, {"head", 0, receipt.Head}} {
+			}{{name: "clone", snap: snap, state: receipt.Clone}, {name: "head", snap: 0, state: receipt.Head}} {
 				for _, version := range []struct {
 					name  string
 					value uint64
 					code  int32
-				}{{"disabled", 0, 0}, {"exact", source.state.Version, 0}, {"older", source.state.Version - 1, -34}, {"newer", source.state.Version + 1, -75}} {
+				}{{name: "disabled", value: 0, code: 0}, {name: "exact", value: source.state.Version, code: 0}, {name: "older", value: source.state.Version - 1, code: -34}, {name: "newer", value: source.state.Version + 1, code: -75}} {
 					t.Run(source.name+"/"+version.name, func(t *testing.T) {
 						op := good
 						op.CopyFrom.SourceSnapshot = source.snap
@@ -181,7 +177,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 						label := fmt.Sprintf("sentinel-%x-%s-%s", code, source.name, version.name)
 						sentinel := []byte(label)
 						header := []byte("header-" + label)
-						seed := request(route,
+						seed := profileRequest(route,
 							osd.Operation{Code: osd.WriteFull, Length: uint64(len(sentinel)), Data: sentinel},
 							osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: sentinel},
 							osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "destination-only"}, Data: sentinel},
@@ -207,7 +203,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 							bytes.Equal(*before.Header, []byte("header")) {
 							t.Fatal("destination sentinel is not distinguishable from the selected source")
 						}
-						r := request(route, op)
+						r := profileRequest(route, op)
 						r.ModificationTime = osd.Time{Seconds: 1700020000}
 						reply, err := o.Request(ctx, r)
 						after := observe(dst)

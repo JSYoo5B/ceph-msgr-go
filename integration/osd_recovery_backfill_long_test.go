@@ -58,7 +58,7 @@ func parseRecoveryEversion(text string) (recoveryEversion, error) {
 	if err != nil {
 		return recoveryEversion{}, fmt.Errorf("eversion %q: %w", text, err)
 	}
-	return recoveryEversion{e, v}, nil
+	return recoveryEversion{Epoch: e, Version: v}, nil
 }
 
 func (a recoveryEversion) less(b recoveryEversion) bool {
@@ -446,17 +446,14 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires the three-BlueStore-OSD fixture")
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, _, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, _, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Second)
 	defer cancel()
 	if !osdPathAdmitted(t, ctx, "osd-recovery-paths") {
 		t.Skip("requires capability osd-recovery-paths")
 	}
-	r := &recoveryRun{t: t, ctx: ctx, c: c, request: request, erasure: erasure, width: 2, contents: map[string][]byte{}}
+	r := &recoveryRun{t: t, ctx: ctx, c: c, request: profileRequest, erasure: erasure, width: 2, contents: map[string][]byte{}}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
 		defer stop()
@@ -518,11 +515,13 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 	// it, so that a record of an earlier phase or interval never decides a
 	// later step.
 	last := healthy.Epoch
-	for _, phase := range []struct {
+	type recoveryPhase struct {
 		path     string
 		writes   int
 		shortLog bool
-	}{{"log", 3, false}, {"backfill", 12, true}} {
+	}
+	runRecovery := func(phase recoveryPhase) recoveryPhaseReceipt {
+		t.Helper()
 		if phase.shortLog {
 			r.lowerLogBounds()
 		}
@@ -572,22 +571,30 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 				receipt.PeerLastUpdate, receipt.PeerComplete, receipt.PeerBackfill = peer.LastUpdate, peer.LastComplete, peer.LastBackfill
 			}
 		}
-		phases = append(phases, receipt)
+		return receipt
+	}
+	for _, phase := range []recoveryPhase{{path: "log", writes: 3, shortLog: false}, {path: "backfill", writes: 12, shortLog: true}} {
+		phases = append(phases, runRecovery(phase))
 	}
 
-	// The victim now holds every object: with the primary stopped, the PG
-	// serves them without it.
-	r.daemon("stop", primary)
-	replaced := r.waitReplaced(primary, victim, shard, last)
-	r.readAll("without the primary")
-	r.daemon("start", primary)
-	// A pg query sent to an OSD that the map still has down fails, so the
-	// fixture's own check of every OSD up and every PG clean comes first.
-	if err := fixtureControl(ctx, "verify", "osd-ready", "clean"); err != nil {
-		t.Fatal("every OSD up and every PG clean after the primary's restart:", err)
+	verifyWithoutPrimary := func() {
+		t.Helper()
+		// The victim now holds every object: with the primary stopped, the PG
+		// serves them without it.
+		r.daemon("stop", primary)
+		replaced := r.waitReplaced(primary, victim, shard, last)
+		r.readAll("without the primary")
+		r.daemon("start", primary)
+		// A pg query sent to an OSD that the map still has down fails, so the
+		// fixture's own check of every OSD up and every PG clean comes first.
+		if err := fixtureControl(ctx, "verify", "osd-ready", "clean"); err != nil {
+			t.Fatal("every OSD up and every PG clean after the primary's restart:", err)
+		}
+		final := poolPlace(t, ctx, 1, "seed-0", "")
+		r.wait("clean on every OSD again", final.PrimaryID, func(q pgRecoveryQuery) bool { return q.Epoch > replaced.Epoch && r.clean(q) })
 	}
-	final := poolPlace(t, ctx, 1, "seed-0", "")
-	r.wait("clean on every OSD again", final.PrimaryID, func(q pgRecoveryQuery) bool { return q.Epoch > replaced.Epoch && r.clean(q) })
+	verifyWithoutPrimary()
+
 	receipt, err := json.Marshal(map[string]any{"pool": kind, "pg": r.pgid, "primary": primary, "victim": victimName, "acting": healthy.Acting, "phases": phases})
 	if err != nil {
 		t.Fatal(err)
@@ -631,134 +638,3 @@ const (
 	recoveryErasureLogSample      = `{"pgid":"2.0","osd":1,"pool_type":3,"state":"active+recovering+degraded","epoch":23,"up":[1,2,0],"acting":[1,2,0],"info":{"last_update":"23'25","last_complete":"23'25","log_tail":"0'0"},"stat_sum":{"num_objects":25,"num_objects_recovered":0,"num_objects_degraded":5},"peers":[{"peer":"0(2)","last_update":"23'25","last_complete":"23'25","last_backfill":"MAX"},{"peer":"2(1)","last_update":"23'25","last_complete":"20'20","last_backfill":"MAX"}],"backfill_targets":[]}`
 	recoveryErasureBackfillSample = `{"pgid":"2.0","osd":1,"pool_type":3,"state":"active+undersized+degraded+remapped+backfilling","epoch":30,"up":[1,2,0],"acting":[1,2147483647,0],"info":{"last_update":"30'85","last_complete":"30'85","log_tail":"30'74"},"stat_sum":{"num_objects":85,"num_objects_recovered":5,"num_objects_degraded":85},"peers":[{"peer":"0(2)","last_update":"30'85","last_complete":"30'85","last_backfill":"MAX"},{"peer":"2(1)","last_update":"30'85","last_complete":"30'85","last_backfill":"MIN"}],"backfill_targets":["2(1)"]}`
 )
-
-func TestRecoveryPathClassifiesHeldQueries(t *testing.T) {
-	parse := func(sample string) pgRecoveryQuery {
-		t.Helper()
-		var q pgRecoveryQuery
-		if err := json.Unmarshal([]byte(sample), &q); err != nil {
-			t.Fatal(err)
-		}
-		return q
-	}
-	type sampleCase struct {
-		sample  string
-		victim  int32
-		shard   int
-		stopped recoveryEversion
-		want    string
-	}
-	cases := map[string]sampleCase{
-		"log":              {recoveryLogSample, 0, -1, recoveryEversion{16, 20}, "log"},
-		"backfill":         {recoveryBackfillSample, 0, -1, recoveryEversion{19, 25}, "backfill"},
-		"erasure log":      {recoveryErasureLogSample, 2, 1, recoveryEversion{20, 20}, "log"},
-		"erasure backfill": {recoveryErasureBackfillSample, 2, 1, recoveryEversion{23, 25}, "backfill"},
-	}
-	for name, c := range cases {
-		if path, err := recoveryPath(parse(c.sample), c.victim, c.shard, c.stopped); err != nil || path != c.want {
-			t.Errorf("%s: path %q, %v", name, path, err)
-		}
-	}
-	// Each change breaks one condition of the native report.
-	for name, change := range map[string]struct {
-		sample, old, new string
-	}{
-		"log victim left the acting set":      {recoveryLogSample, `"acting":[1,0]`, `"acting":[1]`},
-		"log victim left the up set":          {recoveryLogSample, `"up":[1,0]`, `"up":[1]`},
-		"log with a backfill target":          {recoveryLogSample, `"backfill_targets":[]`, `"backfill_targets":["0"]`},
-		"log without recovery progress":       {recoveryLogSample, `,"backfill_targets":[]`, ``},
-		"log peer backfills":                  {recoveryLogSample, `"last_backfill":"MAX"`, `"last_backfill":"MIN"`},
-		"log no longer covers the victim":     {recoveryLogSample, `"log_tail":"0'0"`, `"log_tail":"17'21"`},
-		"log victim already complete":         {recoveryLogSample, `"last_complete":"16'20"`, `"last_complete":"19'25"`},
-		"log victim complete past its stop":   {recoveryLogSample, `"last_complete":"16'20"`, `"last_complete":"17'21"`},
-		"log victim complete before its stop": {recoveryLogSample, `"last_complete":"16'20"`, `"last_complete":"15'19"`},
-		"log clean state":                     {recoveryLogSample, `active+recovering+degraded`, `active+clean`},
-		"log also backfilling":                {recoveryLogSample, `active+recovering+degraded`, `active+recovering+backfilling+degraded`},
-		"log victim not a peer":               {recoveryLogSample, `"peer":"0"`, `"peer":"3"`},
-		"log nothing written":                 {recoveryLogSample, `"info":{"last_update":"19'25"`, `"info":{"last_update":"16'20"`},
-		"backfill victim acting":              {recoveryBackfillSample, `"acting":[1]`, `"acting":[1,0]`},
-		"backfill victim not up":              {recoveryBackfillSample, `"up":[1,0]`, `"up":[1]`},
-		"backfill another target":             {recoveryBackfillSample, `"backfill_targets":["0"]`, `"backfill_targets":["3"]`},
-		"backfill two targets":                {recoveryBackfillSample, `"backfill_targets":["0"]`, `"backfill_targets":["0","3"]`},
-		"backfill no target":                  {recoveryBackfillSample, `"backfill_targets":["0"]`, `"backfill_targets":[]`},
-		"backfill peer complete":              {recoveryBackfillSample, `"last_backfill":"MIN"`, `"last_backfill":"MAX"`},
-		"backfill log still covers":           {recoveryBackfillSample, `"log_tail":"26'74"`, `"log_tail":"19'25"`},
-		"backfill recovering state":           {recoveryBackfillSample, `backfilling`, `recovering`},
-		"erasure log another shard":           {recoveryErasureLogSample, `"peer":"2(1)"`, `"peer":"2(0)"`},
-		"erasure log shard moved":             {recoveryErasureLogSample, `"acting":[1,2,0]`, `"acting":[2,1,0]`},
-		"erasure backfill other target":       {recoveryErasureBackfillSample, `"backfill_targets":["2(1)"]`, `"backfill_targets":["0(2)"]`},
-		"erasure backfill target as shard":    {recoveryErasureBackfillSample, `"backfill_targets":["2(1)"]`, `"backfill_targets":["2(2)"]`},
-		"erasure backfill shard acting":       {recoveryErasureBackfillSample, `"acting":[1,2147483647,0]`, `"acting":[1,2,0]`},
-		"erasure backfill moved up":           {recoveryErasureBackfillSample, `"up":[1,2,0]`, `"up":[2,1,0]`},
-	} {
-		edited := strings.Replace(change.sample, change.old, change.new, 1)
-		if edited == change.sample {
-			t.Fatalf("%s: the change does not apply", name)
-		}
-		var c sampleCase
-		for _, s := range cases {
-			if s.sample == change.sample {
-				c = s
-			}
-		}
-		if path, err := recoveryPath(parse(edited), c.victim, c.shard, c.stopped); err == nil {
-			t.Errorf("%s classified as %q", name, path)
-		}
-	}
-	// osd.0 holds shard 2 of the erasure-coded PG, not the shard that missed
-	// the writes.
-	if path, err := recoveryPath(parse(recoveryErasureBackfillSample), 0, 2, recoveryEversion{23, 25}); err == nil {
-		t.Errorf("osd.0 of shard 2 classified as %q", path)
-	}
-	for name, want := range map[string][2]int{"0": {0, -1}, "2(1)": {2, 1}, "12(0)": {12, 0}} {
-		if osdID, shard, err := pgShardOSD(name); err != nil || int(osdID) != want[0] || shard != want[1] {
-			t.Errorf("pgShardOSD(%q) = %d, %d, %v", name, osdID, shard, err)
-		}
-	}
-	for _, name := range []string{"(1)", "1(", "1(x)", "-1", "osd.1"} {
-		if _, _, err := pgShardOSD(name); err == nil {
-			t.Errorf("pgShardOSD accepted %q", name)
-		}
-	}
-	for _, text := range []string{"19", "a'1", "1'b", "4294967296'1"} {
-		if _, err := parseRecoveryEversion(text); err == nil {
-			t.Errorf("eversion %q accepted", text)
-		}
-	}
-}
-
-// Only the primary's own reply decides: the info of the pgid itself on the
-// first acting member of a replicated PG, or of the first acting shard of a
-// non-optimized erasure-coded one.
-func TestRecoveryRunTakesOnlyThePrimarysReply(t *testing.T) {
-	parse := func(sample string) pgRecoveryQuery {
-		var q pgRecoveryQuery
-		if err := json.Unmarshal([]byte(sample), &q); err != nil {
-			t.Fatal(err)
-		}
-		return q
-	}
-	replicated, erasure := &recoveryRun{pgid: "2.0"}, &recoveryRun{pgid: "2.0", erasure: true}
-	withInfo := func(sample, pgid string) string {
-		return strings.Replace(sample, `"info":{`, `"info":{"pgid":"`+pgid+`",`, 1)
-	}
-	for name, c := range map[string]struct {
-		run    *recoveryRun
-		sample string
-		want   bool
-	}{
-		"replicated primary":           {replicated, withInfo(recoveryLogSample, "2.0"), true},
-		"replicated replica":           {replicated, strings.Replace(withInfo(recoveryLogSample, "2.0"), `"osd":1`, `"osd":0`, 1), false},
-		"replicated another pg":        {replicated, withInfo(recoveryLogSample, "2.1"), false},
-		"replicated without info pgid": {replicated, recoveryLogSample, false},
-		"erasure primary shard":        {erasure, withInfo(recoveryErasureLogSample, "2.0s0"), true},
-		"erasure another shard's info": {erasure, withInfo(recoveryErasureLogSample, "2.0s1"), false},
-		"erasure replica":              {erasure, strings.Replace(withInfo(recoveryErasureLogSample, "2.0s1"), `"osd":1`, `"osd":2`, 1), false},
-		"erasure after the primary":    {erasure, strings.Replace(strings.Replace(withInfo(recoveryErasureLogSample, "2.0s1"), `"osd":1`, `"osd":2`, 1), `"acting":[1,2,0]`, `"acting":[2147483647,2,0]`, 1), true},
-		"erasure outside the acting":   {erasure, strings.Replace(withInfo(recoveryErasureLogSample, "2.0s0"), `"osd":1`, `"osd":5`, 1), false},
-	} {
-		if got := c.run.fromPrimary(parse(c.sample)); got != c.want {
-			t.Errorf("%s: fromPrimary %t, want %t", name, got, c.want)
-		}
-	}
-}

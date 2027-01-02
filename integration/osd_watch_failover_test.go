@@ -22,40 +22,17 @@ import (
 // registration, and a notification from another client reaches the
 // reconnected handle and completes with its ACK.
 //
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_replicas=3 run=^TestCephOSD(WatchFailover|WatchFailoverRedelivery|WatchIntervalChange)Integration$
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSD(WatchFailover|WatchFailoverRedelivery|WatchIntervalChange)Integration$
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("primary failover needs three BlueStore replicas")
 	}
-	modern := isReplicatedPGFixtureProfile()
-	var c *control.Client
-	var base osdFixtureOracle
-	if modern {
-		c, _, base, _ = replicatedPGFixture(t)
-	} else {
-		c, _, base, _ = osdFixture(t)
-	}
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
-		if modern {
-			return replicatedPGOwned(t, call, base, mode, input)
-		}
-		return nativeOmapWrite(t, call, base, mode, input)
-	}
-	place := func(name string) osdFixtureOracle {
-		if modern {
-			return replicatedPGNative(t, ctx, name).Placement
-		}
-		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
-	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
-		if modern {
-			return replicatedPGRequest(route, ops...)
-		}
-		return osdObjectRequest(route, ops...)
-	}
 	prepared := false
 	t.Cleanup(func() {
 		if !prepared {
@@ -63,14 +40,14 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 60*time.Second)
 		defer stop()
-		if result := owned(cleanup, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
+		if result := nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
 			t.Error("owned watch object was not removed", result.Cleanup)
 		}
 	})
-	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("watched across failover")}})
+	seeded := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("watched across failover")}})
 	prepared = true
 	name := seeded.Objects[0]
-	route := place(name)
+	route := profilePlacement(t, ctx, name)
 	if len(route.Acting) != 3 {
 		t.Fatalf("expected a healthy three-replica placement: %+v", route)
 	}
@@ -79,7 +56,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := requestFor(route)
+	request := profileRequest(route)
 	request.ClientIncarnation = 17
 	watch, initial, err := old.WatchObject(ctx, request, osd.WatchOptions{TimeoutSeconds: 30, RegistrationGeneration: 3})
 	if err != nil {
@@ -102,17 +79,15 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 			return
 		}
 		waitOSDFixtureClean(t, restore, base)
-		fresh := nativeMutation(t, restore, map[string]any{"compare": false, "placement": true}).Placement
+		fresh := profilePlacement(t, restore, base.Name)
 		publishReplicaOSDRouting(t, dir, adoptMutationPlacement(t, base, fresh))
 	}()
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim); err != nil {
-		t.Fatal(err)
-	}
+	killOwnedOSD(t, ctx, dir, victim)
 	_ = old.Close()
 	var fresh osdFixtureOracle
 	deadline := time.Now().Add(90 * time.Second)
 	for {
-		fresh = place(name)
+		fresh = profilePlacement(t, ctx, name)
 		if fresh.ID != route.ID && fresh.ID >= 0 && fresh.Epoch > route.Epoch {
 			break
 		}
@@ -125,7 +100,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(o)
-	again := requestFor(fresh)
+	again := profileRequest(fresh)
 	again.ClientIncarnation = request.ClientIncarnation
 	current, reconnect, err := o.ReconnectWatch(ctx, watch, again)
 	if err != nil {
@@ -140,7 +115,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 
 	options := integrationOptions(t)
 	options.EnableOSD = true
-	if modern {
+	if isReplicatedPGFixtureProfile() {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
 	notifier, err := control.Dial(ctx, options)
@@ -153,7 +128,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload, ack := []byte{0, 0xff, 'f', 'o'}, []byte{1, 0, 'a', 'c', 'k'}
-	pending, _, err := n.NotifyObject(ctx, requestFor(fresh), payload, osd.WatchOptions{TimeoutSeconds: 15})
+	pending, _, err := n.NotifyObject(ctx, profileRequest(fresh), payload, osd.WatchOptions{TimeoutSeconds: 15})
 	if err != nil {
 		t.Fatal("notify through the replacement primary", err)
 	}

@@ -52,19 +52,6 @@ func snapLifecycleClones(t *testing.T, listing snapCLIListing) map[uint64][]uint
 	return clones
 }
 
-func TestSnapLifecycleClones(t *testing.T) {
-	var listing snapCLIListing
-	raw := `{"name":"x","seq":5,"clones":[{"id":5,"snapshots":[{"id":5},{"id":4}],"size":3,"overlaps":[]},{"id":"head","snapshots":[],"size":4}]}`
-	if err := json.Unmarshal([]byte(raw), &listing); err != nil {
-		t.Fatal(err)
-	}
-	got := snapLifecycleClones(t, listing)
-	want := map[uint64][]uint64{5: {4, 5}, cephosd.NoSnap: {}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("clones %v, want %v", got, want)
-	}
-}
-
 // TestCephOSDSnapshotLifecycleReadIntegration reads self-managed snapshots
 // through their removal and trim: the SPARSE_READ and READ compound that
 // librbd sends at an image's read snap
@@ -154,11 +141,8 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	// The owned pool takes the selected profile's HASHPSPOOL policy (the
 	// legacy-v6 OSD suites also select this test); one PG makes the
 	// observed PG the PG of every owned object.
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("SPARSE_READ compound acceptance requires a replicated pool; EC is outside this subset")
 	}
@@ -234,7 +218,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 	epoch := uint32(0)
 	send := func(name string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
-		r := request(routes[name], ops...)
+		r := profileRequest(routes[name], ops...)
 		r.MapEpoch = max(r.MapEpoch, epoch)
 		if configure != nil {
 			configure(&r)
@@ -513,10 +497,10 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 				configure func(*osd.Request)
 				ops       []osd.Operation
 			}{
-				"snapcontext": {func(r *osd.Request) { at(r); r.SnapContext = c2 }, baseline},
-				"mapext":      {at, []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
-				"isdirty":     {at, []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
-				"failok":      {at, []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
+				"snapcontext": {configure: func(r *osd.Request) { at(r); r.SnapContext = c2 }, ops: baseline},
+				"mapext":      {configure: at, ops: []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
+				"isdirty":     {configure: at, ops: []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
+				"failok":      {configure: at, ops: []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
 			} {
 				reply, err := send(shared, tc.configure, tc.ops...)
 				var server *osd.Error

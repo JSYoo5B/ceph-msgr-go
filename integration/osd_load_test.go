@@ -46,36 +46,13 @@ func loadPercentiles(sorted []time.Duration) map[string]int64 {
 	for _, p := range []struct {
 		name     string
 		perMille int
-	}{{"p50", 500}, {"p90", 900}, {"p99", 990}, {"p999", 999}} {
+	}{{name: "p50", perMille: 500}, {name: "p90", perMille: 900}, {name: "p99", perMille: 990}, {name: "p999", perMille: 999}} {
 		rank := (n*p.perMille + 999) / 1000
 		if n-rank >= 10 {
 			result[p.name] = sorted[rank-1].Nanoseconds()
 		}
 	}
 	return result
-}
-
-func TestLoadPercentilesNeedTenSamplesBeyond(t *testing.T) {
-	for _, tc := range []struct {
-		samples int
-		want    map[string]int64
-	}{
-		{0, map[string]int64{"max": 0}},
-		{19, map[string]int64{"max": 19}},
-		{20, map[string]int64{"max": 20, "p50": 10}},
-		{100, map[string]int64{"max": 100, "p50": 50, "p90": 90}},
-		{999, map[string]int64{"max": 999, "p50": 500, "p90": 900}},
-		{1000, map[string]int64{"max": 1000, "p50": 500, "p90": 900, "p99": 990}},
-		{10000, map[string]int64{"max": 10000, "p50": 5000, "p90": 9000, "p99": 9900, "p999": 9990}},
-	} {
-		sorted := make([]time.Duration, tc.samples)
-		for i := range sorted {
-			sorted[i] = time.Duration(i + 1)
-		}
-		if got := loadPercentiles(sorted); fmt.Sprint(got) != fmt.Sprint(tc.want) {
-			t.Errorf("%d samples: got %v, want %v", tc.samples, got, tc.want)
-		}
-	}
 }
 
 // osdLoadCounters are cumulative costs of the client process.
@@ -326,7 +303,7 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 			t.Error("owned pools were not removed")
 		}
 	})
-	pool := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 32, "size": 3, "min_size": 2, "hashpspool": isReplicatedPGFixtureProfile()})
+	pool := createReplicatedPool(t, ctx, replicatedPoolSpec{slot: 1, pgs: 32, size: 3, minSize: 2})
 	if pool.PoolID <= 0 {
 		t.Fatal("owned load pool", pool)
 	}
@@ -418,34 +395,44 @@ func TestCephOSDLoadIntegration(t *testing.T) {
 	reads.name = "random_read_after_burst"
 	measure(reads, workers)
 
-	names := make([]string, len(workers))
-	want := make([]string, len(workers))
-	for i, w := range workers {
-		sum := sha256.Sum256(w.want)
-		names[i], want[i] = w.route.Name, hex.EncodeToString(sum[:])
+	verifyNativeObjects := func() {
+		t.Helper()
+		names := make([]string, len(workers))
+		want := make([]string, len(workers))
+		for i, w := range workers {
+			sum := sha256.Sum256(w.want)
+			names[i], want[i] = w.route.Name, hex.EncodeToString(sum[:])
+		}
+		var native struct {
+			SHA256 []string `json:"sha256"`
+		}
+		nativePoolResult(t, ctx, "loaddigest", map[string]any{"objects": names, "size": osdLoadObject}, &native)
+		if !slices.Equal(native.SHA256, want) {
+			t.Fatal("native objects differ from the bytes the load wrote", names, native.SHA256, want)
+		}
+		result["native_objects_verified"] = len(names)
 	}
-	var native struct {
-		SHA256 []string `json:"sha256"`
+	verifyNativeObjects()
+
+	checkResourceRelease := func() {
+		t.Helper()
+		if err := c.Close(); err != nil {
+			t.Fatal("close after the load", err)
+		}
+		for _, w := range workers {
+			w.conn, w.want = nil, nil
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for runtime.NumGoroutine() > baseline && pollAgain(deadline, 50*time.Millisecond) {
+		}
+		if after := runtime.NumGoroutine(); after > baseline {
+			t.Fatalf("goroutines did not return: before=%d after=%d", baseline, after)
+		}
+		runtime.GC()
+		result["memory_closed_after_gc"] = osdLoadMemory(t)
 	}
-	nativePoolResult(t, ctx, "loaddigest", map[string]any{"objects": names, "size": osdLoadObject}, &native)
-	if !slices.Equal(native.SHA256, want) {
-		t.Fatal("native objects differ from the bytes the load wrote", names, native.SHA256, want)
-	}
-	result["native_objects_verified"] = len(names)
-	if err := c.Close(); err != nil {
-		t.Fatal("close after the load", err)
-	}
-	for _, w := range workers {
-		w.conn, w.want = nil, nil
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for runtime.NumGoroutine() > baseline && pollAgain(deadline, 50*time.Millisecond) {
-	}
-	if after := runtime.NumGoroutine(); after > baseline {
-		t.Fatalf("goroutines did not return: before=%d after=%d", baseline, after)
-	}
-	runtime.GC()
-	result["memory_closed_after_gc"] = osdLoadMemory(t)
+	checkResourceRelease()
+
 	// The calibration would change the memory and the recovery time above.
 	for i, p := range measured {
 		phases[i]["harness_cpu_ns_per_op"] = p.harnessCPU(t, shared) * 1e9

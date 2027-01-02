@@ -146,9 +146,9 @@ func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T
 			ops  []readCompoundOp
 			code int32
 		}{
-			{"read-read", []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}, 0},
-			{"assert-read-cmpext", []readCompoundOp{rcAssert(model.version), rcRead(0, uint64(size)), rcCmpExt(uint64(chunk), model.data[chunk:chunk+16])}, 0},
-			{"read-cmpxattr-true", []readCompoundOp{rcRead(uint64(chunk), uint64(chunk)), rcCmpXattr("a", osd.XattrEqual, []byte("alpha"))}, 1},
+			{name: "read-read", ops: []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}, code: 0},
+			{name: "assert-read-cmpext", ops: []readCompoundOp{rcAssert(model.version), rcRead(0, uint64(size)), rcCmpExt(uint64(chunk), model.data[chunk:chunk+16])}, code: 0},
+			{name: "read-cmpxattr-true", ops: []readCompoundOp{rcRead(uint64(chunk), uint64(chunk)), rcCmpXattr("a", osd.XattrEqual, []byte("alpha"))}, code: 1},
 		} {
 			reply, err := o.Request(ctx, r.request(shardNow, opsOf(tc.ops)...))
 			native := nativeReadCompoundRun(t, ctx, 1, shardName, tc.ops)

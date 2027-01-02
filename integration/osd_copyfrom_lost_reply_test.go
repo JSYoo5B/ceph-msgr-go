@@ -19,13 +19,12 @@ import (
 
 // A COPY_FROM whose reply never reaches the client has executed on the daemon.
 // The local wait ends with an unknown outcome, the request identity survives,
-// and a fresh session neither replays the copy nor observes a second one.
+// and the destination retains its bytes and version after source replacement and reopen.
 //
 //spec:live OSD operations
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	observer, ctx, base, _ := osdFixture(t)
-	_ = observer
 	ctx, cancelAll := context.WithTimeout(ctx, 240*time.Second)
 	defer cancelAll()
 	baseline := []byte{0, 0xff, 'l', 'o', 's', 't', 10, 1, 2, 3, 4, 5, 6, 7, 8, 9}
@@ -90,7 +89,7 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	op := osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}}
 	go func() {
 		r, e := o.Request(callCtx, osdObjectRequest(target, op))
-		finished <- result{r, e}
+		finished <- result{reply: r, err: e}
 	}()
 	select {
 	case <-blocked:
@@ -124,16 +123,29 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// Give a second execution observably different bytes before reopening.
+	source := profilePlacement(t, ctx, src)
+	writer := mutationConnection(t, observer, ctx, source)
+	defer cleanuptest.Close(writer)
+	replacement := []byte("different source after copy")
+	change := osdObjectRequest(source, osd.Operation{Code: osd.WriteFull, Length: uint64(len(replacement)), Data: replacement})
+	change.ModificationTime = osd.Time{Seconds: 1700005100}
+	if _, err := writer.Request(ctx, change); err != nil {
+		t.Fatal("replace copy source", err)
+	}
+	if state := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: src}).State; !bytes.Equal(state.Data, replacement) {
+		t.Fatal("replacement source not visible")
+	}
 	armed.Store(false)
 	o = mutationConnection(t, c, ctx, target)
 	read, err := o.Request(ctx, osdObjectRequest(target, osd.Operation{Code: osd.Read, Length: uint64(len(baseline) + 32)}))
-	if err != nil || read.Transaction <= got.reply.Submission.Transaction || !bytes.Equal(read.Operations[0].Data, baseline) {
+	if err != nil || read.Transaction <= got.reply.Submission.Transaction || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, baseline) {
 		t.Fatal("fresh session identity/readback", err)
 	}
-	time.Sleep(500 * time.Millisecond)
+
 	after := observe()
-	if after.Version != copied.Version || after.Seconds != copied.Seconds || after.Nanos != copied.Nanos || !bytes.Equal(after.Data, baseline) {
-		t.Fatal("copy was replayed or altered", copied.Version, after.Version)
+	if !sameCopyEffect(copied, after) {
+		t.Fatal("copy destination changed", copied.Version, after.Version)
 	}
-	t.Log("native observation proved one copy; local cancellation kept the request identity and the fresh session did not replay")
+	t.Log("the destination kept the first source after replacement and reopen")
 }

@@ -149,7 +149,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 				FixtureBefore, FixtureAfter mutationSnapshot
 				Cleanup                     omapWriteReceipt `json:"cleanup"`
 				Cleaned                     bool             `json:"cleaned"`
-			}{nativeProfile().OSDProfile, "native C mirror reconstructs write part only; earlier mixed READ is compared with independently observed committed bytes; different objects' versions are never equated", evidence, fixtureBefore, fixtureAfter, cleanupReceipt, cleaned})
+			}{Profile: nativeProfile().OSDProfile, Scope: "native C mirror reconstructs write part only; earlier mixed READ is compared with independently observed committed bytes; different objects' versions are never equated", Cases: evidence, FixtureBefore: fixtureBefore, FixtureAfter: fixtureAfter, Cleanup: cleanupReceipt, Cleaned: cleaned})
 			if err == nil && len(data) <= 512<<10 {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-reply-v8-results.json"), data)
 			} else if err == nil {
@@ -162,7 +162,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		if prepared {
 			cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			cleanupReceipt = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{})
+			cleanupReceipt = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{})
 			cleaned = cleanupReceipt.Cleanup.Removed
 			if !cleaned {
 				t.Error("native v8 reply owned head cleanup incomplete")
@@ -173,14 +173,14 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 			}
 		}
 	})
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: seed, Reserve: 8})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: seed, Reserve: 8})
 	prepared = true
 	if len(owned.Objects) != 9 || owned.SeedCode == nil || *owned.SeedCode != 0 {
 		t.Fatal("native v8 reply UUID ownership seed differs", owned)
 	}
 	name := owned.Objects[0]
 	observe := func() omapWriteReceipt {
-		return replicatedPGOwned(t, ctx, base, "observe", omapWriteInput{Object: name, InventoryKeys: keys, ObjectInfo: decode})
+		return nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: name, InventoryKeys: keys, ObjectInfo: decode})
 	}
 	native := replicatedPGNative(t, ctx, name)
 	route := native.Placement
@@ -200,7 +200,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		if hint {
 			ops = append(ops, omapWriteAction{Op: "allochint", Flags: uint32(osd.FailOK), ObjectSize: 1 << 20, WriteSize: 4096, HintFlags: uint32(osd.AllocHintSequentialWrite | osd.AllocHintCompressible)})
 		}
-		r := replicatedPGOwned(t, ctx, base, "compare", omapWriteInput{Seed: seed, Operations: ops, MTime: &omapWriteMTime{Seconds: stamp.Seconds, Nanos: stamp.Nanoseconds}, InventoryKeys: keys, ObjectInfo: decode})
+		r := nativeOmapWrite(t, ctx, base, "compare", omapWriteInput{Seed: seed, Operations: ops, MTime: &omapWriteMTime{Seconds: stamp.Seconds, Nanos: stamp.Nanoseconds}, InventoryKeys: keys, ObjectInfo: decode})
 		if !r.Cleanup.Mirror || r.Aggregate == nil || len(r.Prvals) != 1 || r.Prvals[0].Index != 0 || r.Prvals[0].Prval != -125 || r.Object == name {
 			t.Fatal("independent distinct native write-part mirror missing", r)
 		}

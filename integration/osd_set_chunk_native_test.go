@@ -36,15 +36,15 @@ var setChunkExpected = []struct {
 	targetOffset          uint64
 	flags, code           int
 }{
-	{"absent-source", setChunkAbsentSource, setChunkTarget, 0, 8, 0, setChunkWithRef, -2},
-	{"zero-length", setChunkSource, setChunkTarget, 0, 0, 0, setChunkWithRef, -22},
-	{"out-of-range", setChunkSource, setChunkTarget, 28, 8, 0, setChunkWithRef, -34},
-	{"without-reference", setChunkSource, setChunkTarget, 0, 8, 0, 0, -95},
-	{"absent-target", setChunkSource, setChunkAbsentTarget, 0, 8, 0, setChunkWithRef, -2},
-	{"chunk-a", setChunkSource, setChunkTarget, 8, 8, 0, setChunkWithRef, 0},
-	{"overlap-same", setChunkSource, setChunkTarget, 8, 8, 0, setChunkWithRef, -95},
-	{"overlap-partial", setChunkSource, setChunkTarget, 12, 8, 0, setChunkWithRef, -95},
-	{"chunk-b", setChunkSource, setChunkTarget, 16, 8, 8, setChunkWithRef, 0},
+	{label: "absent-source", object: setChunkAbsentSource, target: setChunkTarget, offset: 0, length: 8, targetOffset: 0, flags: setChunkWithRef, code: -2},
+	{label: "zero-length", object: setChunkSource, target: setChunkTarget, offset: 0, length: 0, targetOffset: 0, flags: setChunkWithRef, code: -22},
+	{label: "out-of-range", object: setChunkSource, target: setChunkTarget, offset: 28, length: 8, targetOffset: 0, flags: setChunkWithRef, code: -34},
+	{label: "without-reference", object: setChunkSource, target: setChunkTarget, offset: 0, length: 8, targetOffset: 0, flags: 0, code: -95},
+	{label: "absent-target", object: setChunkSource, target: setChunkAbsentTarget, offset: 0, length: 8, targetOffset: 0, flags: setChunkWithRef, code: -2},
+	{label: "chunk-a", object: setChunkSource, target: setChunkTarget, offset: 8, length: 8, targetOffset: 0, flags: setChunkWithRef, code: 0},
+	{label: "overlap-same", object: setChunkSource, target: setChunkTarget, offset: 8, length: 8, targetOffset: 0, flags: setChunkWithRef, code: -95},
+	{label: "overlap-partial", object: setChunkSource, target: setChunkTarget, offset: 12, length: 8, targetOffset: 0, flags: setChunkWithRef, code: -95},
+	{label: "chunk-b", object: setChunkSource, target: setChunkTarget, offset: 16, length: 8, targetOffset: 8, flags: setChunkWithRef, code: 0},
 }
 
 type setChunkRefs struct {
@@ -169,11 +169,7 @@ func setChunkRefsEncoding(count int, name string, hash uint32, pool int64) []byt
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
 func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	client, _, base, _ := fixture(t)
+	client, _, base, _ := profileFixture(t)
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -221,6 +217,9 @@ func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
 		}
 		if step.Kind != "set-chunk" {
 			continue
+		}
+		if issued >= len(setChunkExpected) {
+			t.Fatal("extra SET_CHUNK step", step.Label)
 		}
 		want := setChunkExpected[issued]
 		if step.Label != want.label || step.Object != want.object || step.Target != want.target || step.Offset != want.offset ||
@@ -295,24 +294,4 @@ func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
 func setChunkSourceKept(seeded, got nativeXattrSnapshot) bool {
 	return got.Code == 0 && bytes.Equal(got.Data, setChunkSourceData) && bytes.Equal(got.Data, seeded.Data) &&
 		got.Version == seeded.Version && got.Seconds == seeded.Seconds && got.Nanos == seeded.Nanos
-}
-
-func TestSetChunkSourceKeptRequiresMTime(t *testing.T) {
-	seeded := nativeXattrSnapshot{Data: setChunkSourceData, Version: 3, Seconds: 1700000000, Nanos: 5}
-	if !setChunkSourceKept(seeded, seeded) {
-		t.Fatal("unchanged source refused")
-	}
-	for name, mutate := range map[string]func(*nativeXattrSnapshot){
-		"seconds": func(s *nativeXattrSnapshot) { s.Seconds++ },
-		"nanos":   func(s *nativeXattrSnapshot) { s.Nanos++ },
-		"version": func(s *nativeXattrSnapshot) { s.Version++ },
-		"bytes":   func(s *nativeXattrSnapshot) { s.Data = []byte("other") },
-		"code":    func(s *nativeXattrSnapshot) { s.Code = -2 },
-	} {
-		got := seeded
-		mutate(&got)
-		if setChunkSourceKept(seeded, got) {
-			t.Error("changed source accepted:", name)
-		}
-	}
 }

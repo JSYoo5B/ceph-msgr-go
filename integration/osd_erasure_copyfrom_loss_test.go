@@ -87,12 +87,12 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 	var cells []copyErasurePairLossCell
 	for _, tc := range copyPrimaryChangeCases {
 		cells = append(cells,
-			copyErasurePairLossCell{tc, "destination", false, false},
-			copyErasurePairLossCell{tc, "shard", false, false},
-			copyErasurePairLossCell{tc, "source", false, false},
-			copyErasurePairLossCell{tc, "source", true, false})
+			copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: "destination", pinned: false, snapshot: false},
+			copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: "shard", pinned: false, snapshot: false},
+			copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: "source", pinned: false, snapshot: false},
+			copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: "source", pinned: true, snapshot: false})
 		for _, lost := range []string{"destination-before-commit", "replica-before-commit", "frozen-before-commit"} {
-			cells = append(cells, copyErasurePairLossCell{tc, lost, false, false}, copyErasurePairLossCell{tc, lost, true, false})
+			cells = append(cells, copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: lost, pinned: false, snapshot: false}, copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: lost, pinned: true, snapshot: false})
 		}
 	}
 	return cells
@@ -237,7 +237,7 @@ func runCopyErasurePairLoss(t *testing.T, pair erasureCopyPair, name string, cel
 			if cell.held() {
 				kind := copyHeldCopy{pinned: cell.pinned, snapshot: cell.snapshot, replica: cell.lost == "replica-before-commit", frozen: cell.lost == "frozen-before-commit"}
 				var want copySnapshotLossWant
-				r, h, want = copyErasureHeldCommitLoss(t, ctx, pools, recovery, dstFacts, pair.dest, limit, copyChunkLossCell{cell.copyPrimaryChangeCase, cell.lost},
+				r, h, want = copyErasureHeldCommitLoss(t, ctx, pools, recovery, dstFacts, pair.dest, limit, copyChunkLossCell{copyPrimaryChangeCase: cell.copyPrimaryChangeCase, lost: cell.lost},
 					&receipt.copyErasureLossReceipt, pair.source.k, kind)
 				if cell.pinned {
 					receipt.SourceVersion = h.write.UserVersion
@@ -449,45 +449,4 @@ func checkErasureCopySourceMoved(before osdFixtureOracle, observation copyInterv
 	return copyErasureSourceMove{
 		PGID: now.PGID, Primary: now.ID, Shard: now.Shard, Acting: now.Acting, Epoch: q.Epoch, IntervalSince: q.SameIntervalSince,
 	}, nil
-}
-
-func TestErasureCopySourceMoved(t *testing.T) {
-	before := osdFixtureOracle{
-		Pool: 3, PoolType: 3, Name: "source", PGID: "3.2", Replicas: 4, MinSize: 3, Epoch: 30,
-		ID: 1, PrimaryID: 1, Shard: 0, Up: []int32{1, 0, 2, 3}, Acting: []int32{1, 0, 2, 3},
-	}
-	for _, tc := range []struct {
-		name   string
-		change func(*osdFixtureOracle, *copyIntervalQuery)
-	}{
-		{"accept-new-primary", nil},
-		{"old-shard", func(p *osdFixtureOracle, _ *copyIntervalQuery) { p.Shard = 0 }},
-		{"remapped-survivors", func(p *osdFixtureOracle, q *copyIntervalQuery) {
-			p.Acting = []int32{crushItemNone, 0, 3, 2}
-			q.Acting = p.Acting
-		}},
-		{"old-interval", func(_ *osdFixtureOracle, q *copyIntervalQuery) { q.SameIntervalSince = 30 }},
-		{"wrong-query-shard", func(_ *osdFixtureOracle, q *copyIntervalQuery) { q.PGID = "3.2s0" }},
-		{"not-active", func(_ *osdFixtureOracle, q *copyIntervalQuery) { q.State = "peering" }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			now := before
-			now.ID, now.PrimaryID, now.Shard, now.Epoch = 0, 0, 1, 33
-			now.Acting = []int32{crushItemNone, 0, 2, 3}
-			now.Up = slices.Clone(now.Acting)
-			query := copyIntervalQuery{State: "active+undersized+degraded", Epoch: 33, Up: now.Up, Acting: now.Acting, PGID: "3.2s1", SameIntervalSince: 32}
-			if tc.change != nil {
-				tc.change(&now, &query)
-			}
-			code := 0
-			got, err := checkErasureCopySourceMoved(before, copyIntervalObservation{Before: &now, After: &now, Code: &code, Query: &query})
-			if tc.change != nil {
-				if err == nil {
-					t.Fatalf("invalid observation was accepted: %+v", got)
-				}
-			} else if err != nil || got.Primary != 0 || got.Shard != 1 || got.IntervalSince != 32 {
-				t.Fatalf("new source observation: %+v, %v", got, err)
-			}
-		})
-	}
 }

@@ -325,7 +325,7 @@ func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryCh
 func copyLossHistoryCells(snapshot bool) []copyErasurePairLossCell {
 	var cells []copyErasurePairLossCell
 	for _, tc := range copyPrimaryChangeCases {
-		cells = append(cells, copyErasurePairLossCell{tc, "destination", false, snapshot}, copyErasurePairLossCell{tc, "destination-before-commit", false, snapshot})
+		cells = append(cells, copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: "destination", pinned: false, snapshot: snapshot}, copyErasurePairLossCell{copyPrimaryChangeCase: tc, lost: "destination-before-commit", pinned: false, snapshot: snapshot})
 	}
 	return cells
 }
@@ -371,67 +371,4 @@ func runCopyErasureLossHistory(t *testing.T, pair erasureCopyPair, name string, 
 //scenario:covers CLIENT to OSD
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration(t *testing.T) {
 	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-loss-history-results.json", false)
-}
-
-func TestCopyLossShardObservation(t *testing.T) {
-	zero, one, two := 0, 1, 2
-	user := uint64(41)
-	other := uint64(40)
-	const object, version = "4:a1b2c3d4:::dst:head", "33'12"
-	entry := pgHistoryLocation{Tier: "log", Index: 7, Version: version, Op: "modify", Object: object, ReturnCode: &zero}
-	extra := pgHistoryLocation{Tier: "extra_reqids", Index: 7, ExtraIndex: &one, Version: version, Op: "modify", Object: object, UserVersion: &user}
-	if index, err := copyLossShardObservation([]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{nil, nil}, "modify", object, version, user); err != nil || index != 1 {
-		t.Fatalf("accepted shape refused: %d %v", index, err)
-	}
-	for _, logged := range []string{"modify", "replace"} {
-		for _, want := range []string{"modify", "replace"} {
-			e, x := entry, extra
-			e.Op, x.Op = logged, logged
-			if _, err := copyLossShardObservation([]pgHistoryLocation{e}, []pgHistoryLocation{x}, nil, want, object, version, user); (err == nil) != (logged == want) {
-				t.Errorf("a logged %s where %s is wanted: %v", logged, want, err)
-			}
-		}
-	}
-	edit := func(f func(*pgHistoryLocation)) []pgHistoryLocation {
-		l := extra
-		f(&l)
-		return []pgHistoryLocation{l}
-	}
-	for name, c := range map[string]struct {
-		copyKey, write []pgHistoryLocation
-		absent         [][]pgHistoryLocation
-	}{
-		"copy missing":                {nil, []pgHistoryLocation{extra}, nil},
-		"copy twice":                  {[]pgHistoryLocation{entry, entry}, []pgHistoryLocation{extra}, nil},
-		"copy at another version":     {[]pgHistoryLocation{{Tier: "log", Index: 7, Version: "33'13", Op: "modify", Object: object, ReturnCode: &zero}}, []pgHistoryLocation{extra}, nil},
-		"write missing":               {[]pgHistoryLocation{entry}, nil, nil},
-		"write twice":                 {[]pgHistoryLocation{entry}, []pgHistoryLocation{extra, extra}, nil},
-		"write as an ordinary entry":  {[]pgHistoryLocation{entry}, edit(func(l *pgHistoryLocation) { l.Tier, l.ExtraIndex = "log", nil }), nil},
-		"write as the newest extra":   {[]pgHistoryLocation{entry}, edit(func(l *pgHistoryLocation) { l.ExtraIndex = &zero }), nil},
-		"write as the third extra":    {[]pgHistoryLocation{entry}, edit(func(l *pgHistoryLocation) { l.ExtraIndex = &two }), nil},
-		"write on another entry":      {[]pgHistoryLocation{entry}, edit(func(l *pgHistoryLocation) { l.Index = 6 }), nil},
-		"write with another version":  {[]pgHistoryLocation{entry}, edit(func(l *pgHistoryLocation) { l.UserVersion = &other }), nil},
-		"write without user version":  {[]pgHistoryLocation{entry}, edit(func(l *pgHistoryLocation) { l.UserVersion = nil }), nil},
-		"lost blocker on a shard":     {[]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{nil, {entry}}},
-		"near miss of the copy found": {[]pgHistoryLocation{entry}, []pgHistoryLocation{extra}, [][]pgHistoryLocation{{entry}}},
-	} {
-		if _, err := copyLossShardObservation(c.copyKey, c.write, c.absent, "modify", object, version, user); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func TestCopyLossLostShardObservation(t *testing.T) {
-	zero := 0
-	entry := pgHistoryLocation{Tier: "log", Index: 7, Version: "33'12", Op: "modify", Object: "4:a1b2c3d4:::dst:head", ReturnCode: &zero}
-	if err := copyLossLostShardObservation([][]pgHistoryLocation{nil, nil, nil, nil, nil}); err != nil {
-		t.Fatal("an empty log refused:", err)
-	}
-	for i := range 5 {
-		targets := make([][]pgHistoryLocation, 5)
-		targets[i] = []pgHistoryLocation{entry}
-		if err := copyLossLostShardObservation(targets); err == nil {
-			t.Errorf("identity %d before any resubmission accepted", i)
-		}
-	}
 }

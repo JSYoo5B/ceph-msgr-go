@@ -169,47 +169,47 @@ func TestReadCompoundVerdictRefusesEachDifference(t *testing.T) {
 		edit   func(*rcVerdictCase)
 		reason string
 	}{
-		"go-aggregate":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Code = -34 }, "aggregate"},
-		"native-aggregate":     {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Aggregate = 0 }, "aggregate"},
-		"unknown-outcome":      {rcVerdictGuarded, func(c *rcVerdictCase) { c.err = &messenger.OutcomeUnknownError{Cause: errors.New("lost")} }, "known server code"},
-		"no-error":             {rcVerdictGuarded, func(c *rcVerdictCase) { c.err = nil }, "known server code"},
-		"other-object":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Object = "p" }, "identity"},
-		"resent":               {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.RetryAttempt = 1 }, "attempt"},
-		"other-transaction":    {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Transaction = 6 }, "identity"},
-		"go-op-order":          {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[1].Code = osd.Read }, "op 1 identity"},
-		"native-op-order":      {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[2].Op = "stat" }, "op 2 identity"},
-		"earlier-result":       {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[1].Result = -2 }, "op 1 result"},
-		"earlier-native-prval": {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[0].Prval = rcPrval(-5) }, "op 0 result"},
-		"failing-result":       {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[3].Result = -34 }, "op 3 result"},
-		"failing-native-prval": {rcVerdictOmapCall, func(c *rcVerdictCase) { c.native.Native.Operations[3].Prval = rcPrval(0) }, "op 3 result"},
-		"failing-output":       {rcVerdictOmapCall, func(c *rcVerdictCase) { c.reply.Operations[3].PayloadLength, c.reply.Operations[3].Data = 1, []byte{1} }, "failing op 3"},
-		"later-result":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[4].Result = 4 }, "op 4 after the failure"},
-		"later-output": {rcVerdictGuarded, func(c *rcVerdictCase) {
+		"go-aggregate":         {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Code = -34 }, reason: "aggregate"},
+		"native-aggregate":     {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Aggregate = 0 }, reason: "aggregate"},
+		"unknown-outcome":      {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.err = &messenger.OutcomeUnknownError{Cause: errors.New("lost")} }, reason: "known server code"},
+		"no-error":             {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.err = nil }, reason: "known server code"},
+		"other-object":         {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Object = "p" }, reason: "identity"},
+		"resent":               {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.RetryAttempt = 1 }, reason: "attempt"},
+		"other-transaction":    {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Transaction = 6 }, reason: "identity"},
+		"go-op-order":          {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Operations[1].Code = osd.Read }, reason: "op 1 identity"},
+		"native-op-order":      {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Operations[2].Op = "stat" }, reason: "op 2 identity"},
+		"earlier-result":       {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Operations[1].Result = -2 }, reason: "op 1 result"},
+		"earlier-native-prval": {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Operations[0].Prval = rcPrval(-5) }, reason: "op 0 result"},
+		"failing-result":       {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Operations[3].Result = -34 }, reason: "op 3 result"},
+		"failing-native-prval": {base: rcVerdictOmapCall, edit: func(c *rcVerdictCase) { c.native.Native.Operations[3].Prval = rcPrval(0) }, reason: "op 3 result"},
+		"failing-output":       {base: rcVerdictOmapCall, edit: func(c *rcVerdictCase) { c.reply.Operations[3].PayloadLength, c.reply.Operations[3].Data = 1, []byte{1} }, reason: "failing op 3"},
+		"later-result":         {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Operations[4].Result = 4 }, reason: "op 4 after the failure"},
+		"later-output": {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) {
 			c.reply.Operations[4].PayloadLength, c.reply.Operations[4].Data = 4, []byte("4567")
-		}, "op 4 after the failure"},
-		"later-native-output": {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[4].Data = []byte("4567") }, "native op 4 after the failure"},
-		"read-bytes":          {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[0].Data = []byte("0124") }, "READ 0"},
-		"native-read-bytes":   {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[0].Data = []byte("0124") }, "READ 0"},
-		"read-length":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[0].Length = 3 }, "READ 0"},
-		"stat-mtime":          {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[1].Nanos = 6 }, "STAT 1"},
-		"stat-doubled": {rcVerdictGuarded, func(c *rcVerdictCase) {
+		}, reason: "op 4 after the failure"},
+		"later-native-output": {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Operations[4].Data = []byte("4567") }, reason: "native op 4 after the failure"},
+		"read-bytes":          {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Operations[0].Data = []byte("0124") }, reason: "READ 0"},
+		"native-read-bytes":   {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Operations[0].Data = []byte("0124") }, reason: "READ 0"},
+		"read-length":         {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.Operations[0].Length = 3 }, reason: "READ 0"},
+		"stat-mtime":          {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Operations[1].Nanos = 6 }, reason: "STAT 1"},
+		"stat-doubled": {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) {
 			op := &c.reply.Operations[1]
 			op.Data = append(bytes.Clone(op.Data), op.Data...)
-		}, "STAT 1"},
-		"xattr-value": {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[2].Attributes[0].Value = []byte("alphb") }, "GETXATTRS 2"},
-		"omap-entry": {rcVerdictOmapCall, func(c *rcVerdictCase) {
+		}, reason: "STAT 1"},
+		"xattr-value": {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.native.Native.Operations[2].Attributes[0].Value = []byte("alphb") }, reason: "GETXATTRS 2"},
+		"omap-entry": {base: rcVerdictOmapCall, edit: func(c *rcVerdictCase) {
 			c.native.Native.Operations[0].Entries = c.native.Native.Operations[0].Entries[:1]
-		}, "OMAP page 0"},
-		"omap-more":          {rcVerdictOmapCall, func(c *rcVerdictCase) { more := true; c.native.Native.Operations[0].More = &more }, "OMAP page 0"},
-		"call-output":        {rcVerdictOmapCall, func(c *rcVerdictCase) { c.reply.Operations[2].Data = append(rcHello("x"), rcHello("x")...) }, "CALL 2"},
-		"native-call-output": {rcVerdictOmapCall, func(c *rcVerdictCase) { c.native.Native.Operations[2].Output = rcHello("y") }, "CALL 2"},
-		"raw-partition":      {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.RawData = append(c.reply.RawData, 0) }, "partition"},
-		"native-unfilled-stat": {rcVerdictGuarded, func(c *rcVerdictCase) {
+		}, reason: "OMAP page 0"},
+		"omap-more":          {base: rcVerdictOmapCall, edit: func(c *rcVerdictCase) { more := true; c.native.Native.Operations[0].More = &more }, reason: "OMAP page 0"},
+		"call-output":        {base: rcVerdictOmapCall, edit: func(c *rcVerdictCase) { c.reply.Operations[2].Data = append(rcHello("x"), rcHello("x")...) }, reason: "CALL 2"},
+		"native-call-output": {base: rcVerdictOmapCall, edit: func(c *rcVerdictCase) { c.native.Native.Operations[2].Output = rcHello("y") }, reason: "CALL 2"},
+		"raw-partition":      {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) { c.reply.RawData = append(c.reply.RawData, 0) }, reason: "partition"},
+		"native-unfilled-stat": {base: rcVerdictGuarded, edit: func(c *rcVerdictCase) {
 			c.native.Native.Operations[1] = nativeReadCompoundOutput{Op: "stat", PrvalAvailable: true, Prval: rcPrval(0), Unchanged: true}
-		}, "STAT 1"},
+		}, reason: "STAT 1"},
 
-		"carried-where-cleared": {func() rcVerdictCase { return rcVerdictCarried(false) }, func(c *rcVerdictCase) { c.model.valuesClear = true }, "op 1 result"},
-		"cleared-where-carried": {func() rcVerdictCase { return rcVerdictCarried(true) }, func(c *rcVerdictCase) { c.model.valuesClear = false }, "op 1 result"},
+		"carried-where-cleared": {base: func() rcVerdictCase { return rcVerdictCarried(false) }, edit: func(c *rcVerdictCase) { c.model.valuesClear = true }, reason: "op 1 result"},
+		"cleared-where-carried": {base: func() rcVerdictCase { return rcVerdictCarried(true) }, edit: func(c *rcVerdictCase) { c.model.valuesClear = false }, reason: "op 1 result"},
 	}
 	for name, m := range mutations {
 		c := m.base().clone()

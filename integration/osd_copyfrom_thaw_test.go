@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,45 +32,66 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 			defer cancel()
 			// request waits for the one pending envelope of action and
 			// returns its fields; the loop only yields to the publisher.
-			request := func(action string) []string {
-				t.Helper()
+			readRequest := func(action string) ([]string, error) {
 				for {
 					paths, err := filepath.Glob(filepath.Join(dir, action+".*.request"))
 					if err == nil && len(paths) == 1 {
 						data, err := os.ReadFile(paths[0])
 						if err != nil {
-							t.Fatal(err)
+							return nil, err
 						}
 						if err := os.Remove(paths[0]); err != nil {
-							t.Fatal(err)
+							return nil, err
 						}
-						return strings.Fields(string(data))
+						return strings.Fields(string(data)), nil
 					}
 					if err != nil || len(paths) > 1 || parent.Err() != nil {
-						t.Fatalf("waiting for %s: %v %v %v", action, paths, err, parent.Err())
+						return nil, fmt.Errorf("waiting for %s: %v %v %v", action, paths, err, parent.Err())
 					}
 					time.Sleep(time.Millisecond)
 				}
 			}
-			record := func(fields []string, state, reason string) {
+			request := func(action string) []string {
 				t.Helper()
-				data, _ := json.Marshal(testcluster.DaemonLeaseRecord{Lease: fields[1], Daemon: "osd.2", State: state, Reason: reason, PausedAt: 1, EndedAt: 2, Deadline: 3})
-				if err := publishLeaseAck(dir, "daemon-lease-"+state+"."+fields[1], data, nil); err != nil {
-					t.Fatal(err)
+				fields, err := readRequest(action)
+				if err != nil || len(fields) == 0 || action == "end-daemon-lease" && len(fields) < 3 {
+					t.Fatal("lease request", action, fields, err)
 				}
+				return fields
+			}
+			record := func(fields []string, state, reason string) error {
+				if len(fields) < 2 {
+					return fmt.Errorf("missing lease id: %v", fields)
+				}
+
+				data, _ := json.Marshal(testcluster.DaemonLeaseRecord{Lease: fields[1], Daemon: "osd.2", State: state, Reason: reason, PausedAt: 1, EndedAt: 2, Deadline: 3})
+				return publishLeaseAck(dir, "daemon-lease-"+state+"."+fields[1], data, nil)
 			}
 			deadline, _ := parent.Deadline()
 			if stage == "no acknowledgement" {
 				deadline = time.Now().Add(300 * time.Millisecond)
 			}
-			paused := make(chan []string, 1)
+			type pauseResult struct {
+				fields []string
+				err    error
+			}
+			paused := make(chan pauseResult, 1)
 			go func() {
-				pause := request("pause-daemon")
-				record(pause, testcluster.DaemonLeasePaused, "")
-				paused <- pause
+				fields, err := readRequest("pause-daemon")
+				if err == nil {
+					err = record(fields, testcluster.DaemonLeasePaused, "")
+				}
+				paused <- pauseResult{fields: fields, err: err}
+				if err != nil {
+					cancel()
+				}
 			}()
 			r.freeze(t, parent, 2, deadline)
-			pause := <-paused
+			result := <-paused
+			if result.err != nil {
+				t.Fatal(result.err)
+			}
+			pause := result.fields
 			if len(pause) != 5 || pause[2] != "osd" || pause[3] != "2" || pause[4] != strconv.FormatInt(deadline.UnixNano(), 10) {
 				t.Fatal("pause request", pause)
 			}
@@ -81,13 +103,17 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 			}
 			switch stage {
 			case "resumed":
-				record(end, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseResumed)
+				if err := record(end, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseResumed); err != nil {
+					t.Fatal(err)
+				}
 				if err := <-thawed; err != nil || r.frozen[2] {
 					t.Fatal("a resumed replica was not thawed", err, r.frozen)
 				}
 				return
 			case "expired first":
-				record(end, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseExpired)
+				if err := record(end, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseExpired); err != nil {
+					t.Fatal(err)
+				}
 				var ended *testcluster.DaemonLeaseEndedError
 				if err := <-thawed; !errors.As(err, &ended) || !r.frozen[2] {
 					t.Fatal("a thaw after the fixture's expiry was accepted", err, r.frozen)
@@ -112,9 +138,15 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 					t.Fatal("the recovery killed the replica before its lease ended", err)
 				default:
 				}
-				record(again, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseResumed)
+
+				if err := record(again, testcluster.DaemonLeaseEnded, testcluster.DaemonLeaseResumed); err != nil {
+					t.Fatal(err)
+				}
 			}
 			kill := request("kill-osd")
+			if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-crash-state.json"), []byte(`{"daemon":"osd.2","id":"fixture","exit_code":137,"oom_killed":false}`)); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(dir, "osd-kill."+kill[0]), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}

@@ -557,6 +557,11 @@ ticket checks. Other patches rely on comparison unless tested separately.
 The reference is Ceph
 `v20.2.6` at `93037348b1a1afd7601232d52dd4748e7f9c75f5`.
 
+WRITESAME, U64 CMPXATTR, sparse reads of heads and snapshots and snapshot
+MAPEXT have Go checks on every supported family. Independent C++ client
+comparison covers only the reference release. Other releases record the
+omission and retain the Go checks against the fixture data.
+
 Stored vectors and captures apply to the patch that produced them.
 Tentacle v20.2.6 requires explicit service ticket caps instead of the
 `allow_all` flag and checks the reserved UID and ticket and key timestamps.

@@ -165,7 +165,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			t.Error("bounded OSD command evidence", err)
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, "osd-command-results.json"), data, 0644); err != nil {
+		if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-command-results.json"), data); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -193,12 +193,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		name, command string
 		input         []byte
 	}{
-		{"version", `{"prefix":"version"}`, nil},
-		{"version with bulk input", `{"prefix":"version"}`, bulk},
-		{"config get", `{"prefix":"config get","var":"osd_max_write_op_reply_len","format":"json"}`, nil},
-		{"command descriptions", `{"prefix":"get_command_descriptions"}`, nil},
-		{"unknown prefix", `{"prefix":"no such ceph-msgr-go command"}`, nil},
-		{"invalid arguments", `{"prefix":"config get"}`, nil},
+		{name: "version", command: `{"prefix":"version"}`, input: nil},
+		{name: "version with bulk input", command: `{"prefix":"version"}`, input: bulk},
+		{name: "config get", command: `{"prefix":"config get","var":"osd_max_write_op_reply_len","format":"json"}`, input: nil},
+		{name: "command descriptions", command: `{"prefix":"get_command_descriptions"}`, input: nil},
+		{name: "unknown prefix", command: `{"prefix":"no such ceph-msgr-go command"}`, input: nil},
+		{name: "invalid arguments", command: `{"prefix":"config get"}`, input: nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { exact(t, tc.name, o, "test", primary, tc.command, tc.input) })
 		if t.Failed() {
@@ -253,10 +253,10 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			target  osd.Target
 			refused func(error) bool
 		}{
-			{"another OSD ID", osd.Target{ID: primary + 1, Address: base.Address}, func(err error) bool {
+			{name: "another OSD ID", target: osd.Target{ID: primary + 1, Address: base.Address}, refused: func(err error) bool {
 				return errors.Is(err, messenger.ErrPeerIdentity)
 			}},
-			{"another incarnation", osd.Target{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
+			{name: "another incarnation", target: osd.Target{ID: primary, Address: otherIncarnation(t, base.Address)}, refused: func(error) bool { return true }},
 		} {
 			connection, err := osd.Open(ctx, probe, tc.target)
 			if err == nil {
@@ -447,12 +447,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					finished := make(chan outcome, 1)
 					go func() {
 						result, err := call(wait, handle, 40<<10)
-						finished <- outcome{result, err}
+						finished <- outcome{result: result, err: err}
 					}()
 					for _, signal := range []struct {
 						name string
 						done <-chan struct{}
-					}{{"issued", hold.bound}, {"returned from its local write", hold.wrote}, {"followed by withheld received bytes", hold.received}} {
+					}{{name: "issued", done: hold.bound}, {name: "returned from its local write", done: hold.wrote}, {name: "followed by withheld received bytes", done: hold.received}} {
 						select {
 						case <-signal.done:
 						case got := <-finished:

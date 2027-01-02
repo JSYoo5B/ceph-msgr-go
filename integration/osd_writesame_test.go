@@ -90,19 +90,12 @@ func nativeWriteSame(t *testing.T, ctx context.Context, input writeSameNativeInp
 //
 // Every successful mutation requires ONDISK, a server completion report only
 // (MemStore has no restart persistence). Native per-op WRITESAME results are
-// not available and are not invented. Not verified: v8 profiles, EC and power
-// loss.
+// not available and are not invented. Not verified: EC and power loss.
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDWriteSameIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_NATIVE_WRITESAME_ORACLE") != "1" {
-		t.Skip("requires staged pinned public C++ WRITESAME oracle")
-	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	compare := cppComparison(t, "CEPH_MSGR_NATIVE_WRITESAME_ORACLE")
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 360*time.Second)
 	defer cancel()
 	prepared := false
@@ -153,14 +146,14 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 		{name: "truncate sequence clips partial range", action: "plain", offset: 3, length: 12, pattern: []byte{0, 255, 'x'}, exists: true, clip: true},
 	}
 	type evidence struct {
-		Name        string                 `json:"name"`
-		Input       writeSameNativeInput   `json:"input"`
-		Seed        writeSameNativeReceipt `json:"seed"`
-		Preparation []osd.Reply            `json:"go_truncate_preparation,omitempty"`
-		Native      writeSameNativeReceipt `json:"native"`
-		Go          osd.Reply              `json:"go_reply"`
-		GoError     string                 `json:"go_error,omitempty"`
-		After       writeSameNativeReceipt `json:"after"`
+		Name        string                  `json:"name"`
+		Input       writeSameNativeInput    `json:"input"`
+		Seed        writeSameNativeReceipt  `json:"seed"`
+		Preparation []osd.Reply             `json:"go_truncate_preparation,omitempty"`
+		Native      *writeSameNativeReceipt `json:"native,omitempty"`
+		Go          osd.Reply               `json:"go_reply"`
+		GoError     string                  `json:"go_error,omitempty"`
+		After       writeSameNativeReceipt  `json:"after"`
 	}
 	var receipts []evidence
 	defer func() {
@@ -189,10 +182,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 				}
 				for _, target := range []osdFixtureOracle{route, mirrorRoute} {
 					op := osd.Operation{Code: osd.Truncate, Offset: 6, TruncateSize: 6, TruncateSequence: uint32(index + 2)}
-					req := osdObjectRequest(target, op)
-					if isReplicatedPGFixtureProfile() {
-						req = replicatedPGRequest(target, op)
-					}
+					req := profileRequest(target, op)
 					prepared, err := connection.Request(ctx, req)
 					receipts[index].Preparation = append(receipts[index].Preparation, prepared)
 					if err != nil {
@@ -214,7 +204,11 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			}
 			input.Phase = "execute"
 			receipts[index].Input = input
-			native := nativeWriteSame(t, ctx, input)
+			var native *writeSameNativeReceipt
+			if compare {
+				result := nativeWriteSame(t, ctx, input)
+				native = &result
+			}
 			receipts[index].Native = native
 			op := osd.Operation{Code: osd.WriteSame, Offset: tc.offset, Length: tc.length, Data: tc.pattern, Flags: osd.OperationFlags(tc.flags)}
 			ops := []osd.Operation{op}
@@ -239,10 +233,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 					aggregate = -27
 				}
 			}
-			request := osdObjectRequest(route, ops...)
-			if isReplicatedPGFixtureProfile() {
-				request = replicatedPGRequest(route, ops...)
-			}
+			request := profileRequest(route, ops...)
 			request.ModificationTime = osd.Time{Seconds: 1700000001}
 			if input.Snap > 0 {
 				request.SnapContext = osd.SnapContext{Sequence: input.Snap, Snapshots: []uint64{input.Snap}}
@@ -255,8 +246,8 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			input.Phase = "observe"
 			after := nativeWriteSame(t, ctx, input)
 			receipts[index].After = after
-			if native.Native.Code != aggregate || reply.Code != aggregate {
-				t.Fatal("independent native aggregate differs", native.Native.Code, reply.Code, aggregate, err)
+			if compare && native.Native.Code != aggregate || reply.Code != aggregate {
+				t.Fatal("independent native aggregate differs", native, reply.Code, aggregate, err)
 			}
 			if aggregate < 0 {
 				var server *osd.Error
@@ -282,24 +273,45 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			if aggregate >= 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("successful vector lacks ONDISK")
 			}
-			if !xattrSnapshotEqual(after.After, native.MirrorAfter, false) {
+			if compare && !xattrSnapshotEqual(after.After, native.MirrorAfter, false) {
 				t.Fatal("Go complete bytes/stat2/attrs differ from independent native", after.After, native.MirrorAfter)
 			}
-			if aggregate < 0 && (!xattrSnapshotEqual(after.After, seed.After, true) || !xattrSnapshotEqual(native.MirrorBefore, native.MirrorAfter, true)) {
+			if aggregate < 0 && (!xattrSnapshotEqual(after.After, seed.After, true) || compare && !xattrSnapshotEqual(native.MirrorBefore, native.MirrorAfter, true)) {
 				t.Fatal("failed vector committed staged pattern or metadata")
+			}
+			if aggregate >= 0 {
+				want := bytes.Clone(seed.After.Data)
+				if tc.length > 0 && tc.offset != 1<<32 {
+					end := tc.offset + tc.length
+					if tc.clip {
+						end = min(end, 6)
+					}
+					if end > uint64(len(want)) {
+						want = append(want, make([]byte, end-uint64(len(want)))...)
+					}
+					for i := tc.offset; i < end; i++ {
+						want[i] = tc.pattern[(i-tc.offset)%uint64(len(tc.pattern))]
+					}
+				}
+				if tc.action == "append" || tc.action == "failok" {
+					want = append(want, 't', 'a', 'i', 'l', 0, 255)
+				}
+				if !bytes.Equal(want, after.After.Data) || (after.After.Code == -2) != (tc.length == 0 && !tc.exists) {
+					t.Fatal("WRITESAME readback differs from vector", after.After)
+				}
 			}
 			if aggregate >= 0 && reply.UserVersion != after.After.Version {
 				t.Fatal("receipt user version differs from native observation", reply.UserVersion, after.After.Version)
 			}
 			if tc.action == "snapshot" {
-				if after.Clone == nil || after.MirrorClone == nil || !xattrSnapshotEqual(*after.Clone, seed.After, false) || !xattrSnapshotEqual(*after.MirrorClone, seed.MirrorAfter, false) {
+				if after.Clone == nil || compare && after.MirrorClone == nil || !xattrSnapshotEqual(*after.Clone, seed.After, false) || compare && !xattrSnapshotEqual(*after.MirrorClone, seed.MirrorAfter, false) {
 					t.Fatal("snapshot context did not preserve original clone", after.Clone, after.MirrorClone)
 				}
 			}
 			if tc.clip && len(after.After.Data) != 6 {
 				t.Fatal("sequenced truncate clipping bytes", len(after.After.Data))
 			}
-			t.Logf("native=%d Go=%d results=%v logical=%d pattern=%d before_version=%d after_version=%d exists_before=%d exists_after=%d", native.Native.Code, reply.Code, expected, tc.length, len(tc.pattern), seed.After.Version, after.After.Version, seed.After.Code, after.After.Code)
+			t.Logf("compared=%t Go=%d results=%v logical=%d pattern=%d before_version=%d after_version=%d exists_before=%d exists_after=%d", compare, reply.Code, expected, tc.length, len(tc.pattern), seed.After.Version, after.After.Version, seed.After.Code, after.After.Code)
 		})
 	}
 }

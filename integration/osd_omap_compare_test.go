@@ -15,6 +15,7 @@ import (
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -151,7 +152,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			t.Error("bounded OMAP comparison evidence", err, len(data))
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, "osd-omap-compare-results.json"), data, 0644); err != nil {
+		if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-omap-compare-results.json"), data); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -248,7 +249,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 					want = tc.results[i]
 				}
 				t.Logf("op=%d code=%x go=%d length=%d payload=%d", i, result.Code, result.Result, result.Length, result.PayloadLength)
-				if result.PayloadLength != 0 || exists && result.Result != want {
+				if result.PayloadLength != 0 || result.Result != want {
 					t.Fatalf("Go OMAP comparison per-op result/output differs: op=%d got=%d want=%d", i, result.Result, want)
 				}
 				if tc.direct && exists && tc.ops[i].Code == osd.CompareOmap {
@@ -288,23 +289,23 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 		comparison cephosd.OmapComparison
 		want       int32
 	}{
-		{"signed 0x80 less than 0x7f", "s80", []byte{0x7f}, cephosd.OmapLess, 0},
-		{"signed 0x80 not greater than 0x7f", "s80", []byte{0x7f}, cephosd.OmapGreater, -125},
-		{"signed 0x7f greater than 0x80", "s7f", []byte{0x80}, cephosd.OmapGreater, 0},
-		{"signed 0xff less than 0x00", "sff", []byte{0}, cephosd.OmapLess, 0},
-		{"signed tail 01 80 less than 01 7f", "s0180", []byte{1, 0x7f}, cephosd.OmapLess, 0},
-		{"control 0xff greater than 0x80", "sff", []byte{0x80}, cephosd.OmapGreater, 0},
-		{"length beats negative tail", "sa80", []byte("a"), cephosd.OmapGreater, 0},
-		{"prefix less than longer", "sab", []byte("abc"), cephosd.OmapLess, 0},
-		{"prefix not equal to longer", "sab", []byte("abc"), cephosd.OmapEqual, -125},
-		{"prefix not greater than longer", "sab", []byte("abc"), cephosd.OmapGreater, -125},
-		{"empty value equals empty", "e", []byte{}, cephosd.OmapEqual, 0},
-		{"missing key equals empty", "missing", []byte{}, cephosd.OmapEqual, 0},
-		{"missing key not less than empty", "missing", []byte{}, cephosd.OmapLess, -125},
-		{"empty less than 0x80", "e", []byte{0x80}, cephosd.OmapLess, 0},
-		{"NUL byte greater than empty", "s00", []byte{}, cephosd.OmapGreater, 0},
-		{"embedded NUL ordering", "snul", []byte("a\x00c"), cephosd.OmapLess, 0},
-		{"embedded NUL equality", "snul", []byte("a\x00b"), cephosd.OmapEqual, 0},
+		{name: "signed 0x80 less than 0x7f", key: "s80", operand: []byte{0x7f}, comparison: cephosd.OmapLess, want: 0},
+		{name: "signed 0x80 not greater than 0x7f", key: "s80", operand: []byte{0x7f}, comparison: cephosd.OmapGreater, want: -125},
+		{name: "signed 0x7f greater than 0x80", key: "s7f", operand: []byte{0x80}, comparison: cephosd.OmapGreater, want: 0},
+		{name: "signed 0xff less than 0x00", key: "sff", operand: []byte{0}, comparison: cephosd.OmapLess, want: 0},
+		{name: "signed tail 01 80 less than 01 7f", key: "s0180", operand: []byte{1, 0x7f}, comparison: cephosd.OmapLess, want: 0},
+		{name: "control 0xff greater than 0x80", key: "sff", operand: []byte{0x80}, comparison: cephosd.OmapGreater, want: 0},
+		{name: "length beats negative tail", key: "sa80", operand: []byte("a"), comparison: cephosd.OmapGreater, want: 0},
+		{name: "prefix less than longer", key: "sab", operand: []byte("abc"), comparison: cephosd.OmapLess, want: 0},
+		{name: "prefix not equal to longer", key: "sab", operand: []byte("abc"), comparison: cephosd.OmapEqual, want: -125},
+		{name: "prefix not greater than longer", key: "sab", operand: []byte("abc"), comparison: cephosd.OmapGreater, want: -125},
+		{name: "empty value equals empty", key: "e", operand: []byte{}, comparison: cephosd.OmapEqual, want: 0},
+		{name: "missing key equals empty", key: "missing", operand: []byte{}, comparison: cephosd.OmapEqual, want: 0},
+		{name: "missing key not less than empty", key: "missing", operand: []byte{}, comparison: cephosd.OmapLess, want: -125},
+		{name: "empty less than 0x80", key: "e", operand: []byte{0x80}, comparison: cephosd.OmapLess, want: 0},
+		{name: "NUL byte greater than empty", key: "s00", operand: []byte{}, comparison: cephosd.OmapGreater, want: 0},
+		{name: "embedded NUL ordering", key: "snul", operand: []byte("a\x00c"), comparison: cephosd.OmapLess, want: 0},
+		{name: "embedded NUL equality", key: "snul", operand: []byte("a\x00b"), comparison: cephosd.OmapEqual, want: 0},
 	} {
 		if got := omapModelCompare(true, model, []cephosd.OmapAssertion{assertion(tc.key, tc.operand, tc.comparison)}); got != tc.want {
 			t.Fatal("test expectation disagrees with the signed-char model", tc.name, got)

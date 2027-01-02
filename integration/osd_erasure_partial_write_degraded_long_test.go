@@ -59,11 +59,11 @@ func erasurePartialWriteDegradedWriteScenario(t *testing.T, width erasureWidth) 
 	}
 	key := run.key(degradedIncarnation, reply)
 	writes := []shardWrite{
-		{"full write", state.want.full, run.everyShard()},
-		{"partial overwrite", state.want.patch, state.want.written},
+		{label: "full write", version: state.want.full, named: run.everyShard()},
+		{label: "partial overwrite", version: state.want.patch, named: state.want.written},
 		// The first write of an interval names every shard, the absent one
 		// included.
-		{"degraded write", replayVersion(reply), run.everyShard()},
+		{label: "degraded write", version: replayVersion(reply), named: run.everyShard()},
 	}
 	t.Logf("degraded write %s [%d,+%d) at %s, user version %d, without osd.%d (shard %d)", key, offset, len(degraded), writes[2].version, reply.UserVersion, outage.osd, left)
 	run.readVersion("read without the member", absentReadIncarnation, reply)

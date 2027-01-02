@@ -65,11 +65,7 @@ func sparseReadCompoundExpect(op osd.Operation, full []cephosd.Extent, data []by
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
 //scenario:covers CLIENT to OSD
 func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("SPARSE_READ compound acceptance requires a replicated pool; EC is outside this subset")
 	}
@@ -139,11 +135,11 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 		name, object string
 		ops          []osd.Operation
 	}{
-		{"dense-mixed", dense, []osd.Operation{sr(0, 16), rd(16, 16), sr(8, 8)}},
-		{"dense-eof", dense, []osd.Operation{sr(29, 100), rd(30, 10), sr(64, 1), rd(64, 1)}},
-		{"librbd-mixed", sparse, []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
-		{"sparse-pair-holes", sparse, []osd.Operation{sr(0, 4096), sr(8190, 10), rd(8190, 10)}},
-		{"fadvise-each", sparse, []osd.Operation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
+		{name: "dense-mixed", object: dense, ops: []osd.Operation{sr(0, 16), rd(16, 16), sr(8, 8)}},
+		{name: "dense-eof", object: dense, ops: []osd.Operation{sr(29, 100), rd(30, 10), sr(64, 1), rd(64, 1)}},
+		{name: "librbd-mixed", object: sparse, ops: []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
+		{name: "sparse-pair-holes", object: sparse, ops: []osd.Operation{sr(0, 4096), sr(8190, 10), rd(8190, 10)}},
+		{name: "fadvise-each", object: sparse, ops: []osd.Operation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

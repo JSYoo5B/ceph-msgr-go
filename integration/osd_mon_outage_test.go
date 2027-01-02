@@ -33,11 +33,7 @@ import (
 //scenario:covers CLIENT to OSD
 //scenario:covers CLIENT to MON/MGR
 func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	admin, _, base, _ := fixture(t)
+	admin, _, base, _ := profileFixture(t)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
@@ -56,7 +52,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("mon-outage")}, Reserve: 1})
 	prepared = true
 	name := owned.Objects[1]
-	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+	route := profilePlacement(t, ctx, name)
 
 	status := fixtureQuorum(t, ctx, admin, true)
 	var leaderSeed string
@@ -104,6 +100,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	stopWrites := make(chan struct{})
 	writerDone := make(chan error, 1)
 	go func() {
+		defer close(writerDone)
 		for i := 0; ; i++ {
 			select {
 			case <-stopWrites:
@@ -112,7 +109,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 			default:
 			}
 			b := []byte{byte(i), byte(i >> 8), 'w'}
-			r := request(route, osd.Operation{Code: osd.Append, Length: uint64(len(b)), Data: b})
+			r := profileRequest(route, osd.Operation{Code: osd.Append, Length: uint64(len(b)), Data: b})
 			r.ModificationTime = osd.Time{Seconds: 1700005000}
 			call, done := context.WithTimeout(ctx, 10*time.Second)
 			_, err := o.Request(call, r)
@@ -123,11 +120,27 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 			}
 			expected = append(expected, b...)
 			writes.Add(1)
-			time.Sleep(20 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				writerDone <- ctx.Err()
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
 		}
 	}()
-	time.Sleep(2 * time.Second)
-	stopped := true
+	waitWrites := func(target int64) {
+		t.Helper()
+		for writes.Load() < target {
+			select {
+			case err := <-writerDone:
+				t.Fatal("writer stopped", err)
+			case <-ctx.Done():
+				t.Fatal("waiting for writes", target, ctx.Err())
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+	stopped := false
 	defer func() {
 		if !stopped {
 			return
@@ -142,6 +155,13 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 			markFixtureUnusable(t, controlDir, "election did not settle after the leader restart")
 		}
 	}()
+	defer func() {
+		cancel()
+		for range writerDone {
+		}
+	}()
+	waitWrites(1)
+	stopped = true
 	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", status.Leader); err != nil {
 		t.Fatal("stop leader", err)
 	}
@@ -158,7 +178,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native quorum while the leader is stopped", err)
 	}
-	time.Sleep(3 * time.Second)
+	waitWrites(atStop + 10)
 	duringOutage := writes.Load() - atStop
 	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", status.Leader); err != nil {
 		t.Fatal("restart leader", err)
@@ -173,7 +193,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	}
 	t.Logf("native quorum: baseline election %d leader %s; degraded election %d leader %s quorum %v; restarted election %d leader %s; MON map %d",
 		baseline.Second.ElectionEpoch, baseline.Second.Leader, degraded.Second.ElectionEpoch, degraded.Second.Leader, degraded.Second.Quorum, restored.Second.ElectionEpoch, restored.Second.Leader, monState.MapEpoch)
-	time.Sleep(time.Second)
+	waitWrites(writes.Load() + 1)
 	close(stopWrites)
 	if err := <-writerDone; err != nil {
 		t.Fatal("a write failed across the MON outage", err)

@@ -3,13 +3,16 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // settleReplicas calls write, which writes another object of a PG, as often as
@@ -47,16 +50,14 @@ func settleReplicas(write func()) {
 // opcodes, MemStore, and automatic replica selection or EAGAIN redirect to the
 // primary (the caller decides).
 //
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_replicas=3 run=^TestCephOSD(ReplicaRead|ReplicaReadBounce|ReplicaReadPrimaryFailover)Integration$
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 run=^TestCephOSD(ReplicaRead|ReplicaReadBounce|ReplicaReadPrimaryFailover)Integration$
 //scenario:covers CLIENT to OSD
 func TestCephOSDReplicaReadIntegration(t *testing.T) {
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -81,7 +82,6 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			break
 		}
 	}
-	time.Sleep(time.Second)
 	for _, id := range primaryRoute.Acting {
 		id := id
 		route := poolPlaceOn(t, ctx, 1, object, "", &id)
@@ -107,10 +107,10 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			name      string
 			configure func(*osd.Request)
 		}{
-			{"balance", func(r *osd.Request) { r.BalanceReads = true }},
-			{"localize", func(r *osd.Request) { r.LocalizeReads = true }},
+			{name: "balance", configure: func(r *osd.Request) { r.BalanceReads = true }},
+			{name: "localize", configure: func(r *osd.Request) { r.LocalizeReads = true }},
 		} {
-			reply, err := send(20*time.Second, flag.configure, read, stat, attr)
+			reply, err := awaitReplicaRead(func() (osd.Reply, error) { return send(20*time.Second, flag.configure, read, stat, attr) })
 			if err != nil {
 				t.Fatalf("osd.%d (replica=%v) %s read: %v", id, replica, flag.name, err)
 			}
@@ -119,9 +119,21 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			}
 		}
 		if replica {
-			_, err := send(4*time.Second, func(r *osd.Request) {}, read)
-			if !unansweredOSDRead(err) {
-				t.Fatalf("osd.%d unflagged read: expected an uncertain timeout, got %v", id, err)
+			if isReplicatedPGFixtureProfile() {
+				reply, err := send(4*time.Second, func(*osd.Request) {}, read)
+				if !localOSDRefusal(reply, err, cephosd.ErrRequest) {
+					t.Fatalf("osd.%d accepted an unflagged read with another primary: %v", id, err)
+				}
+			}
+			// Deliberately misroute a read to the replica as if it were
+			// primary. With the real primary the v8 client refuses locally.
+			reply, err := send(4*time.Second, func(r *osd.Request) {
+				if r.Placement != nil {
+					r.Placement.Primary = id
+				}
+			}, read)
+			if reply.Submission.Transaction == 0 || !unansweredOSDRead(err) {
+				t.Fatalf("osd.%d unflagged read: expected a submitted read and uncertain timeout, got %v", id, err)
 			}
 		}
 		t.Logf("osd.%d replica=%v served both flagged reads", id, replica)
@@ -133,8 +145,21 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 		w := pools.request(primaryRoute, osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
 		w.ModificationTime = osd.Time{Seconds: 1700000900}
 		w.BalanceReads = true
-		if reply, err := o.Request(ctx, w); err == nil || reply.Submission != (osd.Submission{}) {
+		if reply, err := o.Request(ctx, w); !localOSDRefusal(reply, err, cephosd.ErrRequest) {
 			t.Fatal("a write carried a replica-read flag", err)
 		}
 	})
+}
+
+// Only a known EAGAIN can be retried while the replica catches up.
+func awaitReplicaRead(read func() (osd.Reply, error)) (osd.Reply, error) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		reply, err := read()
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || !pollAgain(deadline, 200*time.Millisecond) {
+			return reply, err
+		}
+	}
 }

@@ -25,12 +25,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("needs an OSD outside a single-replica PG's acting set")
 	}
-	fixture := osdFixture
-	hash := false
-	if isReplicatedPGFixtureProfile() {
-		fixture, hash = replicatedPGFixture, true
-	}
-	c, _, _, _ := fixture(t)
+	c, _, _, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	t.Cleanup(func() {
@@ -40,7 +35,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 			t.Error("owned pools were not removed")
 		}
 	})
-	pool := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": 1, "size": 1, "min_size": 1, "hashpspool": hash})
+	pool := createReplicatedPool(t, ctx, replicatedPoolSpec{slot: 1, pgs: 1, size: 1, minSize: 1})
 	if pool.PoolID <= 0 {
 		t.Fatal("owned single-replica pool", pool)
 	}

@@ -70,11 +70,7 @@ type enforceSnapNative struct {
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	client, _, base, _ := fixture(t)
+	client, _, base, _ := profileFixture(t)
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer stop()
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -187,7 +183,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	requireRefusal := func(t *testing.T, r osd.Reply, err error, code int32) {
 		t.Helper()
 		var remote *osd.Error
-		if !errors.As(err, &remote) || remote.Code != code || r.Code != code || len(r.Operations) != 1 || r.Operations[0].Result != code && r.Operations[0].Result != 0 {
+		if !errors.As(err, &remote) || remote.Code != code || r.Code != code || len(r.Operations) != 1 || r.Operations[0].Result != 0 {
 			t.Fatal("raw signed server refusal differs", code, r.Code, err)
 		}
 	}

@@ -161,10 +161,25 @@ func TestCephOSDClientNetworksIntegration(t *testing.T) {
 		t.Errorf("the second OSD sees %+v, the first %+v", seen[1], seen[0])
 	}
 
-	// block adds the entry and sets the epoch of both routes to a map that
-	// holds it and no other. The returned function removes it.
+	type blocklistMap struct {
+		Epoch     uint32            `json:"epoch"`
+		Blocklist map[string]string `json:"blocklist"`
+	}
+	readBlocklist := func() blocklistMap {
+		t.Helper()
+		var m blocklistMap
+		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &m); err != nil || m.Blocklist == nil {
+			t.Fatal("read blocklist", err)
+		}
+		return m
+	}
+	// Only remove entries added here. Unrelated addresses may already be fenced.
 	block := func(entry string) func() {
 		t.Helper()
+		before := readBlocklist()
+		if _, exists := before.Blocklist[entry]; exists {
+			t.Fatal("address already fenced", entry)
+		}
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "add", "addr": entry})
 		remove := sync.OnceFunc(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
@@ -172,12 +187,9 @@ func TestCephOSDClientNetworksIntegration(t *testing.T) {
 			adminCommand(t, cleanup, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": entry})
 		})
 		t.Cleanup(remove)
-		var fenced struct {
-			Epoch     uint32            `json:"epoch"`
-			Blocklist map[string]string `json:"blocklist"`
-		}
-		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &fenced); err != nil || len(fenced.Blocklist) != 1 || fenced.Blocklist[entry] == "" {
-			t.Fatal("the map must hold exactly the one entry", entry, fenced, err)
+		fenced := readBlocklist()
+		if fenced.Epoch <= before.Epoch || fenced.Blocklist[entry] == "" {
+			t.Fatal("new map lacks the owned entry", entry, fenced)
 		}
 		for i := range routes {
 			routes[i].Epoch = fenced.Epoch

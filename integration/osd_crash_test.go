@@ -3,9 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -49,27 +47,9 @@ func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	}
 	checkOSDMetadata(t, reply, oracle)
 	stopped = true
-	if err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal("force OSD termination", err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	if err = o.Close(); err != nil {
 		t.Fatal("close pre-crash OSD session", err)
-	}
-	crashData, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json"))
-	if err != nil {
-		t.Fatal("forced termination evidence", err)
-	}
-	var crash struct {
-		Daemon    string `json:"daemon"`
-		ID        string `json:"id"`
-		ExitCode  *int   `json:"exit_code"`
-		OOMKilled *bool  `json:"oom_killed"`
-	}
-	if err = json.Unmarshal(crashData, &crash); err != nil {
-		t.Fatal("decode forced termination evidence", err)
-	}
-	if crash.Daemon != "osd."+name || crash.ID == "" || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
-		t.Fatalf("expected SIGKILL, not orderly shutdown or OOM: %+v", crash)
 	}
 	if err = testcluster.ControlDaemon(ctx, dir, "start", "osd", name); err != nil {
 		t.Fatal("restart forcibly terminated OSD", err)

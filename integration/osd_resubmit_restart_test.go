@@ -31,7 +31,6 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("daemon restart needs the legacy-v6 BlueStore fixture")
 	}
-	request := osdObjectRequest
 	admin, _, base, original := osdFixture(t)
 	ctx, cancelAll := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancelAll()
@@ -89,7 +88,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	defer cleanuptest.Close(c)
 	tail := []byte("\x00once-across-restart\xff")
 	build := func(r osdFixtureOracle) osd.Request {
-		req := request(r, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
+		req := osdObjectRequest(r, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 		req.ClientIncarnation = 13
 		req.ModificationTime = osd.Time{Seconds: 1700001500}
 		return req
@@ -106,7 +105,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	first := build(target)
 	go func() {
 		r, e := o.Request(call, first)
-		finished <- result{r, e}
+		finished <- result{reply: r, err: e}
 	}()
 	select {
 	case <-blocked:
@@ -135,10 +134,10 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	armed.Store(false)
 
 	victim := strconv.Itoa(int(target.ID))
-	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim); err != nil {
-		t.Fatal("kill", err)
-	}
-	recoverMutationFixture(t, admin, base, original, victim, true)
+	func() {
+		defer recoverMutationFixture(t, admin, base, original, victim, true)
+		killOwnedOSD(t, ctx, dir, victim)
+	}()
 	fresh := route()
 	if fresh.Address == target.Address {
 		t.Fatal("the restarted OSD kept its address nonce")
@@ -155,7 +154,6 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
-	time.Sleep(300 * time.Millisecond)
 	if after := observe(); !bytes.Equal(after.Data, tail) || after.Version != executed.Version {
 		t.Fatalf("resubmission appended again: %x version %d", after.Data, after.Version)
 	}

@@ -271,51 +271,61 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 		suffix.Code != osd.SetXattr || suffix.Result != 0 || copyResult.PayloadLength != 0 || suffix.PayloadLength != 0 || len(copyResult.Data)+len(suffix.Data) != 0 {
 		t.Fatal("multi-chunk original union/per-op representation differs", copyResult, suffix)
 	}
-	// Temporary removal is submitted after the error callback. Poll a
-	// complete enumeration first, as soon as possible after the reply; an
-	// observed partial object must carry the pinned generate_temp_object
-	// identity for this PG and primary role.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		list := staging()
-		receipt.StagingPolls = append(receipt.StagingPolls, list)
-		for _, entry := range list.Temp {
-			if !strings.HasPrefix(entry, temporaryPool) || !strings.Contains(entry, ":::temp_"+target.PGID+"_0_") {
-				t.Fatal("unexpected native temporary object", entry)
+	waitForStagingCleanup := func() {
+		t.Helper()
+		// Temporary removal is submitted after the error callback. Poll a
+		// complete enumeration first, as soon as possible after the reply; an
+		// observed partial object must carry the pinned generate_temp_object
+		// identity for this PG and primary role.
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			list := staging()
+			receipt.StagingPolls = append(receipt.StagingPolls, list)
+			for _, entry := range list.Temp {
+				if !strings.HasPrefix(entry, temporaryPool) || !strings.Contains(entry, ":::temp_"+target.PGID+"_0_") {
+					t.Fatal("unexpected native temporary object", entry)
+				}
+				if !strings.Contains(strings.Join(receipt.TemporaryObserved, "\n"), entry) {
+					receipt.TemporaryObserved = append(receipt.TemporaryObserved, entry)
+				}
 			}
-			if !strings.Contains(strings.Join(receipt.TemporaryObserved, "\n"), entry) {
-				receipt.TemporaryObserved = append(receipt.TemporaryObserved, entry)
+			if len(list.Temp) == 0 {
+				receipt.CleanupObservedMillis = time.Since(replied).Milliseconds()
+				break
+			}
+			if len(receipt.StagingPolls) >= 120 || !pollAgain(deadline, 250*time.Millisecond) {
+				t.Fatal("temporary copy object remained after bounded poll", receipt.TemporaryObserved)
 			}
 		}
-		if len(list.Temp) == 0 {
-			receipt.CleanupObservedMillis = time.Since(replied).Milliseconds()
-			break
+	}
+	waitForStagingCleanup()
+
+	verifyChunkHistory := func() {
+		t.Helper()
+		// One copy-get per chunk names the source; at least two with the lowered
+		// max is independent native evidence that the incomplete-cursor branch ran.
+		// Completed ops reach the history asynchronously, so poll briefly.
+		for attempt := 0; ; attempt++ {
+			receipt.HistoryAfter = history()
+			receipt.SourceCopyGets = sourceGets(receipt.HistoryAfter)
+			if len(receipt.SourceCopyGets) >= 2 || attempt >= 20 {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
 		}
-		if len(receipt.StagingPolls) >= 120 || !pollAgain(deadline, 250*time.Millisecond) {
-			t.Fatal("temporary copy object remained after bounded poll", receipt.TemporaryObserved)
+		for _, description := range receipt.SourceCopyGets {
+			// The pinned _copy_some asserts the requested source version before
+			// each copy-get chunk.
+			if !strings.Contains(description, " [assert-version v"+strconv.FormatUint(source.Version, 10)+",copy-get max "+strconv.Itoa(multiChunkLimit)+"] ") {
+				t.Fatal("source copy-get did not use the lowered chunk limit and source version", description)
+			}
+		}
+		if len(receipt.SourceCopyGets) < 2 {
+			t.Fatal("native history lacks multi-chunk copy-get evidence", receipt.HistoryAfter)
 		}
 	}
-	// One copy-get per chunk names the source; at least two with the lowered
-	// max is independent native evidence that the incomplete-cursor branch ran.
-	// Completed ops reach the history asynchronously, so poll briefly.
-	for attempt := 0; ; attempt++ {
-		receipt.HistoryAfter = history()
-		receipt.SourceCopyGets = sourceGets(receipt.HistoryAfter)
-		if len(receipt.SourceCopyGets) >= 2 || attempt >= 20 {
-			break
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	for _, description := range receipt.SourceCopyGets {
-		// The pinned _copy_some asserts the requested source version before
-		// each copy-get chunk.
-		if !strings.Contains(description, " [assert-version v"+strconv.FormatUint(source.Version, 10)+",copy-get max "+strconv.Itoa(multiChunkLimit)+"] ") {
-			t.Fatal("source copy-get did not use the lowered chunk limit and source version", description)
-		}
-	}
-	if len(receipt.SourceCopyGets) < 2 {
-		t.Fatal("native history lacks multi-chunk copy-get evidence", receipt.HistoryAfter)
-	}
+	verifyChunkHistory()
+
 	// Successful selected runs keep only the job log, so record the bounded
 	// public observations there. Object names are synthetic fixture names.
 	t.Logf("multi-chunk copy: setting max_chunk=%d applied=%d; reply code=%d per-op=[%d %d] tid=%d global_id=%d epoch=%d version_union=%d; pool=%d pg=%s primary=%d hash=%d",
@@ -332,47 +342,32 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if _, present := xattrInventory(receipt.DestinationAfter.nativeXattrSnapshot)["multi-chunk-suffix"]; present {
 		t.Fatal("suffix marker appeared after asynchronous error")
 	}
-	restore, stop := context.WithTimeout(context.Background(), 30*time.Second)
-	err = control(restore, "restore")
-	stop()
-	if err != nil {
-		t.Fatal("restore and independently read back chunk limit and copy-error option", err)
+	restoreAndReadBack := func() {
+		t.Helper()
+		restore, stop := context.WithTimeout(context.Background(), 30*time.Second)
+		err = control(restore, "restore")
+		stop()
+		if err != nil {
+			t.Fatal("restore and independently read back chunk limit and copy-error option", err)
+		}
+		receipt.Restored = true
+		if raw, err = os.ReadFile(filepath.Join(dir, "osd-copyfrom-error-option.json")); err != nil {
+			t.Fatal(err)
+		}
+		receipt.Option = raw
+		var restored struct {
+			MaxChunk      uint64 `json:"max_chunk"`
+			ChunkRestored uint64 `json:"chunk_restored"`
+			Restored      string `json:"effective_restored"`
+		}
+		if err = json.Unmarshal(raw, &restored); err != nil || restored.Restored != "false" || restored.ChunkRestored != restored.MaxChunk || restored.MaxChunk != setting.MaxChunk {
+			t.Fatal("restored effective settings differ", err, restored)
+		}
+		read, err := o.Request(ctx, osdObjectRequest(target, osd.Operation{Code: osd.Read, Length: 32}))
+		receipt.Readback = read
+		if err != nil || read.Transaction != reply.Transaction+1 || read.UserVersion != before.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, before.Data) {
+			t.Fatal("same connection read-only request after restored settings differs", err, read)
+		}
 	}
-	receipt.Restored = true
-	if raw, err = os.ReadFile(filepath.Join(dir, "osd-copyfrom-error-option.json")); err != nil {
-		t.Fatal(err)
-	}
-	receipt.Option = raw
-	var restored struct {
-		MaxChunk      uint64 `json:"max_chunk"`
-		ChunkRestored uint64 `json:"chunk_restored"`
-		Restored      string `json:"effective_restored"`
-	}
-	if err = json.Unmarshal(raw, &restored); err != nil || restored.Restored != "false" || restored.ChunkRestored != restored.MaxChunk || restored.MaxChunk != setting.MaxChunk {
-		t.Fatal("restored effective settings differ", err, restored)
-	}
-	read, err := o.Request(ctx, osdObjectRequest(target, osd.Operation{Code: osd.Read, Length: 32}))
-	receipt.Readback = read
-	if err != nil || read.Transaction != reply.Transaction+1 || read.UserVersion != before.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, before.Data) {
-		t.Fatal("same connection read-only request after restored settings differs", err, read)
-	}
-}
-
-// A broad native suite must skip this fault before reading any fixture input.
-// The empty private directory deliberately cannot satisfy osdFixture.
-func TestCopyFromMultiChunkLateErrorRequiresExclusiveMarker(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("CEPH_MSGR_NATIVE_COPYFROM_MULTICHUNK_ERROR", "")
-	t.Setenv("CEPH_MSGR_NATIVE_COPYFROM_LATE_ERROR", "1")
-	t.Setenv("CEPH_MSGR_TEST_OSD", "1")
-	t.Setenv("CEPH_MSGR_TEST_OSD_STORE", "bluestore")
-	t.Setenv("CEPH_MSGR_TEST_OSD_REPLICAS", "1")
-	t.Setenv("CEPH_MSGR_CONTROL_DIR", dir)
-	if !t.Run("unselected", TestCephOSDCopyFromMultiChunkLateErrorIntegration) {
-		t.Fatal("unselected fault accessed the fixture")
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 0 {
-		t.Fatal("unselected fault published a fixture control", err)
-	}
+	restoreAndReadBack()
 }

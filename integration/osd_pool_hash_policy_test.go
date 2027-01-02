@@ -107,13 +107,13 @@ func TestOwnedPoolHashPolicyViolations(t *testing.T) {
 		name, body string
 		want       int
 	}{
-		{"profile variable", `nativePool(t, ctx, "create", map[string]any{"slot": 1, "hashpspool": hash})`, 0},
-		{"profile field", `nativePoolResult(t, ctx, "create", map[string]any{"hashpspool": r.hash}, nil)`, 0},
-		{"other mode", `nativePool(t, ctx, "cleanup", nil)`, 0},
-		{"constant true", `nativePool(t, ctx, "create", map[string]any{"slot": 1, "hashpspool": true})`, 1},
-		{"constant false", `nativePoolResult(t, ctx, "create", map[string]any{"hashpspool": false}, nil)`, 1},
-		{"missing key", `nativePool(t, ctx, "create", map[string]any{"slot": 1})`, 1},
-		{"opaque request", `nativePool(t, ctx, "create", request)`, 1},
+		{name: "profile variable", body: `nativePool(t, ctx, "create", map[string]any{"slot": 1, "hashpspool": hash})`, want: 0},
+		{name: "profile field", body: `nativePoolResult(t, ctx, "create", map[string]any{"hashpspool": r.hash}, nil)`, want: 0},
+		{name: "other mode", body: `nativePool(t, ctx, "cleanup", nil)`, want: 0},
+		{name: "constant true", body: `nativePool(t, ctx, "create", map[string]any{"slot": 1, "hashpspool": true})`, want: 1},
+		{name: "constant false", body: `nativePoolResult(t, ctx, "create", map[string]any{"hashpspool": false}, nil)`, want: 1},
+		{name: "missing key", body: `nativePool(t, ctx, "create", map[string]any{"slot": 1})`, want: 1},
+		{name: "opaque request", body: `nativePool(t, ctx, "create", request)`, want: 1},
 	} {
 		fset, files := parseOwnedPoolSources(t, map[string]string{"x_test.go": "package x\nfunc f() {\n" + tc.body + "\n}\n"})
 		if _, got := ownedPoolHashPolicyViolations(fset, files); len(got) != tc.want {

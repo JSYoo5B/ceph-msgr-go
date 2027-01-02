@@ -154,11 +154,7 @@ type setChunkGoRecord struct {
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore
 //scenario:covers CLIENT to OSD
 func TestCephOSDSetChunkGoIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	client, _, base, _ := fixture(t)
+	client, _, base, _ := osdFixture(t)
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer stop()
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -202,12 +198,6 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	seed := func(route osdFixtureOracle) uint32 {
-		if isReplicatedPGFixtureProfile() {
-			return route.PG
-		}
-		return route.Hash
-	}
 	chunk := func(length uint64, target string, targetOffset uint64) osd.Operation {
 		return osd.Operation{Code: osd.SetChunk, Flags: osd.WithReference,
 			Chunk: osd.ChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target, TargetOffset: targetOffset}}
@@ -241,7 +231,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			t.Fatal("Go request outcome unknown; not resent", label, err)
 		}
 		if reply.Submission.Transaction == 0 || reply.Submission.GlobalID != client.Snapshot().GlobalID || reply.Object != source || reply.PG.Pool != uint64(route.Pool) ||
-			reply.PG.Seed != seed(route) || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || len(reply.Operations) != 1 {
+			reply.PG.Seed != route.Hash || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || len(reply.Operations) != 1 {
 			t.Fatal("Go reply lost identity, placement or its operation", label, reply.Code, err)
 		}
 		if reply.Code < 0 {
@@ -292,7 +282,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 		name string
 		run  func(t *testing.T)
 	}{
-		{"hazard_shapes_are_refused_locally", func(t *testing.T) {
+		{name: "hazard_shapes_are_refused_locally", run: func(t *testing.T) {
 			// A non-zero source offset could leave the request unanswered and the
 			// source blocked if the target reference failed; a self target would
 			// wait on the blocked source. Neither reaches the OSD.
@@ -313,7 +303,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 				}
 			}
 		}},
-		{"server_refusals_leave_state", func(t *testing.T) {
+		{name: "server_refusals_leave_state", run: func(t *testing.T) {
 			send(t, "absent-source", setChunkGoAbsentSource, chunk(8, setChunkGoTarget, 0), -2)
 			send(t, "out-of-range", setChunkGoSourceA, chunk(uint64(len(setChunkGoSourceData))+8, setChunkGoTarget, 0), -34)
 			// Offset zero keeps the absent-target failure on the documented path.
@@ -327,10 +317,10 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 				t.Fatal("refused Go SET_CHUNK changed native state", source, target)
 			}
 		}},
-		{"chunk_references_the_target", func(t *testing.T) {
+		{name: "chunk_references_the_target", run: func(t *testing.T) {
 			send(t, "chunk-a", setChunkGoSourceA, chunk(8, setChunkGoTarget, 0), 0)
 			source, target := poolObserve(t, ctx, 1, setChunkGoSourceA, "", ""), poolObserve(t, ctx, 2, setChunkGoTarget, "", "")
-			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{setChunkGoSourceA, routes[setChunkGoSourceA].Hash})
+			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: setChunkGoSourceA, hash: routes[setChunkGoSourceA].Hash})
 			// The source is not user-visibly modified: bytes, version, mtime.
 			if !setChunkGoSame(source, seededA) || !setChunkGoTargetHolds(target, one, seededTarget.Version) {
 				got, _ := setChunkGoRefsAttr(target)
@@ -339,7 +329,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			}
 			chunked = target
 		}},
-		{"overlapping_chunks_are_refused", func(t *testing.T) {
+		{name: "overlapping_chunks_are_refused", run: func(t *testing.T) {
 			send(t, "overlap-same", setChunkGoSourceA, chunk(8, setChunkGoTarget, 0), -95)
 			send(t, "overlap-partial", setChunkGoSourceA, chunk(4, setChunkGoTarget, 16), -95)
 			source, target := poolObserve(t, ctx, 1, setChunkGoSourceA, "", ""), poolObserve(t, ctx, 2, setChunkGoTarget, "", "")
@@ -348,21 +338,21 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			}
 			overlapped = target
 		}},
-		{"second_source_adds_a_reference", func(t *testing.T) {
+		{name: "second_source_adds_a_reference", run: func(t *testing.T) {
 			send(t, "chunk-b", setChunkGoSourceB, chunk(16, setChunkGoTarget, 8), 0)
 			source, target := poolObserve(t, ctx, 1, setChunkGoSourceB, "", ""), poolObserve(t, ctx, 2, setChunkGoTarget, "", "")
-			two := setChunkGoRefs(pools.ids[1], setChunkGoRef{setChunkGoSourceA, routes[setChunkGoSourceA].Hash}, setChunkGoRef{setChunkGoSourceB, routes[setChunkGoSourceB].Hash})
+			two := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: setChunkGoSourceA, hash: routes[setChunkGoSourceA].Hash}, setChunkGoRef{name: setChunkGoSourceB, hash: routes[setChunkGoSourceB].Hash})
 			if !setChunkGoSame(source, seededB) || !setChunkGoTargetHolds(target, two, overlapped.Version) || !setChunkGoSame(poolObserve(t, ctx, 1, setChunkGoSourceA, "", ""), seededA) {
 				got, _ := setChunkGoRefsAttr(target)
 				t.Fatalf("second Go chunk native state differs: target v%d refs %x want %x", target.Version, got, two)
 			}
 			both = target
 		}},
-		{"deleting_sources_releases_references", func(t *testing.T) {
+		{name: "deleting_sources_releases_references", run: func(t *testing.T) {
 			// Deletion drops the source's references after commit; cls_cas
 			// removes the target with its last reference. Polls are native reads.
 			send(t, "delete-source-a", setChunkGoSourceA, osd.Operation{Code: osd.Delete}, 0)
-			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{setChunkGoSourceB, routes[setChunkGoSourceB].Hash})
+			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: setChunkGoSourceB, hash: routes[setChunkGoSourceB].Hash})
 			_, first := poll(t, "release-a", setChunkGoTarget, func(s nativeXattrSnapshot) bool { return setChunkGoTargetHolds(s, one, both.Version) }, nil)
 			if poolObserve(t, ctx, 1, setChunkGoSourceA, "", "").Code != -2 {
 				t.Fatal("deleted Go source remains")
@@ -374,10 +364,10 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			}
 			receipt["release_polls"] = []int{first, second}
 		}},
-		{"two_fresh_sources_share_a_target", func(t *testing.T) {
+		{name: "two_fresh_sources_share_a_target", run: func(t *testing.T) {
 			send(t, "chunk-kept", setChunkGoKeptSource, chunk(8, setChunkGoSharedTarget, 0), 0)
 			send(t, "chunk-peer", setChunkGoPeerSource, chunk(16, setChunkGoSharedTarget, 8), 0)
-			two := setChunkGoRefs(pools.ids[1], setChunkGoRef{setChunkGoKeptSource, routes[setChunkGoKeptSource].Hash}, setChunkGoRef{setChunkGoPeerSource, routes[setChunkGoPeerSource].Hash})
+			two := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: setChunkGoKeptSource, hash: routes[setChunkGoKeptSource].Hash}, setChunkGoRef{name: setChunkGoPeerSource, hash: routes[setChunkGoPeerSource].Hash})
 			shared = poolObserve(t, ctx, 2, setChunkGoSharedTarget, "", "")
 			if !setChunkGoTargetHolds(shared, two, seededShared.Version) || !setChunkGoSame(poolObserve(t, ctx, 1, setChunkGoKeptSource, "", ""), seededKept) ||
 				!setChunkGoSame(poolObserve(t, ctx, 1, setChunkGoPeerSource, "", ""), seededPeer) {
@@ -385,7 +375,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 				t.Fatalf("two-source native state differs before UNSET_MANIFEST: target v%d refs %x want %x", shared.Version, got, two)
 			}
 		}},
-		{"unset_manifest_keeps_the_source_and_releases_its_reference", func(t *testing.T) {
+		{name: "unset_manifest_keeps_the_source_and_releases_its_reference", run: func(t *testing.T) {
 			// Sent once. The source reply does not wait for the target: the
 			// OSD drops the reference after the source commit, without a
 			// completion back to this caller.
@@ -405,7 +395,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			// must lose exactly that reference: unchanged bytes, a newer
 			// version and the by_object encoding of the peer alone. An absent
 			// target would mean the peer's reference was lost; it ends the poll.
-			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{setChunkGoPeerSource, routes[setChunkGoPeerSource].Hash})
+			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{name: setChunkGoPeerSource, hash: routes[setChunkGoPeerSource].Hash})
 			released, polls := poll(t, "unset-release-kept", setChunkGoSharedTarget,
 				func(s nativeXattrSnapshot) bool { return setChunkGoTargetHolds(s, one, shared.Version) },
 				func(s nativeXattrSnapshot) bool { return s.Code == -2 })
@@ -421,7 +411,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 				seededKept.Version, seededKept.Seconds, seededKept.Nanos, kept.Version, kept.Seconds, kept.Nanos, reply.UserVersion, shared.Version, released.Version, polls)
 			shared = released
 		}},
-		{"deleting_the_peer_removes_the_target_and_keeps_the_source", func(t *testing.T) {
+		{name: "deleting_the_peer_removes_the_target_and_keeps_the_source", run: func(t *testing.T) {
 			send(t, "delete-peer-source", setChunkGoPeerSource, osd.Operation{Code: osd.Delete}, 0)
 			_, polls := poll(t, "release-peer", setChunkGoSharedTarget, func(s nativeXattrSnapshot) bool { return s.Code == -2 }, nil)
 			receipt["peer_release_polls"] = polls
@@ -445,77 +435,4 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 	receipt["shared_target_versions"] = []uint64{seededShared.Version, shared.Version}
 	t.Logf("Go SET_CHUNK: source A v%d mtime %d.%09d kept; target v%d -> v%d -> v%d; release polls %v",
 		seededA.Version, seededA.Seconds, seededA.Nanos, seededTarget.Version, chunked.Version, both.Version, receipt["release_polls"])
-}
-
-func TestSetChunkGoRefsOrderAndTargetGate(t *testing.T) {
-	a, b := setChunkGoRef{"a", 0x00000001}, setChunkGoRef{"b", 0x80000000}
-	// Bit-reversed 0x80000000 (1) sorts before bit-reversed 0x00000001.
-	if !bytes.Equal(setChunkGoRefs(3, a, b), setChunkGoRefs(3, b, a)) {
-		t.Fatal("reference multiset depends on argument order")
-	}
-	two := setChunkGoRefs(3, a, b)
-	if first, second := bytes.Index(two, []byte("\x01\x00\x00\x00b")), bytes.Index(two, []byte("\x01\x00\x00\x00a")); first < 0 || second < first {
-		t.Fatal("hobject order not by bit-reversed hash")
-	}
-	one := setChunkGoRefs(3, a)
-	if !bytes.Equal(one, setChunkRefsEncoding(1, "a", 1, 3)) {
-		t.Fatal("single reference differs from the native checkpoint encoding")
-	}
-	target := nativeXattrSnapshot{Data: setChunkGoTargetData, Version: 5, Attributes: []nativeXattrEntry{{Name: []byte("chunk_refs"), Value: one}}}
-	if !setChunkGoTargetHolds(target, one, 4) {
-		t.Fatal("referenced target refused")
-	}
-	for name, c := range map[string]struct {
-		s     nativeXattrSnapshot
-		refs  []byte
-		floor uint64
-	}{
-		"stale version":  {target, one, 5},
-		"wrong refs":     {target, two, 4},
-		"missing refs":   {nativeXattrSnapshot{Data: setChunkGoTargetData, Version: 5}, one, 4},
-		"refs not gone":  {target, nil, 4},
-		"changed bytes":  {nativeXattrSnapshot{Data: []byte("x"), Version: 5, Attributes: target.Attributes}, one, 4},
-		"absent target":  {nativeXattrSnapshot{Code: -2}, nil, 0},
-		"failed observe": {nativeXattrSnapshot{Code: -5, Data: setChunkGoTargetData, Version: 9}, nil, 0},
-	} {
-		if setChunkGoTargetHolds(c.s, c.refs, c.floor) {
-			t.Error("contradictory target observation accepted:", name)
-		}
-	}
-	seeded := nativeXattrSnapshot{Data: setChunkGoSourceData, Version: 3, Seconds: 1700000000, Nanos: 5}
-	// After UNSET_MANIFEST the version and mtime may move; deletion, emptied
-	// or changed bytes, a version going back and a changed inventory may not.
-	modified := seeded
-	modified.Version, modified.Seconds, modified.Nanos = 4, setChunkGoUnsetSeconds, 0
-	if !setChunkGoSourceKept(seeded, seeded) || !setChunkGoSourceKept(seeded, modified) {
-		t.Fatal("kept source refused")
-	}
-	for name, after := range map[string]nativeXattrSnapshot{
-		"deleted":        {Code: -2},
-		"emptied":        {Version: 4},
-		"changed bytes":  {Data: setChunkGoOtherData, Version: 4},
-		"older version":  {Data: setChunkGoSourceData, Version: 2},
-		"new xattr":      {Data: setChunkGoSourceData, Version: 4, Attributes: []nativeXattrEntry{{Name: []byte("k")}}},
-		"failed observe": {Code: -5, Data: setChunkGoSourceData, Version: 4},
-	} {
-		if setChunkGoSourceKept(seeded, after) {
-			t.Error("lost or changed source accepted after UNSET_MANIFEST:", name)
-		}
-	}
-	if setChunkGoSourceKept(nativeXattrSnapshot{Code: -2}, nativeXattrSnapshot{Code: -2}) || setChunkGoSourceKept(nativeXattrSnapshot{}, nativeXattrSnapshot{}) {
-		t.Error("absent or empty seed accepted as a kept source")
-	}
-	for name, mutate := range map[string]func(*nativeXattrSnapshot){
-		"seconds": func(s *nativeXattrSnapshot) { s.Seconds++ },
-		"nanos":   func(s *nativeXattrSnapshot) { s.Nanos++ },
-		"version": func(s *nativeXattrSnapshot) { s.Version++ },
-		"bytes":   func(s *nativeXattrSnapshot) { s.Data = []byte("other") },
-		"xattr":   func(s *nativeXattrSnapshot) { s.Attributes = []nativeXattrEntry{{Name: []byte("k")}} },
-	} {
-		got := seeded
-		mutate(&got)
-		if setChunkGoSame(seeded, got) {
-			t.Error("changed source accepted:", name)
-		}
-	}
 }

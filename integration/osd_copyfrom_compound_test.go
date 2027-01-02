@@ -32,11 +32,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
-	fixture, request := osdFixture, osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture, request = replicatedPGFixture, replicatedPGRequest
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	data := []byte("compound copy source\x00\xff")
@@ -105,7 +101,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 	sourceRoute := place(sourceName)
 	sourceConn := mutationConnection(t, c, ctx, sourceRoute)
 	defer cleanuptest.Close(sourceConn)
-	sourceSetup := request(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}})
+	sourceSetup := profileRequest(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}})
 	sourceSetup.ModificationTime = osd.Time{Seconds: 1700009000, Nanoseconds: 123456789}
 	if _, err := sourceConn.Request(ctx, sourceSetup); err != nil {
 		t.Fatal("source header setup", err)
@@ -135,10 +131,10 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 		code      osd.Opcode
 		populated bool
 	}{
-		{"copy-from/absent", osd.CopyFrom, false},
-		{"copy-from/populated", osd.CopyFrom, true},
-		{"copy-from2/absent", osd.CopyFrom2, false},
-		{"copy-from2/populated", osd.CopyFrom2, true},
+		{name: "copy-from/absent", code: osd.CopyFrom, populated: false},
+		{name: "copy-from/populated", code: osd.CopyFrom, populated: true},
+		{name: "copy-from2/absent", code: osd.CopyFrom2, populated: false},
+		{name: "copy-from2/populated", code: osd.CopyFrom2, populated: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := owned.Objects[slot+1]
@@ -146,7 +142,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			o := mutationConnection(t, c, ctx, route)
 			defer cleanuptest.Close(o)
 			if tc.populated {
-				prefill := request(route,
+				prefill := profileRequest(route,
 					osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")},
 					osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "stale"}, Data: []byte("old")},
 					osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "stale", Value: []byte("old")}}}},
@@ -166,7 +162,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			}}
 			setx := osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "added"}, Data: []byte{0, 'a'}}
 			rmx := osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: "drop"}}
-			r := request(route, copyOp, setx, rmx)
+			r := profileRequest(route, copyOp, setx, rmx)
 			// finish_copyfrom preserves the source mtime and clears ctx->mtime;
 			// the suffix xattr writes must not restore this distinct caller stamp.
 			r.ModificationTime = osd.Time{Seconds: 1700009002, Nanoseconds: 987654321}
@@ -203,7 +199,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 				{copyOp, {Code: osd.Stat}}, {copyOp, copyOp},
 			}
 			for _, ops := range refused {
-				bad := request(route, ops...)
+				bad := profileRequest(route, ops...)
 				bad.ModificationTime = r.ModificationTime
 				badReply, err := o.Request(ctx, bad)
 				var unknown *messenger.OutcomeUnknownError
@@ -216,7 +212,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			if !reflect.DeepEqual(afterRefusals, after) || !reflect.DeepEqual(sourceAfter, receipt.Source) {
 				t.Fatal("refused vectors changed destination or copy changed source")
 			}
-			stat, err := o.Request(ctx, request(route, osd.Operation{Code: osd.Stat}))
+			stat, err := o.Request(ctx, profileRequest(route, osd.Operation{Code: osd.Stat}))
 			if err != nil || stat.Transaction != reply.Transaction+1 || len(stat.Operations) != 1 || stat.Operations[0].Code != osd.Stat || stat.Operations[0].Result != 0 || len(stat.Operations[0].Data) != 16 ||
 				binary.LittleEndian.Uint64(stat.Operations[0].Data) != uint64(len(data)) || stat.UserVersion != after.Version ||
 				binary.LittleEndian.Uint32(stat.Operations[0].Data[8:]) != uint32(after.Seconds) || binary.LittleEndian.Uint32(stat.Operations[0].Data[12:]) != uint32(after.Nanos) {

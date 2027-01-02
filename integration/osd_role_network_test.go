@@ -70,19 +70,6 @@ func splitOSDRoutes(public, cluster netip.Prefix, monLocal, front, back netip.Ad
 	return !public.Overlaps(cluster) && public.Addr() == monLocal && public.Contains(front) && cluster.Contains(back)
 }
 
-func TestSplitOSDRoutes(t *testing.T) {
-	public := netip.MustParsePrefix("2001:db8:1::5/64")
-	cluster := netip.MustParsePrefix("2001:db8:2::5/64")
-	front, back := public.Addr().Next(), cluster.Addr().Next()
-	if !splitOSDRoutes(public, cluster, public.Addr(), front, back) {
-		t.Fatal("distinct routes refused")
-	}
-	if splitOSDRoutes(public, cluster, public.Addr(), back, front) || splitOSDRoutes(public, cluster, cluster.Addr(), front, back) ||
-		splitOSDRoutes(public, netip.MustParsePrefix("2001:db8::5/32"), public.Addr(), front, back) {
-		t.Fatal("accepted swapped heartbeats, wrong MON route or overlapping subnets")
-	}
-}
-
 // requireListeners checks the map independently of the addresses that
 // the consumer supplied when binding and advertising the four sockets.
 func (n *osdSplitNetwork) requireListeners(t *testing.T, ctx context.Context, admin *control.Client, id int, public, cluster, front, back ceph.Address) {

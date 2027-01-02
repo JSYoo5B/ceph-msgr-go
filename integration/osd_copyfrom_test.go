@@ -33,13 +33,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDCopyFromIntegration(t *testing.T) {
-	fixture := osdFixture
-	request := osdObjectRequest
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-		request = replicatedPGRequest
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	baseline := []byte{0, 0xff, 'c', 'o', 'p', 'y', 0, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}
@@ -95,7 +89,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	}
 	send := func(name string, ops ...osd.Operation) (osd.Reply, error) {
 		target, connection := route(name)
-		r := request(target, ops...)
+		r := osdObjectRequest(target, ops...)
 		r.ModificationTime = osd.Time{Seconds: 1700000100}
 		return connection.Request(ctx, r)
 	}
@@ -279,8 +273,8 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			name, dst string
 			edit      func(*osd.CopyFromInput)
 		}{
-			{"COPY_FROM2 plain for truncate comparison", plain, nil},
-			{"COPY_FROM2 with TRUNCATE_SEQ", sequenced, func(in *osd.CopyFromInput) { in.TruncateSequence, in.TruncateSize = 5, 4 }},
+			{name: "COPY_FROM2 plain for truncate comparison", dst: plain, edit: nil},
+			{name: "COPY_FROM2 with TRUNCATE_SEQ", dst: sequenced, edit: func(in *osd.CopyFromInput) { in.TruncateSequence, in.TruncateSize = 5, 4 }},
 		} {
 			op := copyOp(osd.CopyFrom2, src, tc.edit)
 			reply, err := send(tc.dst, op)
@@ -327,7 +321,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		snap := nativeSnapCreate(t, ctx, base, 1)[0]
 		fresh := []byte("new head, no longer the original\x00\xff")
 		target, connection := route(src)
-		write := request(target, osd.Operation{Code: osd.WriteFull, Length: uint64(len(fresh)), Data: fresh})
+		write := osdObjectRequest(target, osd.Operation{Code: osd.WriteFull, Length: uint64(len(fresh)), Data: fresh})
 		write.ModificationTime = osd.Time{Seconds: 1700000200}
 		write.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 		if _, err := connection.Request(ctx, write); err != nil {

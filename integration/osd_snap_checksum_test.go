@@ -114,7 +114,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 		name string
 		kind uint8
 		seed uint64
-	}{{"CRC32C", cephosd.ChecksumCRC32C, 0xffffffff}, {"XXHASH32", cephosd.ChecksumXXHash32, 0x12345678}, {"XXHASH64", cephosd.ChecksumXXHash64, 0xfedcba9812345678}} {
+	}{{name: "CRC32C", kind: cephosd.ChecksumCRC32C, seed: 0xffffffff}, {name: "XXHASH32", kind: cephosd.ChecksumXXHash32, seed: 0x12345678}, {name: "XXHASH64", kind: cephosd.ChecksumXXHash64, seed: 0xfedcba9812345678}} {
 		for _, tc := range []struct {
 			name, object         string
 			snap, offset, length uint64
@@ -122,22 +122,22 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 			code                 int32
 			selected             []byte
 		}{
-			{"clone whole object", x, s1, 0, 0, 0, 0, oldX},
-			{"later snap whole object resolves head", x, s2, 0, 0, 0, 0, newX},
-			{"whole object created after snapshot", z, s1, 0, 0, 0, -2, nil},
-			{"clone whole trimmed", x, s1, 0, 16, 0, 0, oldX},
-			{"clone chunks with hole", x, s1, 0, 12, 4, 0, oldX},
-			{"clone aligned trim", x, s1, 8, 8, 4, 0, oldX},
-			{"clone unaligned trim", x, s1, 6, 8, 4, -22, oldX},
-			{"clone exact EOF", x, s1, 12, 8, 4, 0, oldX},
-			{"past clone EOF inside head", x, s1, 16, 4, 4, 0, oldX},
-			{"later snap resolves head", x, s2, 0, 20, 4, 0, newX},
-			{"above sequence resolves head", x, s2 + 1000, 0, 20, 0, 0, newX},
-			{"unchanged snapshot uses head", y, s1, 0, 12, 4, 0, baseline},
-			{"created after snapshot", z, s1, 0, 8, 4, -2, nil},
-			{"created object later snapshot", z, s2, 0, 8, 0, 0, newZ},
-			{"deleted head retained clone", w, s1, 0, 12, 4, 0, oldW},
-			{"deleted head read", w, 0, 0, 8, 4, -2, nil},
+			{name: "clone whole object", object: x, snap: s1, offset: 0, length: 0, chunk: 0, code: 0, selected: oldX},
+			{name: "later snap whole object resolves head", object: x, snap: s2, offset: 0, length: 0, chunk: 0, code: 0, selected: newX},
+			{name: "whole object created after snapshot", object: z, snap: s1, offset: 0, length: 0, chunk: 0, code: -2, selected: nil},
+			{name: "clone whole trimmed", object: x, snap: s1, offset: 0, length: 16, chunk: 0, code: 0, selected: oldX},
+			{name: "clone chunks with hole", object: x, snap: s1, offset: 0, length: 12, chunk: 4, code: 0, selected: oldX},
+			{name: "clone aligned trim", object: x, snap: s1, offset: 8, length: 8, chunk: 4, code: 0, selected: oldX},
+			{name: "clone unaligned trim", object: x, snap: s1, offset: 6, length: 8, chunk: 4, code: -22, selected: oldX},
+			{name: "clone exact EOF", object: x, snap: s1, offset: 12, length: 8, chunk: 4, code: 0, selected: oldX},
+			{name: "past clone EOF inside head", object: x, snap: s1, offset: 16, length: 4, chunk: 4, code: 0, selected: oldX},
+			{name: "later snap resolves head", object: x, snap: s2, offset: 0, length: 20, chunk: 4, code: 0, selected: newX},
+			{name: "above sequence resolves head", object: x, snap: s2 + 1000, offset: 0, length: 20, chunk: 0, code: 0, selected: newX},
+			{name: "unchanged snapshot uses head", object: y, snap: s1, offset: 0, length: 12, chunk: 4, code: 0, selected: baseline},
+			{name: "created after snapshot", object: z, snap: s1, offset: 0, length: 8, chunk: 4, code: -2, selected: nil},
+			{name: "created object later snapshot", object: z, snap: s2, offset: 0, length: 8, chunk: 0, code: 0, selected: newZ},
+			{name: "deleted head retained clone", object: w, snap: s1, offset: 0, length: 12, chunk: 4, code: 0, selected: oldW},
+			{name: "deleted head read", object: w, snap: 0, offset: 0, length: 8, chunk: 4, code: -2, selected: nil},
 		} {
 			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
 				native := nativeChecksum(t, ctx, tc.object, tc.offset, tc.length, tc.chunk, algorithm.seed, algorithm.kind, tc.snap)
@@ -155,7 +155,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 				req := osdObjectRequest(route, osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: cephosd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed, WholeObject: tc.length == 0}})
 				req.ReadSnapshot = tc.snap
 				reply, err := connections[route.ID].Request(ctx, req)
-				evidence = append(evidence, step{tc.name, algorithm.kind, algorithm.seed, tc.snap, native, reply, nil})
+				evidence = append(evidence, step{Name: tc.name, Type: algorithm.kind, Seed: algorithm.seed, Snap: tc.snap, Native: native, Go: reply, After: nil})
 				if tc.code < 0 {
 					var server *osd.Error
 					if !errors.As(err, &server) || server.Code != tc.code {

@@ -38,9 +38,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_NATIVE_SPARSE_READ_ORACLE") != "1" {
-		t.Skip("requires staged independent native sparse-read oracle; set CEPH_MSGR_NATIVE_SPARSE_READ_ORACLE=1 after staging the matching binary")
-	}
+	compare := cppComparison(t, "CEPH_MSGR_NATIVE_SPARSE_READ_ORACLE")
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 360*time.Second)
 	defer cancel()
@@ -128,9 +126,9 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 		offset uint64
 		data   []byte
 	}{
-		y: {{12 * k, block("y-pre-12k", 4*k)}},
-		x: {{0, block("x-pre-0k", 4*k)}, {16 * k, block("x-pre-16k", 4*k)}},
-		w: {{0, block("w-pre-0k", 4*k)}, {12 * k, block("w-pre-12k", 4*k)}},
+		y: {{offset: 12 * k, data: block("y-pre-12k", 4*k)}},
+		x: {{offset: 0, data: block("x-pre-0k", 4*k)}, {offset: 16 * k, data: block("x-pre-16k", 4*k)}},
+		w: {{offset: 0, data: block("w-pre-0k", 4*k)}, {offset: 12 * k, data: block("w-pre-12k", 4*k)}},
 	}
 	for _, object := range []string{y, x, w} {
 		var ops []snapOracleAction
@@ -147,7 +145,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	xPost := []struct {
 		offset uint64
 		data   []byte
-	}{{8 * k, block("x-post-8k", 4*k)}, {28 * k, block("x-post-28k", 4*k)}}
+	}{{offset: 8 * k, data: block("x-post-8k", 4*k)}, {offset: 28 * k, data: block("x-post-28k", 4*k)}}
 	write("post-snapshot writes X under s1", x, c1, snapWrite(xPost[0].offset, xPost[0].data), snapWrite(xPost[1].offset, xPost[1].data))
 	for _, e := range xPost {
 		apply(x, 0, e.offset, e.data)
@@ -206,25 +204,29 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 		snap           uint64
 		offset, length uint64
 	}{
-		{"clone with holes, whole object", x, s1, 0, 64 * k},
-		{"clone with holes, range across a hole", x, s1, 2 * k, 16 * k},
-		{"clone hole only", x, s1, 6 * k, 4 * k},
-		{"clone EOF clipped", x, s1, 14 * k, 16 * k},
-		{"clone exact EOF", x, s1, 20 * k, 4 * k},
-		{"past clone EOF, inside head", x, s1, 28 * k, 4 * k},
-		{"head of the cloned object", x, 0, 0, 64 * k},
-		{"later snap resolves to head", x, s2, 0, 64 * k},
-		{"snap above every seq resolves to head", x, above, 0, 64 * k},
-		{"unchanged object at s1 is the head", y, s1, 0, 64 * k},
-		{"unchanged object head", y, 0, 0, 64 * k},
-		{"created after s1, read at s1", z, s1, 0, 64 * k},
-		{"created after s1, read at s2", z, s2, 0, 64 * k},
-		{"deleted head, clone at s1", w, s1, 0, 64 * k},
-		{"deleted head, clone range across a hole", w, s1, 2 * k, 12 * k},
-		{"deleted head read", w, 0, 0, 64 * k},
+		{name: "clone with holes, whole object", object: x, snap: s1, offset: 0, length: 64 * k},
+		{name: "clone with holes, range across a hole", object: x, snap: s1, offset: 2 * k, length: 16 * k},
+		{name: "clone hole only", object: x, snap: s1, offset: 6 * k, length: 4 * k},
+		{name: "clone EOF clipped", object: x, snap: s1, offset: 14 * k, length: 16 * k},
+		{name: "clone exact EOF", object: x, snap: s1, offset: 20 * k, length: 4 * k},
+		{name: "past clone EOF, inside head", object: x, snap: s1, offset: 28 * k, length: 4 * k},
+		{name: "head of the cloned object", object: x, snap: 0, offset: 0, length: 64 * k},
+		{name: "later snap resolves to head", object: x, snap: s2, offset: 0, length: 64 * k},
+		{name: "snap above every seq resolves to head", object: x, snap: above, offset: 0, length: 64 * k},
+		{name: "unchanged object at s1 is the head", object: y, snap: s1, offset: 0, length: 64 * k},
+		{name: "unchanged object head", object: y, snap: 0, offset: 0, length: 64 * k},
+		{name: "created after s1, read at s1", object: z, snap: s1, offset: 0, length: 64 * k},
+		{name: "created after s1, read at s2", object: z, snap: s2, offset: 0, length: 64 * k},
+		{name: "deleted head, clone at s1", object: w, snap: s1, offset: 0, length: 64 * k},
+		{name: "deleted head, clone range across a hole", object: w, snap: s1, offset: 2 * k, length: 12 * k},
+		{name: "deleted head read", object: w, snap: 0, offset: 0, length: 64 * k},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			native := sparseReadOracleAt(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
+			var native *nativeSparseRead
+			if compare {
+				result := sparseReadOracleAt(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
+				native = &result
+			}
 			op := osd.Operation{Code: osd.SparseRead, Offset: tc.offset, Length: tc.length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 1 << 17}}
 			route := routes[tc.object]
 			req := osdObjectRequest(route, op)
@@ -235,20 +237,25 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 			if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != tc.object || reply.PG.Seed != route.Hash || reply.RetryAttempt != 0 || reply.MapEpoch < route.Epoch {
 				t.Fatalf("reply identity differs: %+v", reply)
 			}
-			if native.Code < 0 {
+			if !exists {
 				var server *osd.Error
-				if exists || !errors.As(err, &server) || server.Code != native.Code || reply.Code != native.Code || len(reply.RawData) != 0 {
-					t.Fatal("native snapshot SPARSE_READ error differs", native.Code, reply.Code, err, exists)
+				if !errors.As(err, &server) || server.Code != -2 || reply.Code != -2 || compare && native.Code != -2 || len(reply.RawData) != 0 {
+					t.Fatal("native snapshot SPARSE_READ error differs", native, reply.Code, err, exists)
 				}
-				t.Logf("%s: snap=%d -> %d (Go %d), reply flags %#x user_version %d native version %d", tc.name, tc.snap, native.Code, reply.Code, reply.Flags, reply.UserVersion, native.Version)
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
+			if len(reply.Operations) != 1 {
+				t.Fatal("missing sparse result", reply)
+			}
 			got := reply.Operations[0]
-			if !exists || reply.Code != 0 || got.Result != 0 || got.Offset != tc.offset || got.Length != uint64(len(native.Data)) || !reflect.DeepEqual(got.SparseRead.Extents, native.Extents) ||
-				!bytes.Equal(got.SparseRead.Data, native.Data) || native.Code != int32(len(native.Extents)) || reply.UserVersion != native.Version {
+			if reply.Code != 0 || got.Result != 0 || got.Offset != tc.offset || got.Length != uint64(len(got.SparseRead.Data)) || reply.UserVersion == 0 {
+				t.Fatal("sparse read result", reply)
+			}
+			if compare && (!reflect.DeepEqual(got.SparseRead.Extents, native.Extents) ||
+				!bytes.Equal(got.SparseRead.Data, native.Data) || native.Code != int32(len(native.Extents)) || reply.UserVersion != native.Version) {
 				t.Fatalf("native snapshot map/range/version differs: Go %+v (user version %d) native %+v", got.SparseRead.Extents, reply.UserVersion, native)
 			}
 			expanded, err := rbdExpandSparse(got.SparseRead.Extents, got.SparseRead.Data, tc.offset, uint64(len(want)))
@@ -258,14 +265,14 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 			if err != nil || !bytes.Equal(expanded, want) {
 				t.Fatalf("snapshot sparse bytes differ from the object model at snap %d: %v", tc.snap, err)
 			}
-			raw := make([]byte, 8+16*len(native.Extents)+len(native.Data))
-			binary.LittleEndian.PutUint32(raw, uint32(len(native.Extents)))
-			for i, e := range native.Extents {
+			raw := make([]byte, 8+16*len(got.SparseRead.Extents)+len(got.SparseRead.Data))
+			binary.LittleEndian.PutUint32(raw, uint32(len(got.SparseRead.Extents)))
+			for i, e := range got.SparseRead.Extents {
 				binary.LittleEndian.PutUint64(raw[4+i*16:], e.Offset)
 				binary.LittleEndian.PutUint64(raw[12+i*16:], e.Length)
 			}
-			binary.LittleEndian.PutUint32(raw[4+16*len(native.Extents):], uint32(len(native.Data)))
-			copy(raw[8+16*len(native.Extents):], native.Data)
+			binary.LittleEndian.PutUint32(raw[4+16*len(got.SparseRead.Extents):], uint32(len(got.SparseRead.Data)))
+			copy(raw[8+16*len(got.SparseRead.Extents):], got.SparseRead.Data)
 			if !bytes.Equal(got.Data, raw) || !bytes.Equal(reply.RawData, raw) {
 				t.Fatal("raw encoded snapshot extent map differs from the native result")
 			}
@@ -274,12 +281,14 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 			readReq := osdObjectRequest(route, osd.Operation{Code: osd.Read, Offset: tc.offset, Length: tc.length})
 			readReq.ReadSnapshot = tc.snap
 			readReply, err := connections[route.ID].Request(ctx, readReq)
-			if err != nil || !bytes.Equal(readReply.Operations[0].Data, want) || readReply.UserVersion != reply.UserVersion {
-				t.Fatal("READ at the same snap differs from the expanded SPARSE_READ", err, len(readReply.Operations[0].Data), readReply.UserVersion)
+			if err != nil || len(readReply.Operations) != 1 || !bytes.Equal(readReply.Operations[0].Data, want) || readReply.UserVersion != reply.UserVersion {
+				t.Fatal("READ at the same snap differs from the expanded SPARSE_READ", err, readReply)
 			}
-			after := sparseReadOracleAt(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
-			if !reflect.DeepEqual(after.Extents, native.Extents) || !bytes.Equal(after.Data, native.Data) || after.Version != native.Version || !reflect.DeepEqual(after.After, native.Before) {
-				t.Fatal("Go snapshot SPARSE_READ altered the object or its clone")
+			if compare {
+				after := sparseReadOracleAt(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
+				if !reflect.DeepEqual(after.Extents, native.Extents) || !bytes.Equal(after.Data, native.Data) || after.Version != native.Version || !reflect.DeepEqual(after.After, native.Before) {
+					t.Fatal("Go snapshot SPARSE_READ altered the object or its clone")
+				}
 			}
 			t.Logf("%s: snap=%d %d~%d -> extents %+v (%d bytes, raw %d), user_version %d, flags %#x, store %s", tc.name, tc.snap, tc.offset, tc.length, got.SparseRead.Extents, len(got.SparseRead.Data), len(got.Data), reply.UserVersion, reply.Flags, store)
 		})

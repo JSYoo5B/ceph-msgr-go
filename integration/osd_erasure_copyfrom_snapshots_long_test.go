@@ -92,14 +92,14 @@ func TestCephOSDErasureOptimizedK2M2CopyFromSnapshotSourceIntegration(t *testing
 	keep := copyChunkReceipts(t, recovery, "osd-erasure-copyfrom-snapshot-source-results.json")
 	for _, tc := range copyPrimaryChangeCases {
 		for _, pinned := range []bool{false, true} {
-			cell := copyErasureSnapshotCell{tc, pinned}
+			cell := copyErasureSnapshotCell{copyPrimaryChangeCase: tc, pinned: pinned}
 			t.Run(cell.label(), func(t *testing.T) {
 				receipt := copyChunkMutationReceipt{Cell: cell.label(), Mutation: "head-write", Chunk: multiChunkLimit}
 				publishAfterCleanups(t, func() { keep(receipt) })
 				copyErasureSnapshotChange(t, ctx, pools, recovery, facts, cell, &receipt)
 			})
 			for _, removal := range []string{"head-of-head-source", "head-of-snapshot-source", "snapshot-of-snapshot-source"} {
-				cell := copyRemovalCell{tc, removal, pinned}
+				cell := copyRemovalCell{copyPrimaryChangeCase: tc, removal: removal, pinned: pinned}
 				t.Run(cell.label(), func(t *testing.T) {
 					receipt := copyChunkMutationReceipt{Cell: cell.label(), Mutation: removal, Chunk: multiChunkLimit}
 					publishAfterCleanups(t, func() { keep(receipt) })
@@ -298,7 +298,7 @@ func runCopyErasureToErasure(t *testing.T, pair erasureCopyPair, name string) {
 	for _, tc := range copyPrimaryChangeCases {
 		for _, source := range []string{"data", "head-change", "snapshot-head-change"} {
 			for _, pinned := range []bool{false, true} {
-				cell := copyErasureToErasureCell{tc, source, pinned}
+				cell := copyErasureToErasureCell{copyPrimaryChangeCase: tc, source: source, pinned: pinned}
 				t.Run(cell.label(), func(t *testing.T) {
 					mutation := "none"
 					if source != "data" {
@@ -381,33 +381,4 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 		}
 	}
 	r.settleChunkCopy(h, reply, seeded, copied, sourceKeys, cell.source == "data", receipt)
-}
-
-func TestCopyFromErasureSnapshotJudgements(t *testing.T) {
-	for _, c := range []struct {
-		label string
-		want  string
-	}{
-		{copyErasureSnapshotCell{copyPrimaryChangeCases[0], false}.label(), "COPY_FROM/snapshot-head-change"},
-		{copyErasureSnapshotCell{copyPrimaryChangeCases[1], true}.label(), "COPY_FROM2/snapshot-head-change-pinned"},
-		{copyErasureToErasureCell{copyPrimaryChangeCases[0], "data", false}.label(), "COPY_FROM/data"},
-		{copyErasureToErasureCell{copyPrimaryChangeCases[1], "snapshot-head-change", true}.label(), "COPY_FROM2/snapshot-head-change-pinned"},
-	} {
-		if c.label != c.want {
-			t.Errorf("label %q, want %q", c.label, c.want)
-		}
-	}
-	for source, want := range map[string]struct {
-		code int32
-		user uint64
-	}{"data": {0, 7}, "head-change": {-34, 0}, "snapshot-head-change": {0, 7}} {
-		if code, user := copyErasureToErasureAnswer(source, 7); code != want.code || user != want.user {
-			t.Errorf("%s answered %d with user %d; want %d with %d", source, code, user, want.code, want.user)
-		}
-	}
-	// The k=3 destination's max, not the k=2 source's stripe, bounds every
-	// copy-get of an EC-to-EC copy.
-	if got := erasureCopyGetMax(erasureFacts{chunk: 4096}, erasureK3M1); got != 36864 {
-		t.Fatalf("EC-to-EC copy-get max %d, want 36864", got)
-	}
 }

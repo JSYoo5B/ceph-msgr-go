@@ -64,9 +64,11 @@ func notifyOracle(t *testing.T, ctx context.Context, action string, inputs ...te
 // Not verified: live DISCONNECT, reconnect or failover (separate tests),
 // scoped watch permissions, and EC pools.
 //
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore run=^TestCephOSD(WatchNotify|WatchOverflow|ListWatchers)Integration$
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_profile=replicated-pg-v8 run=^TestCephOSD(WatchNotify|WatchOverflow|ListWatchers)Integration$
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchNotifyIntegration(t *testing.T) {
-	c, _, base, _ := osdFixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	prepared, watching, notifying := false, false, false
@@ -76,30 +78,44 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
 		defer stop()
-		if notifying {
-			notifyOracle(t, cleanup, "finish")
+		if prepared && !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+			t.Error("watch/notify object cleanup failed")
 		}
+	})
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
+		defer stop()
+		if watching {
+			watcherOracle(t, cleanup, "stop")
+		}
+	})
+	t.Cleanup(func() {
+		if conn != nil {
+			_ = conn.Close()
+		}
+	})
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
+		defer stop()
 		if w != nil {
 			if _, err := w.Unwatch(cleanup, epoch); err != nil {
 				t.Error("Go unwatch cleanup", err)
 			}
 		}
-		if conn != nil {
-			_ = conn.Close()
-		}
-		if watching {
-			watcherOracle(t, cleanup, "stop")
-		}
-		if prepared && !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
-			t.Error("watch/notify object cleanup failed")
+	})
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
+		defer stop()
+		if notifying {
+			notifyOracle(t, cleanup, "finish")
 		}
 	})
 	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("watch/notify baseline")}, Reserve: 1})
 	prepared = true
 	name := owned.Objects[0]
-	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+	route := profilePlacement(t, ctx, name)
 	conn = mutationConnection(t, c, ctx, route)
-	request := osdObjectRequest(route)
+	request := profileRequest(route)
 	request.Operations = nil
 	epoch = request.MapEpoch
 	// Recorded first: a start whose wait failed may still run, and
@@ -234,7 +250,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		w = nil
-		listed, err := conn.Request(ctx, osdObjectRequest(route, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}}))
+		listed, err := conn.Request(ctx, profileRequest(route, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}}))
 		if err != nil || len(listed.Operations[0].Watchers) != 2 {
 			t.Fatal("unwatch affected native registrations", err)
 		}
@@ -242,7 +258,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 	data, err := json.Marshal(struct {
 		Replies []osd.Reply
 		Events  []osd.WatchEvent
-	}{replies, events})
+	}{Replies: replies, Events: events})
 	if err != nil {
 		t.Fatal(err)
 	}

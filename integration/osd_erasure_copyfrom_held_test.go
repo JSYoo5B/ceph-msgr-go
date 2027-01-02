@@ -261,7 +261,7 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 	case <-time.After(120 * time.Second):
 		t.Fatal("the requeued copy was not answered " + stage)
 	}
-	receipt.recordReply(got.reply)
+	receipt.Reply = newCopyChunkReply(got.reply)
 	t.Logf("copy answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
 	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephosd.FlagOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
@@ -361,13 +361,12 @@ func (r *copyPrimaryChangeRun) settlePinnedDestinationLoss(h *copyChunkHold, cod
 	again.Operations[0].CopyFrom = request.Operations[0].CopyFrom
 	again.Resubmit, again.RetryAttempt = &lost.reply.Submission, 1
 	answered := r.send("resubmission of the pinned copy to the new primary", moved, again)
-	receipt.recordReply(answered)
+	receipt.Reply = newCopyChunkReply(answered)
 	t.Logf("resubmitted to osd.%d: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s", moved.ID, answered.Code, receipt.Reply.OpResults,
 		answered.Transaction, answered.RetryAttempt, answered.Flags, answered.UserVersion, replayVersion(answered))
 	if answered.Transaction != h.op.TID || answered.RetryAttempt != 1 || len(answered.Operations) != 1 || answered.Operations[0].Result != 0 || answered.UserVersion != h.write.UserVersion {
 		t.Fatalf("the resubmission did not copy the pinned write once: tid %d attempt %d ops %v user %d (write %d)", answered.Transaction, answered.RetryAttempt, receipt.Reply.OpResults, answered.UserVersion, h.write.UserVersion)
 	}
-	time.Sleep(500 * time.Millisecond)
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	if !sameCopy(after, written, h.write.UserVersion) {
 		t.Fatalf("the resubmission did not copy the pinned write: %s; source %s", nativeDigest(after), nativeDigest(written))
@@ -391,11 +390,11 @@ func TestCopyHeldLostReplica(t *testing.T) {
 		shard         int
 		refuseOrValid bool
 	}{
-		{"source primary on shard 2", []int32{0, 1, 2, 3}, 1, 2, 3, 3, true},
-		{"source primary on shard 3", []int32{0, 1, 2, 3}, 1, 3, 2, 2, true},
-		{"source primary outside the PG", []int32{0, 1, 2, 3}, 1, 5, 2, 2, true},
-		{"an empty position is skipped", []int32{0, 1, crushItemNone, 3}, 1, 5, 3, 3, true},
-		{"no candidate", []int32{0, 1, 2}, 1, 2, -1, -1, false},
+		{name: "source primary on shard 2", acting: []int32{0, 1, 2, 3}, frozen: 1, src: 2, osd: 3, shard: 3, refuseOrValid: true},
+		{name: "source primary on shard 3", acting: []int32{0, 1, 2, 3}, frozen: 1, src: 3, osd: 2, shard: 2, refuseOrValid: true},
+		{name: "source primary outside the PG", acting: []int32{0, 1, 2, 3}, frozen: 1, src: 5, osd: 2, shard: 2, refuseOrValid: true},
+		{name: "an empty position is skipped", acting: []int32{0, 1, crushItemNone, 3}, frozen: 1, src: 5, osd: 3, shard: 3, refuseOrValid: true},
+		{name: "no candidate", acting: []int32{0, 1, 2}, frozen: 1, src: 2, osd: -1, shard: -1, refuseOrValid: false},
 	} {
 		route := dst
 		route.Acting = c.acting

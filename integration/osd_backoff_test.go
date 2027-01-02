@@ -158,7 +158,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 				Restored, Cleaned            bool
 				CleanupError                 string
 				NativeAck                    nativeLateAckReceipt `json:"native_ack_receipt"`
-			}{nativeProfile().OSDProfile, start, observed, finish, block, unblock, pendingReply, blockedReply, newReply, finalNative, restored, cleaned, cleanupError, nativeAck})
+			}{Profile: nativeProfile().OSDProfile, Start: start, Observed: observed, Finish: finish, Block: block, Unblock: unblock, Pending: pendingReply, Blocked: blockedReply, NewRequest: newReply, FinalNative: finalNative, Restored: restored, Cleaned: cleaned, CleanupError: cleanupError, NativeAck: nativeAck})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-backoff-results.json"), data)
 			}
@@ -190,7 +190,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 		if prepared && (!started || restored) {
 			cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			cleaned = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
+			cleaned = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
 			if !cleaned {
 				t.Error("native backoff object cleanup incomplete")
 			}
@@ -199,7 +199,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 			t.Error("owned object retained because restoring the inactive PG was not confirmed")
 		}
 	})
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte{0, 255, 128, 'b', 'a', 'c', 'k', 'o', 'f', 'f'}}})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte{0, 255, 128, 'b', 'a', 'c', 'k', 'o', 'f', 'f'}}})
 	prepared = true
 	if len(owned.Objects) != 1 {
 		t.Fatal("native backoff ownership requires one object")
@@ -227,7 +227,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	done := make(chan completion, 1)
 	pending := replicatedPGRequest(route, osd.Operation{Code: osd.Stat})
 	pending.ClientIncarnation = 71
-	go func() { r, e := o.Request(pendingCtx, pending); done <- completion{r, e} }()
+	go func() { r, e := o.Request(pendingCtx, pending); done <- completion{reply: r, err: e} }()
 	eventCtx, stopEvent := context.WithTimeout(ctx, 30*time.Second)
 	defer stopEvent()
 	block, err = o.NextBackoff(eventCtx)

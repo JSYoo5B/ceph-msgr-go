@@ -461,11 +461,8 @@ type dupHistoryCheckpoint struct {
 // operation than APPEND and COPY_FROM2.
 func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistoryCheckpoint) {
 	shards := width != nil
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
 	defer cancel()
 	t.Cleanup(func() {
@@ -571,7 +568,7 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	}
 	t.Logf("PG-log bounds %v applied on osd %v (prior central entries %v)", dupHistoryBounds, slices.Sorted(maps.Keys(set.Bounds.Effective)), set.Bounds.Prior)
 
-	r := &dupHistoryRun{t: t, ctx: ctx, c: c, request: request, gid: c.Snapshot().GlobalID, slot: slot, route: route, epoch: route.Epoch}
+	r := &dupHistoryRun{t: t, ctx: ctx, c: c, request: profileRequest, gid: c.Snapshot().GlobalID, slot: slot, route: route, epoch: route.Epoch}
 	r.conn = mutationConnection(t, c, ctx, route)
 	defer func() { _ = r.conn.Close() }()
 	sourceConn := mutationConnection(t, c, ctx, sourceRoute)
@@ -580,7 +577,7 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	// S: the source write in the replicated pool (another PG, not recorded
 	// in the subject's requests until the copy carries it).
 	sourceData := []byte("dup-history\x00\xff source bytes")
-	sourceMessage := request(sourceRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(sourceData)), Data: sourceData})
+	sourceMessage := profileRequest(sourceRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(sourceData)), Data: sourceData})
 	sourceMessage.ClientIncarnation, sourceMessage.ModificationTime = sourceInc, osd.Time{Seconds: 1700012000}
 	written := r.send("source write", sourceConn, sourceMessage)
 	if native := poolObserve(t, ctx, sourceSlot, source, "", ""); native.Code != 0 || !bytes.Equal(native.Data, sourceData) || native.Version != written.UserVersion || written.UserVersion == 0 {
@@ -654,29 +651,34 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 
 	// Phase 1: until K, P and S are duplicate records.
 	var last pgHistoryTarget
-	for at.Log <= si {
-		if fills >= maxFills {
-			t.Fatalf("after %d fillers the newest duplicate record precedes S: %+v", fills, at)
-		}
-		last = fill()
-		previous := at
-		s, at = r.snapshot(filler, targets(last))
-		requireMisses(s)
-		for _, i := range []int{ki, pi, si} {
-			if at.tier(i) == "evicted" {
-				t.Fatalf("after F%d %s left every tier before the others became duplicates: %+v", fills, r.want[i].Label, at)
+	trimToDuplicates := func() {
+		t.Helper()
+		for at.Log <= si {
+			if fills >= maxFills {
+				t.Fatalf("after %d fillers the newest duplicate record precedes S: %+v", fills, at)
+			}
+			last = fill()
+			previous := at
+			s, at = r.snapshot(filler, targets(last))
+			requireMisses(s)
+			for _, i := range []int{ki, pi, si} {
+				if at.tier(i) == "evicted" {
+					t.Fatalf("after F%d %s left every tier before the others became duplicates: %+v", fills, r.want[i].Label, at)
+				}
+			}
+			if previous.Log <= ki && at.tier(ki) == "dups" {
+				t.Logf("after F%d K moved from the ordinary entries to the duplicate records", fills)
 			}
 		}
-		if previous.Log <= ki && at.tier(ki) == "dups" {
-			t.Logf("after F%d K moved from the ordinary entries to the duplicate records", fills)
-		}
+		requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
+		requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
+		requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
+		requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
+		t.Logf("after F%d: K %s, P %s and S %s are duplicate records at K's %s and P's %s; dump %+v of %d requests, %d duplicate records",
+			fills, kKey, pKey, sKey, r.want[ki].Version, r.want[pi].Version, at, len(r.want), s.DupEntries)
+
 	}
-	requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
-	requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
-	requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
-	requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
-	t.Logf("after F%d: K %s, P %s and S %s are duplicate records at K's %s and P's %s; dump %+v of %d requests, %d duplicate records",
-		fills, kKey, pKey, sKey, r.want[ki].Version, r.want[pi].Version, at, len(r.want), s.DupEntries)
+	trimToDuplicates()
 
 	if shards {
 		captured := dupHistoryShards(t, r, width, s, at, targets(last), ki, pi, si, false)
@@ -687,42 +689,51 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 
 	// The explicit resubmission while K is a duplicate record.
 	before := r.last
-	again := request(route, appendOp)
+	again := profileRequest(route, appendOp)
 	again.ClientIncarnation, again.ModificationTime = knownIncarnation, osd.Time{Seconds: 1700012002}
 	again.Resubmit, again.RetryAttempt = &k.Submission, 1
-	answered := r.send("K resubmitted from the duplicate record", r.reopen(), again)
-	if answered.ReplayVersion != k.ReplayVersion || answered.UserVersion != k.UserVersion {
-		t.Fatalf("the duplicate answer is at %s user version %d; K was %s user version %d", replayVersion(answered), answered.UserVersion, replayVersion(k), k.UserVersion)
+	checkDuplicateAnswer := func() {
+		t.Helper()
+		answered := r.send("K resubmitted from the duplicate record", r.reopen(), again)
+		if answered.ReplayVersion != k.ReplayVersion || answered.UserVersion != k.UserVersion {
+			t.Fatalf("the duplicate answer is at %s user version %d; K was %s user version %d", replayVersion(answered), answered.UserVersion, replayVersion(k), k.UserVersion)
+		}
+		if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, once) || native.Version != k.UserVersion {
+			t.Fatal("the duplicate answer changed the native object", native.Code, len(native.Data), native.Version)
+		}
+		s, at = r.snapshot(filler, targets(last))
+		if s.SHA256 != before.SHA256 || s.Bytes != before.Bytes {
+			t.Fatalf("the live PG log changed across the duplicate answer: %s (%d bytes) to %s (%d bytes)", before.SHA256, before.Bytes, s.SHA256, s.Bytes)
+		}
+		requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
+		t.Logf("K resubmitted with attempt 1 was answered from the duplicate record at %s user version %d; object and live log unchanged", replayVersion(answered), answered.UserVersion)
 	}
-	if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, once) || native.Version != k.UserVersion {
-		t.Fatal("the duplicate answer changed the native object", native.Code, len(native.Data), native.Version)
-	}
-	s, at = r.snapshot(filler, targets(last))
-	if s.SHA256 != before.SHA256 || s.Bytes != before.Bytes {
-		t.Fatalf("the live PG log changed across the duplicate answer: %s (%d bytes) to %s (%d bytes)", before.SHA256, before.Bytes, s.SHA256, s.Bytes)
-	}
-	requireLocations(t, s, kTarget, "dups", r.want[ki].Version)
-	t.Logf("K resubmitted with attempt 1 was answered from the duplicate record at %s user version %d; object and live log unchanged", replayVersion(answered), answered.UserVersion)
+	checkDuplicateAnswer()
 
 	// Phase 2: until K is in no tier of the live primary log.
-	for at.First <= ki {
-		if fills >= 2*maxFills {
-			t.Fatalf("after %d fillers K is still a duplicate record: %+v", fills, at)
+	evictKnownRequest := func() {
+		t.Helper()
+		for at.First <= ki {
+			if fills >= 2*maxFills {
+				t.Fatalf("after %d fillers K is still a duplicate record: %+v", fills, at)
+			}
+			last = fill()
+			s, at = r.snapshot(filler, targets(last))
+			requireMisses(s)
 		}
-		last = fill()
-		s, at = r.snapshot(filler, targets(last))
-		requireMisses(s)
+		requireLocations(t, s, kTarget, "evicted", "")
+		requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
+		if err := evictionBoundary(at, ki, pi, si); err != nil {
+			t.Fatalf("after F%d: %v", fills, err)
+		}
+		requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
+		requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
+		oldest := r.want[at.First]
+		t.Logf("after F%d K is in no tier of the live primary log; %d duplicate records remain, the oldest K's successor %s (%s at %s) with S beside it, and every later request is there",
+			fills, at.Log-at.First, oldest.Label, oldest.Reqid, oldest.Version)
 	}
-	requireLocations(t, s, kTarget, "evicted", "")
-	requireLocations(t, s, lastTarget, "log", r.want[len(r.want)-1].Version)
-	if err := evictionBoundary(at, ki, pi, si); err != nil {
-		t.Fatalf("after F%d: %v", fills, err)
-	}
-	requireLocations(t, s, pTarget, "dups", r.want[pi].Version)
-	requireLocations(t, s, sTarget, "dups", r.want[pi].Version)
-	oldest := r.want[at.First]
-	t.Logf("after F%d K is in no tier of the live primary log; %d duplicate records remain, the oldest K's successor %s (%s at %s) with S beside it, and every later request is there",
-		fills, at.Log-at.First, oldest.Label, oldest.Reqid, oldest.Version)
+	evictKnownRequest()
+
 	if shards {
 		captured := dupHistoryShards(t, r, width, s, at, targets(last), ki, pi, si, true)
 		if checkpoint != nil && checkpoint.run(r, sourceConn, base, captured, targets(last), true) {
@@ -733,23 +744,27 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 		t.Fatal("the native object changed before the second resubmission", native.Code, len(native.Data), native.Version)
 	}
 
-	// The explicit resubmission after the eviction.
-	head := r.want[len(r.want)-1].Version
-	again.RetryAttempt = 2
-	replayed := r.send("K resubmitted after its eviction", r.reopen(), again)
-	if replayed.ReplayVersion.Epoch < k.ReplayVersion.Epoch || replayed.ReplayVersion.Version <= lastVersion(t, head) || replayed.UserVersion <= k.UserVersion {
-		t.Fatalf("the resubmission after eviction is at %s user version %d; the log head was %s and K was %s user version %d",
-			replayVersion(replayed), replayed.UserVersion, head, replayVersion(k), k.UserVersion)
+	checkReplayAfterEviction := func() {
+		t.Helper()
+		// The explicit resubmission after the eviction.
+		head := r.want[len(r.want)-1].Version
+		again.RetryAttempt = 2
+		replayed := r.send("K resubmitted after its eviction", r.reopen(), again)
+		if replayed.ReplayVersion.Epoch < k.ReplayVersion.Epoch || replayed.ReplayVersion.Version <= lastVersion(t, head) || replayed.UserVersion <= k.UserVersion {
+			t.Fatalf("the resubmission after eviction is at %s user version %d; the log head was %s and K was %s user version %d",
+				replayVersion(replayed), replayed.UserVersion, head, replayVersion(k), k.UserVersion)
+		}
+		twice := append(bytes.Clone(once), tail...)
+		if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, twice) || native.Version != replayed.UserVersion {
+			t.Fatalf("native object after the second resubmission: code %d, %d bytes, version %d; want the tail twice at %d", native.Code, len(native.Data), native.Version, replayed.UserVersion)
+		}
+		r.want = append(r.want, dupHistoryRequest{Label: "K again", Reqid: kKey.String(), Version: replayVersion(replayed), UserVersion: replayed.UserVersion})
+		s, _ = r.snapshot(known, targets(last))
+		requireLocations(t, s, kTarget, "log", replayVersion(replayed))
+		t.Logf("K resubmitted with attempt 2 after its eviction executed again: new entry at %s user version %d (first execution %s user version %d); the object holds the tail twice",
+			replayVersion(replayed), replayed.UserVersion, replayVersion(k), k.UserVersion)
 	}
-	twice := append(bytes.Clone(once), tail...)
-	if native := poolObserve(t, ctx, slot, known, "", ""); native.Code != 0 || !bytes.Equal(native.Data, twice) || native.Version != replayed.UserVersion {
-		t.Fatalf("native object after the second resubmission: code %d, %d bytes, version %d; want the tail twice at %d", native.Code, len(native.Data), native.Version, replayed.UserVersion)
-	}
-	r.want = append(r.want, dupHistoryRequest{Label: "K again", Reqid: kKey.String(), Version: replayVersion(replayed), UserVersion: replayed.UserVersion})
-	s, _ = r.snapshot(known, targets(last))
-	requireLocations(t, s, kTarget, "log", replayVersion(replayed))
-	t.Logf("K resubmitted with attempt 2 after its eviction executed again: new entry at %s user version %d (first execution %s user version %d); the object holds the tail twice",
-		replayVersion(replayed), replayed.UserVersion, replayVersion(k), k.UserVersion)
+	checkReplayAfterEviction()
 }
 
 // evictionBoundary judges the first live dump without K (position p): its
@@ -932,230 +947,4 @@ func TestCephOSDReplicatedDupHistoryIntegration(t *testing.T) {
 	testcluster.NeedsCeph(t, 18) // the OSD of Quincy has no command that prints the PG log
 	requireDupHistory(t, nil)
 	dupHistoryScenario(t, nil, nil)
-}
-
-func TestMatchDupHistory(t *testing.T) {
-	want := []dupHistoryRequest{
-		{Label: "seed", Reqid: "client.4700.6:1", Version: "30'1", UserVersion: 1},
-		{Label: "K", Reqid: "client.4700.7:2", Version: "30'2", UserVersion: 2},
-		{Label: "P", Reqid: "client.4700.9:3", Version: "30'3", UserVersion: 3},
-		{Label: "S", Reqid: "client.4700.5:1", Version: "30'3", UserVersion: 1, Extra: true},
-		{Label: "F1", Reqid: "client.4700.11:4", Version: "30'4", UserVersion: 4},
-		{Label: "F2", Reqid: "client.4700.11:5", Version: "30'5", UserVersion: 5},
-	}
-	// Synthetic dump text; no daemon produced it.
-	entry := func(r dupHistoryRequest, extras ...dupHistoryRequest) string {
-		text := `{"op":"modify","object":"x","version":"` + r.Version + `","prior_version":"0'0","reqid":"` + r.Reqid + `","extra_reqids":[`
-		for i, e := range extras {
-			if i > 0 {
-				text += ","
-			}
-			text += fmt.Sprintf(`{"reqid":"%s","user_version":"%d"}`, e.Reqid, e.UserVersion)
-		}
-		return text + `],"mtime":"0.0","return_code":0}`
-	}
-	dup := func(r dupHistoryRequest) string {
-		return fmt.Sprintf(`{"reqid":"%s","version":"%s","user_version":"%d","return_code":"0"}`, r.Reqid, r.Version, r.UserVersion)
-	}
-	dump := func(head, tail string, dups []string, log []string) []byte {
-		join := func(items []string) string {
-			text := ""
-			for i, item := range items {
-				if i > 0 {
-					text += ","
-				}
-				text += item
-			}
-			return text
-		}
-		return []byte(`{"pg_log_t":{"head":"` + head + `","tail":"` + tail + `","log":[` + join(log) + `],"dups":[` + join(dups) + `]}}`)
-	}
-	seed, k, p, s, f1, f2 := want[0], want[1], want[2], want[3], want[4], want[5]
-	for name, c := range map[string]struct {
-		raw      []byte
-		collapse bool
-		want     dupHistoryPosition
-	}{
-		"nothing trimmed":        {dump("30'5", "0'0", nil, []string{entry(seed), entry(k), entry(p, s), entry(f1), entry(f2)}), false, dupHistoryPosition{0, 0}},
-		"K is a duplicate":       {dump("30'5", "30'2", []string{dup(seed), dup(k)}, []string{entry(p, s), entry(f1), entry(f2)}), false, dupHistoryPosition{0, 2}},
-		"P and S are duplicates": {dump("30'5", "30'3", []string{dup(seed), dup(k), dup(p), dup(s)}, []string{entry(f1), entry(f2)}), false, dupHistoryPosition{0, 4}},
-		"K evicted":              {dump("30'5", "30'4", []string{dup(p), dup(s), dup(f1)}, []string{entry(f2)}), false, dupHistoryPosition{2, 5}},
-		"S outlives P":           {dump("30'5", "30'4", []string{dup(s), dup(f1)}, []string{entry(f2)}), false, dupHistoryPosition{3, 5}},
-		"persisted, one key":     {dump("30'5", "30'3", []string{dup(seed), dup(k), dup(p)}, []string{entry(f1), entry(f2)}), true, dupHistoryPosition{0, 4}},
-		"persisted, then more":   {dump("30'5", "30'4", []string{dup(k), dup(p), dup(f1)}, []string{entry(f2)}), true, dupHistoryPosition{1, 5}},
-		"persisted, untrimmed P": {dump("30'5", "30'2", []string{dup(k)}, []string{entry(p, s), entry(f1), entry(f2)}), true, dupHistoryPosition{1, 2}},
-	} {
-		head, tail, records, err := parsePGLogRecords(c.raw)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		got, err := matchDupHistory(head, tail, records, want, c.collapse)
-		if err != nil || got != c.want {
-			t.Errorf("%s: %+v %v; want %+v", name, got, err, c.want)
-		}
-	}
-	other := dupHistoryRequest{Reqid: "client.4800.11:4", Version: "30'4", UserVersion: 4}
-	stale := k
-	stale.UserVersion = 9
-	moved := f1
-	moved.Version = "30'6"
-	for name, c := range map[string]struct {
-		raw      []byte
-		collapse bool
-	}{
-		"live log without S":           {dump("30'5", "30'3", []string{dup(k), dup(p)}, []string{entry(f1), entry(f2)}), false},
-		"persisted S beside P":         {dump("30'5", "30'3", []string{dup(k), dup(p), dup(s)}, []string{entry(f1), entry(f2)}), true},
-		"a request is missing":         {dump("30'5", "30'2", []string{dup(seed), dup(k)}, []string{entry(p, s), entry(f2)}), false},
-		"a duplicate is missing":       {dump("30'5", "30'3", []string{dup(seed), dup(p), dup(s)}, []string{entry(f1), entry(f2)}), false},
-		"a foreign writer":             {dump("30'5", "30'3", []string{dup(k), dup(p), dup(s)}, []string{entry(other), entry(f2)}), false},
-		"a foreign oldest record":      {dump("30'5", "30'4", []string{dup(other)}, []string{entry(f2)}), false},
-		"out of order":                 {dump("30'5", "30'2", []string{dup(k), dup(seed)}, []string{entry(p, s), entry(f1), entry(f2)}), false},
-		"another user version":         {dump("30'5", "30'2", []string{dup(seed), dup(stale)}, []string{entry(p, s), entry(f1), entry(f2)}), false},
-		"S as its own entry":           {dump("30'5", "0'0", nil, []string{entry(seed), entry(k), entry(p), entry(s), entry(f1), entry(f2)}), false},
-		"S on another entry":           {dump("30'5", "0'0", nil, []string{entry(seed), entry(k), entry(p), entry(f1, s), entry(f2)}), false},
-		"the last request is missing":  {dump("30'4", "0'0", nil, []string{entry(seed), entry(k), entry(p, s), entry(f1)}), false},
-		"head past the last request":   {dump("30'6", "0'0", nil, []string{entry(seed), entry(k), entry(p, s), entry(f1), entry(f2)}), false},
-		"a record newer than all":      {dump("30'6", "0'0", nil, []string{entry(seed), entry(k), entry(p, s), entry(f1), entry(f2), entry(moved)}), false},
-		"a duplicate after an entry":   {dump("30'5", "30'2", []string{dup(seed)}, []string{entry(k), entry(p, s), entry(f1), entry(f2), dup(f2)}), false},
-		"a duplicate newer than tail":  {dump("30'5", "30'1", []string{dup(seed), dup(k)}, []string{entry(p, s), entry(f1), entry(f2)}), false},
-		"an entry not after the tail":  {dump("30'5", "30'3", []string{dup(seed), dup(k)}, []string{entry(p, s), entry(f1), entry(f2)}), false},
-		"an empty dump":                {dump("30'5", "30'5", nil, nil), false},
-		"an unparsable tail":           {dump("30'5", "30-2", []string{dup(seed), dup(k)}, []string{entry(p, s), entry(f1), entry(f2)}), false},
-		"the newest request a version": {dump("30'5", "0'0", nil, []string{entry(seed), entry(k), entry(p, s), entry(f1), entry(moved)}), false},
-	} {
-		head, tail, records, err := parsePGLogRecords(c.raw)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		if got, err := matchDupHistory(head, tail, records, want, c.collapse); err == nil {
-			t.Errorf("%s: accepted as %+v", name, got)
-		}
-	}
-	if _, _, _, err := parsePGLogRecords([]byte(`{"pg_log_t":{"head":"30'1","tail":"0'0","log":[],"dups":[{"reqid":"client.1.1:1","version":"0'1","user_version":"x"}]}}`)); err == nil {
-		t.Error("an unparsable user version was read")
-	}
-	if _, _, _, err := parsePGLogRecords([]byte(`{"op_log":{}}`)); err == nil {
-		t.Error("a dump without pg_log_t was read")
-	}
-	// The copy's extra request ID is the newest request: the head is its
-	// entry's version.
-	head, tail, records, err := parsePGLogRecords(dump("30'3", "0'0", nil, []string{entry(seed), entry(k), entry(p, s)}))
-	if got, err2 := matchDupHistory(head, tail, records, want[:4], false); err != nil || err2 != nil || got != (dupHistoryPosition{0, 0}) {
-		t.Error("a dump ending in an extra request ID refused", got, err, err2)
-	}
-	probe := `{"op":"%s","object":"4:50ecdf02:::ceph-msgr-owned-pool-probe:head","version":"%s","prior_version":"0'0","reqid":"%s","extra_reqids":[],"mtime":"0.0","return_code":0}`
-	modify, remove := fmt.Sprintf(probe, "modify", "25'1", "client.14632.0:1"), fmt.Sprintf(probe, "delete", "25'2", "client.14632.0:2")
-	_, _, records, _ = parsePGLogRecords(dump("30'5", "0'0", nil, []string{modify, remove, entry(seed)}))
-	if got, err := createProbe(records, 4700); err != nil || len(got) != 2 || got[0].Reqid != "client.14632.0:1" || got[1].Version != "25'2" || !got[0].Probe {
-		t.Error("the create probe was not read", got, err)
-	}
-	for name, raw := range map[string][]byte{
-		"by this client":  []byte(fmt.Sprintf(`{"pg_log_t":{"head":"25'2","tail":"0'0","log":[%s,%s],"dups":[]}}`, fmt.Sprintf(probe, "modify", "25'1", "client.4700.0:1"), remove)),
-		"removal missing": dump("30'5", "0'0", nil, []string{modify, entry(seed)}),
-		"another object":  dump("30'5", "0'0", nil, []string{entry(seed), remove}),
-		"order reversed":  dump("30'5", "0'0", nil, []string{remove, modify}),
-		"one record only": dump("30'5", "0'0", nil, []string{modify}),
-		"already trimmed": dump("30'5", "25'2", []string{dup(seed), dup(k)}, []string{entry(p, s)}),
-	} {
-		_, _, records, _ := parsePGLogRecords(raw)
-		if got, err := createProbe(records, 4700); err == nil {
-			t.Errorf("create probe %s accepted: %+v", name, got)
-		}
-	}
-	p0 := dupHistoryPosition{First: 2, Log: 5}
-	for i, tier := range []string{"evicted", "evicted", "dups", "dups", "dups", "log"} {
-		if p0.tier(i) != tier {
-			t.Errorf("request %d: %s, want %s", i, p0.tier(i), tier)
-		}
-	}
-}
-
-func TestDupHistoryBoundaries(t *testing.T) {
-	// Requests: seed 0, K 1, P 2, S 3 (P's extra), F1 4, F2 5, F3 6.
-	const ki, pi, si = 1, 2, 3
-	for name, c := range map[string]struct {
-		p  dupHistoryPosition
-		ok bool
-	}{
-		"P oldest, S beside it":        {dupHistoryPosition{First: 2, Log: 5}, true},
-		"F1 oldest, K, P and S gone":   {dupHistoryPosition{First: 4, Log: 6}, false},
-		"S oldest, P gone with K":      {dupHistoryPosition{First: 3, Log: 6}, false},
-		"F2 oldest, no duplicate left": {dupHistoryPosition{First: 5, Log: 5}, false},
-		"K still a duplicate":          {dupHistoryPosition{First: 1, Log: 5}, false},
-		"P still an ordinary entry":    {dupHistoryPosition{First: 2, Log: 2}, false},
-	} {
-		if err := evictionBoundary(c.p, ki, pi, si); (err == nil) != c.ok {
-			t.Errorf("eviction boundary %s %+v: %v", name, c.p, err)
-		}
-	}
-	if evictionBoundary(dupHistoryPosition{First: 3, Log: 5}, ki, 3, 4) == nil {
-		t.Error("eviction boundary accepted a P that is not K's successor")
-	}
-	live := dupHistoryPosition{First: 0, Log: 6}
-	for name, c := range map[string]struct {
-		p  dupHistoryPosition
-		ok bool
-	}{
-		"at the live position":           {live, true},
-		"P and S still ordinary entries": {dupHistoryPosition{First: 0, Log: 2}, false},
-		"K still an ordinary entry":      {dupHistoryPosition{First: 0, Log: 1}, false},
-		"trimmed less, K a duplicate":    {dupHistoryPosition{First: 0, Log: 5}, false},
-		"trimmed past the primary":       {dupHistoryPosition{First: 1, Log: 7}, false},
-		"K evicted on the shard":         {dupHistoryPosition{First: 2, Log: 6}, false},
-	} {
-		if err := shardPersistedVerdict(c.p, live, ki, pi, si); (err == nil) != c.ok {
-			t.Errorf("shard verdict %s %+v: %v", name, c.p, err)
-		}
-	}
-	if shardPersistedVerdict(dupHistoryPosition{First: 0, Log: 2}, dupHistoryPosition{First: 0, Log: 2}, ki, pi, si) == nil {
-		t.Error("shard verdict accepted P and S as ordinary entries at an equal live position")
-	}
-	// After the eviction the live log begins at P.
-	gone := dupHistoryPosition{First: 2, Log: 5}
-	for name, c := range map[string]struct {
-		p  dupHistoryPosition
-		ok bool
-	}{
-		"at the live position":           {gone, true},
-		"K still persisted":              {dupHistoryPosition{First: 1, Log: 5}, false},
-		"P gone from the store as well":  {dupHistoryPosition{First: 3, Log: 5}, false},
-		"trimmed less, F1 an entry":      {dupHistoryPosition{First: 2, Log: 4}, false},
-		"trimmed past the primary":       {dupHistoryPosition{First: 2, Log: 6}, false},
-		"the phase-1 position persisted": {dupHistoryPosition{First: 0, Log: 6}, false},
-	} {
-		if err := shardEvictedVerdict(c.p, gone, ki, pi, si); (err == nil) != c.ok {
-			t.Errorf("evicted shard verdict %s %+v: %v", name, c.p, err)
-		}
-	}
-	for name, live := range map[string]dupHistoryPosition{
-		"K still a live duplicate": {First: 1, Log: 5},
-		"P evicted with K":         {First: 3, Log: 5},
-	} {
-		if shardEvictedVerdict(live, live, ki, pi, si) == nil {
-			t.Errorf("evicted shard verdict accepted an equal live position where %s: %+v", name, live)
-		}
-	}
-	// The F1-oldest suffix is a valid suffix to the matcher; only the
-	// boundary check refuses it.
-	want := []dupHistoryRequest{
-		{Label: "seed", Reqid: "client.4700.6:1", Version: "30'1", UserVersion: 1},
-		{Label: "K", Reqid: "client.4700.7:2", Version: "30'2", UserVersion: 2},
-		{Label: "P", Reqid: "client.4700.9:3", Version: "30'3", UserVersion: 3},
-		{Label: "S", Reqid: "client.4700.5:1", Version: "30'3", UserVersion: 1, Extra: true},
-		{Label: "F1", Reqid: "client.4700.11:4", Version: "30'4", UserVersion: 4},
-		{Label: "F2", Reqid: "client.4700.11:5", Version: "30'5", UserVersion: 5},
-	}
-	raw := []byte(`{"pg_log_t":{"head":"30'5","tail":"30'4","log":[{"op":"modify","object":"x","version":"30'5","prior_version":"30'4","reqid":"client.4700.11:5","extra_reqids":[],"mtime":"0.0","return_code":0}],` +
-		`"dups":[{"reqid":"client.4700.11:4","version":"30'4","user_version":"4","return_code":"0"}]}}`)
-	head, tail, records, err := parsePGLogRecords(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := matchDupHistory(head, tail, records, want, false)
-	if err != nil || p != (dupHistoryPosition{First: 4, Log: 5}) {
-		t.Fatal("the F1-oldest suffix", p, err)
-	}
-	if evictionBoundary(p, ki, pi, si) == nil {
-		t.Error("eviction boundary accepted the F1-oldest suffix")
-	}
 }

@@ -234,13 +234,13 @@ func TestReadFaultVerdictsRefuseEachDifference(t *testing.T) {
 		events  []string
 		started bool
 	}{
-		"never parked":       {[]string{"queued_for_pg", "reached_pg", "started", "done"}, false},
-		"parked twice":       {[]string{"reached_pg", missingObjectEvent, "reached_pg", missingObjectEvent, "reached_pg", "started", "done"}, false},
-		"not done":           {parked[:len(parked)-1], false},
-		"never requeued":     {[]string{"reached_pg", missingObjectEvent, "started", "done"}, false},
-		"never started":      {[]string{"reached_pg", missingObjectEvent, "reached_pg", "done"}, false},
-		"started before":     {repaired, false},
-		"not started before": {parked, true},
+		"never parked":       {events: []string{"queued_for_pg", "reached_pg", "started", "done"}, started: false},
+		"parked twice":       {events: []string{"reached_pg", missingObjectEvent, "reached_pg", missingObjectEvent, "reached_pg", "started", "done"}, started: false},
+		"not done":           {events: parked[:len(parked)-1], started: false},
+		"never requeued":     {events: []string{"reached_pg", missingObjectEvent, "started", "done"}, started: false},
+		"never started":      {events: []string{"reached_pg", missingObjectEvent, "reached_pg", "done"}, started: false},
+		"started before":     {events: repaired, started: false},
+		"not started before": {events: parked, started: true},
 	} {
 		if parkedThenRun(sample.events, sample.started) == nil {
 			t.Error("accepted", name)

@@ -26,7 +26,9 @@ func TestCephOSDCallFailOKIntegration(t *testing.T) {
 		if prepared {
 			cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{})
+			if !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
+				t.Error("CALL cleanup incomplete")
+			}
 		}
 	})
 	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("call-failok")}, Reserve: 0})
@@ -60,6 +62,9 @@ func TestCephOSDCallFailOKIntegration(t *testing.T) {
 	reply, err := send(call(osd.FailOK), marker)
 	after := observe()
 	attrs := xattrInventory(after.nativeXattrSnapshot)
+	if err != nil || len(reply.Operations) != 2 {
+		t.Fatal("FAILOK CALL reply", reply, err)
+	}
 	t.Logf("FAILOK: err=%v code=%d results=%v output=%q version %d->%d attrs=%v", err, reply.Code, []int32{reply.Operations[0].Result, reply.Operations[1].Result}, reply.Operations[0].Data, before.Version, after.Version, attrs)
 	// The vector commits with ONDISK, the failed
 	// method's per-op result and error output are preserved, and the xattr it

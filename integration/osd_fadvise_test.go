@@ -20,11 +20,7 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDFadviseIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -103,7 +99,7 @@ func TestCephOSDFadviseIntegration(t *testing.T) {
 		t.Fatalf("hinted CHECKSUM %v differs from the unhinted %v", hinted, plain)
 	}
 	for _, op := range []osd.Operation{{Code: osd.Stat, Flags: osd.FadviseNoCache}, {Code: osd.Create, Flags: osd.FadviseDontNeed}} {
-		if reply, err := send(op); err == nil || reply.Submission != (osd.Submission{}) {
+		if reply, err := send(op); !localOSDRefusal(reply, err, cephosd.ErrOperation) {
 			t.Fatal("a hint on an opcode without a data path was submitted", op.Code, err)
 		}
 	}

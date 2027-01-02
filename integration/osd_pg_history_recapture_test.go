@@ -245,21 +245,21 @@ func TestPGHistoryEpochOnly(t *testing.T) {
 		name   string
 		mutate func(*pgHistorySnapshot)
 	}{
-		{"another failure besides the brackets", func(s *pgHistorySnapshot) {
+		{name: "another failure besides the brackets", mutate: func(s *pgHistorySnapshot) {
 			s.Failures = append(s.Failures, "the last log entry is not head; the log array is incomplete")
 		}},
-		{"a parse failure alone", func(s *pgHistorySnapshot) { s.Failures = []string{"native output is not a pg_log_t dump"} }},
-		{"a refused command", func(s *pgHistorySnapshot) { s.Code = -11 }},
-		{"a reply that did not parse", func(s *pgHistorySnapshot) { s.Head = "" }},
-		{"a primary that moved", func(s *pgHistorySnapshot) {
+		{name: "a parse failure alone", mutate: func(s *pgHistorySnapshot) { s.Failures = []string{"native output is not a pg_log_t dump"} }},
+		{name: "a refused command", mutate: func(s *pgHistorySnapshot) { s.Code = -11 }},
+		{name: "a reply that did not parse", mutate: func(s *pgHistorySnapshot) { s.Head = "" }},
+		{name: "a primary that moved", mutate: func(s *pgHistorySnapshot) {
 			s.After.ID, s.After.PrimaryID, s.After.Acting = 3, 3, []int32{crushItemNone, 3, crushItemNone, 1}
 		}},
-		{"an acting set that changed", func(s *pgHistorySnapshot) { s.After.Acting = []int32{0, 3, 2, 1} }},
-		{"a pg_temp that appeared", func(s *pgHistorySnapshot) { s.After.PGTemp = true }},
-		{"a restarted primary", func(s *pgHistorySnapshot) { s.After.Address = "v2:192.0.2.10:6802/7" }},
-		{"an older after bracket", func(s *pgHistorySnapshot) { s.After.Epoch = 128 }},
-		{"identical brackets", func(s *pgHistorySnapshot) { s.After.Epoch = s.Before.Epoch }},
-		{"a reply from another OSD", func(s *pgHistorySnapshot) { s.OSD = 3 }},
+		{name: "an acting set that changed", mutate: func(s *pgHistorySnapshot) { s.After.Acting = []int32{0, 3, 2, 1} }},
+		{name: "a pg_temp that appeared", mutate: func(s *pgHistorySnapshot) { s.After.PGTemp = true }},
+		{name: "a restarted primary", mutate: func(s *pgHistorySnapshot) { s.After.Address = "v2:192.0.2.10:6802/7" }},
+		{name: "an older after bracket", mutate: func(s *pgHistorySnapshot) { s.After.Epoch = 128 }},
+		{name: "identical brackets", mutate: func(s *pgHistorySnapshot) { s.After.Epoch = s.Before.Epoch }},
+		{name: "a reply from another OSD", mutate: func(s *pgHistorySnapshot) { s.OSD = 3 }},
 	} {
 		s := pgHistoryRejectedSample()
 		c.mutate(&s)

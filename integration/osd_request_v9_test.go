@@ -184,7 +184,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 				Before, After    mutationSnapshot
 				Cleanup          omapWriteReceipt `json:"cleanup"`
 				Cleaned          bool             `json:"cleaned"`
-			}{nativeProfile().OSDProfile, "request42/v9/compat3 untraced fixed profile; reply43/v8/compat2; no fallback or automatic replay", capturedCRC, reason, expected, captured, captureError, before, after, cleanup, cleaned}
+			}{Profile: nativeProfile().OSDProfile, Scope: "request42/v9/compat3 untraced fixed profile; reply43/v8/compat2; no fallback or automatic replay", CapturedCRC: capturedCRC, ObservationLimit: reason, Expected: expected, Captured: captured, CaptureError: captureError, Before: before, After: after, Cleanup: cleanup, Cleaned: cleaned}
 			data, err := json.Marshal(evidence)
 			if err == nil && len(data) <= 1<<20 {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-request-v9-results.json"), data)
@@ -198,7 +198,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 		if prepared {
 			call, stop := context.WithTimeout(context.Background(), 40*time.Second)
 			defer stop()
-			cleanup = replicatedPGOwned(t, call, base, "cleanup", omapWriteInput{})
+			cleanup = nativeOmapWrite(t, call, base, "cleanup", omapWriteInput{})
 			cleaned = cleanup.Cleanup.Removed
 			if !cleaned {
 				t.Error("native v9 owned cleanup incomplete")
@@ -209,7 +209,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 		}
 	})
 	seed := []byte{0, 255, 128, 'v', '9', '-', 0, 'n', 'a', 't', 'i', 'v', 'e'}
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: seed}})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: seed}})
 	prepared = true
 	if len(owned.Objects) != 1 {
 		t.Fatal("v9 runtime requires one owned UUID head")
@@ -304,9 +304,9 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 		t.Fatal("native v9 fresh readback differs", replyV8Summary(fresh))
 	}
 	expected = append(expected, v9RuntimeExpected{Name: "fresh-read", Reply: fresh, Route: route, Incarnation: 165})
-	pageRequest := osd.PGListRequest{ClientIncarnation: 167, MapEpoch: route.Epoch, PG: osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}, Namespace: route.Namespace, Count: 1, MaxOutputBytes: 4096}
+	pageRequest := osd.PGListRequest{ClientIncarnation: 167, MapEpoch: route.Epoch, PG: osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}, Namespace: route.Namespace, Count: 32, MaxOutputBytes: 4096}
 	page, err := o.ListPG(ctx, pageRequest)
-	if err != nil || len(page.Entries) > 1 || page.Submission.Transaction == 0 || page.Submission.ClientIncarnation != 167 || page.Submission.MapEpoch != route.Epoch || page.PG != (osd.PG{Pool: uint64(route.Pool), Seed: route.PG}) {
+	if err != nil || !hasPGEntry(page.Entries, route) || page.Submission.Transaction == 0 || page.Submission.ClientIncarnation != 167 || page.Submission.MapEpoch != route.Epoch || page.PG != (osd.PG{Pool: uint64(route.Pool), Seed: route.PG}) {
 		t.Fatal("v9 PGOP request/reply metadata differs", page.Submission, err)
 	}
 	expected = append(expected, v9RuntimeExpected{Name: "PGNLS-page", Reply: page.Reply, Route: route, Incarnation: 167, PGOp: true})

@@ -163,32 +163,10 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, _, _ := fixture(t)
+	c, _, _, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	pg := 1
-	if hash {
-		pg = 8
-	}
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": pg, "hashpspool": hash, "erasure": true, "width": width.name, "optimized": true, "plugin": "isa"})
-	if created.PoolType != 3 || !created.ECOptimized || created.Width != width.name || created.ErasureCodeProfile != width.profile {
-		t.Fatal("pool is not the requested erasure-coded shape", created.PoolType, created.ECOptimized, created.Width, created.ErasureCodeProfile)
-	}
+	created := createErasurePool(t, ctx, erasurePoolSpec{slot: 1, width: width, plugin: "isa", optimized: true, overwrites: true}, t.Cleanup)
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, true)
 
 	const (
@@ -200,14 +178,14 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	o := mutationConnection(t, c, ctx, route)
 	defer cleanuptest.Close(o)
 	seed := bytes.Repeat([]byte{0x5a, 0, 0xff, 'h'}, 1024)
-	seedRequest := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
+	seedRequest := profileRequest(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
 	seedRequest.ModificationTime = osd.Time{Seconds: 1700006000}
 	seeded, err := o.Request(ctx, seedRequest)
 	if err != nil || seeded.Code != 0 || seeded.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("seed WRITEFULL", err, seeded.Code, seeded.Flags)
 	}
 	tail := []byte("history\x00\xff" + object)
-	appendRequest := request(route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
+	appendRequest := profileRequest(route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 	appendRequest.ClientIncarnation = incarnation
 	appendRequest.ModificationTime = osd.Time{Seconds: 1700006001}
 	appended, err := o.Request(ctx, appendRequest)

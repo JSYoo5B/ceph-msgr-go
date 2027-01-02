@@ -91,32 +91,11 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
-	fixture, request, hash := osdFixture, osdObjectRequest, false
-	if isReplicatedPGFixtureProfile() {
-		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
-	}
-	c, _, base, _ := fixture(t)
+	hash := isReplicatedPGFixtureProfile()
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 420*time.Second)
 	defer cancel()
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		r := nativePool(t, cleanup, "cleanup", nil)
-		if !r.PoolsRemoved {
-			t.Error("owned erasure-coded pool was not removed")
-		}
-		if slices.Contains(r.ECProfilesRemaining, width.profile) {
-			t.Error("owned erasure-code profile was not removed", width.profile)
-		}
-	})
-	pg := 1
-	if hash {
-		pg = 8
-	}
-	created := nativePool(t, ctx, "create", map[string]any{"slot": 1, "pg_num": pg, "hashpspool": hash, "erasure": true, "width": width.name, "optimized": optimized, "plugin": plugin})
-	if created.PoolType != 3 || created.ECOptimized != optimized || created.Width != width.name || created.ErasureCodeProfile != width.profile {
-		t.Fatal("pool is not the requested erasure-coded shape", width, created.PoolType, created.ECOptimized, created.Width, created.ErasureCodeProfile)
-	}
+	created := createErasurePool(t, ctx, erasurePoolSpec{slot: 1, width: width, plugin: plugin, optimized: optimized, overwrites: true}, t.Cleanup)
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	t.Logf("EC pool %d %s optimized=%v size=%d min_size=%d nonprimary shards %v owned OSDs %v",
 		created.PoolID, width, optimized, facts.size, facts.minSize, facts.nonprimary, facts.owned)
@@ -127,7 +106,7 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		data := bytes.Repeat([]byte{byte(i), 0xff, 0, byte(0x40 + i)}, 2048+i)
 		route := poolPlace(t, ctx, 1, name, "")
 		o := mutationConnection(t, c, ctx, route)
-		r := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r := profileRequest(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		r.ModificationTime = osd.Time{Seconds: 1700003000}
 		if _, err := o.Request(ctx, r); err != nil {
 			t.Fatal("seed", name, err)
@@ -151,7 +130,7 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		}
 		data := []byte(name)
 		o := mutationConnection(t, c, ctx, mate)
-		r := request(mate, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r := profileRequest(mate, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		r.ModificationTime = osd.Time{Seconds: 1700003001}
 		if _, err := o.Request(ctx, r); err != nil {
 			t.Fatal("seed", name, err)
@@ -218,7 +197,7 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		t.Helper()
 		o := mutationConnection(t, c, ctx, r)
 		defer cleanuptest.Close(o)
-		req := request(r, osd.Operation{Code: osd.Read, Length: uint64(len(payloads[subject]) + 64)})
+		req := profileRequest(r, osd.Operation{Code: osd.Read, Length: uint64(len(payloads[subject]) + 64)})
 		if edit != nil {
 			edit(&req)
 		}
@@ -328,6 +307,12 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 					return fmt.Errorf("old shard: expected an uncertain timeout, got %v", err)
 				}
 			}
+			if hash {
+				again, err := read(t, r, nil, 5*time.Second)
+				if err != nil || !bytes.Equal(again, payloads[subject]) {
+					return fmt.Errorf("correct shard did not answer after negative controls: %v", err)
+				}
+			}
 			return nil
 		}
 		fresh, changed, err := erasureHeldRequests(5, judged, send, func() pgIntervalObservation { return erasurePGState(t, ctx, subject) })
@@ -344,15 +329,6 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 			t.Fatal("placement after failover changed the pool facts", fresh.Replicas, fresh.Nonprimary)
 		}
 	})
-}
-
-func slicesContains(ids []int32, id int32) bool {
-	for _, v := range ids {
-		if v == id {
-			return true
-		}
-	}
-	return false
 }
 
 // erasureLeadAfterLoss is the first shard of the primary-first order other

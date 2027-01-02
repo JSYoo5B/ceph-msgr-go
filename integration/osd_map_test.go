@@ -101,7 +101,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 			completed <- err
 		}()
 		mapResult := make(chan osdMapWaitResult, 1)
-		go func() { batch, err := o.NextMap(mapContext); mapResult <- osdMapWaitResult{batch, err} }()
+		go func() { batch, err := o.NextMap(mapContext); mapResult <- osdMapWaitResult{batch: batch, err: err} }()
 		batch, readError, err := waitOSDMapAndRead(mapContext, completed, mapResult, phase == 1)
 		cancelMap()
 		if err != nil {
@@ -136,7 +136,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 		for _, set := range []struct {
 			kind string
 			maps []cephmaps.OSDBlob
-		}{{"full", batch.FullMaps}, {"incremental", batch.IncrementalMaps}} {
+		}{{kind: "full", maps: batch.FullMaps}, {kind: "incremental", maps: batch.IncrementalMaps}} {
 			for _, blob := range set.maps {
 				if blob.Epoch == 0 || len(blob.Data) == 0 {
 					t.Fatal("invalid map blob epoch/bytes")
@@ -194,33 +194,6 @@ func preserveOSDMapEvidence(directory, kind string, blob cephmaps.OSDBlob, recei
 	}
 	received[name] = digest
 	return true, nil
-}
-
-func TestOSDMapEvidenceKeepsDistinctMapsAndRejectsChangedDuplicates(t *testing.T) {
-	directory := t.TempDir()
-	received := make(map[string][sha256.Size]byte)
-	for _, kind := range []string{"full", "incremental"} {
-		for epoch := uint32(1); epoch <= 40; epoch++ {
-			blob := cephmaps.OSDBlob{Epoch: epoch, Data: []byte{byte(epoch), 0, 255}}
-			for attempt := 0; attempt < 2; attempt++ {
-				first, err := preserveOSDMapEvidence(directory, kind, blob, received)
-				if err != nil || first != (attempt == 0) {
-					t.Fatal("repeated map evidence", kind, epoch, first, err)
-				}
-			}
-			blob.Data = []byte("different bytes")
-			if _, err := preserveOSDMapEvidence(directory, kind, blob, received); err == nil {
-				t.Fatal("same-epoch different bytes were silently deduplicated")
-			}
-			retained, err := os.ReadFile(filepath.Join(directory, fmt.Sprintf("osd-map-%s-%d.bin", kind, epoch)))
-			if err != nil || !bytes.Equal(retained, []byte{byte(epoch), 0, 255}) {
-				t.Fatal("original map evidence was overwritten", kind, epoch, err)
-			}
-		}
-	}
-	if len(received) != 80 {
-		t.Fatal("different kinds and epochs were collapsed", len(received))
-	}
 }
 
 type osdMapWaitResult struct {

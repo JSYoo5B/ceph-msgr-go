@@ -82,19 +82,15 @@ func nativeU64Xattr(t *testing.T, ctx context.Context, input u64XattrNativeInput
 // whitespace and overflow are -22; a true comparison is +1 and a false one
 // -125 (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc). The product never
 // parses stored values. The native C++ API exposes no per-op comparison
-// result, so only native aggregates and effects are compared. Not verified: v8
-// profiles, snapshot comparisons, EC and primary failure.
+// result, so only native aggregates and effects are compared. Not verified:
+// snapshot comparisons, EC and primary failure.
 //
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_native_clients=1 run=^TestCephOSD(U64Xattr|WriteSame|SparseRead|SnapshotSparseRead|SnapshotMapExt)Integration$
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_native_clients=1 osd_profile=replicated-pg-v8 run=^TestCephOSD(U64Xattr|WriteSame)Integration$
 //scenario:covers CLIENT to OSD
 func TestCephOSDU64XattrIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_NATIVE_U64_XATTR_ORACLE") != "1" {
-		t.Skip("requires staged pinned native C++ U64 comparison oracle")
-	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	compare := cppComparison(t, "CEPH_MSGR_NATIVE_U64_XATTR_ORACLE")
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 360*time.Second)
 	defer cancel()
 	prepared := false
@@ -113,7 +109,7 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 		t.Fatal("U64 subject/mirror ownership missing")
 	}
 	subject, mirror := owned.Objects[0], owned.Objects[1]
-	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": subject, "namespace": ""}).Placement
+	route := profilePlacement(t, ctx, subject)
 	connection := mutationConnection(t, c, ctx, route)
 	defer cleanuptest.Close(connection)
 	type testCase struct {
@@ -148,11 +144,11 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 		operand uint64
 		code    int32
 	}{
-		{"max uint64", stored("18446744073709551615"), ^uint64(0), 1},
-		{"empty stored zero", stored(""), 0, 1}, {"missing attr zero", nil, 0, 1},
-		{"decimal prefix", stored("19suffix"), 19, 1}, {"NUL suffix", stored("19\x00tail"), 19, 1}, {"leading zeros", stored("00019"), 19, 1},
-		{"whitespace", stored(" 19"), 19, -22}, {"plus sign", stored("+19"), 19, -22}, {"minus sign", stored("-19"), 19, -22},
-		{"non numeric", stored("bad"), 0, -22}, {"NUL prefix", stored("\x0019"), 19, -22}, {"overflow", stored("18446744073709551616"), 0, -22},
+		{name: "max uint64", stored: stored("18446744073709551615"), operand: ^uint64(0), code: 1},
+		{name: "empty stored zero", stored: stored(""), operand: 0, code: 1}, {name: "missing attr zero", stored: nil, operand: 0, code: 1},
+		{name: "decimal prefix", stored: stored("19suffix"), operand: 19, code: 1}, {name: "NUL suffix", stored: stored("19\x00tail"), operand: 19, code: 1}, {name: "leading zeros", stored: stored("00019"), operand: 19, code: 1},
+		{name: "whitespace", stored: stored(" 19"), operand: 19, code: -22}, {name: "plus sign", stored: stored("+19"), operand: 19, code: -22}, {name: "minus sign", stored: stored("-19"), operand: 19, code: -22},
+		{name: "non numeric", stored: stored("bad"), operand: 0, code: -22}, {name: "NUL prefix", stored: stored("\x0019"), operand: 19, code: -22}, {name: "overflow", stored: stored("18446744073709551616"), operand: 0, code: -22},
 	} {
 		cases = append(cases, testCase{name: tc.name, action: "read", stored: tc.stored, operand: tc.operand, comparison: osd.XattrEqual, exists: true, code: tc.code, cmpResult: tc.code})
 	}
@@ -163,12 +159,12 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 		testCase{name: "FAILOK invalid numeric commits", action: "write", stored: stored("bad"), operand: 18, comparison: osd.XattrEqual, flags: osd.FailOK, exists: true, cmpResult: -22},
 	)
 	type evidence struct {
-		Name    string                `json:"name"`
-		Input   u64XattrNativeInput   `json:"input"`
-		Native  u64XattrNativeReceipt `json:"native"`
-		Go      osd.Reply             `json:"go_reply"`
-		GoError string                `json:"go_error,omitempty"`
-		After   u64XattrNativeReceipt `json:"after"`
+		Name    string                 `json:"name"`
+		Input   u64XattrNativeInput    `json:"input"`
+		Native  *u64XattrNativeReceipt `json:"native,omitempty"`
+		Go      osd.Reply              `json:"go_reply"`
+		GoError string                 `json:"go_error,omitempty"`
+		After   u64XattrNativeReceipt  `json:"after"`
 	}
 	var receipts []evidence
 	defer func() {
@@ -185,8 +181,12 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			input := u64XattrNativeInput{Phase: "seed", Object: subject, Mirror: mirror, Stored: tc.stored, Exists: tc.exists, Action: tc.action, Comparison: uint8(tc.comparison), Operand: tc.operand, Flags: uint32(tc.flags)}
 			seed := nativeU64Xattr(t, ctx, input)
 			input.Phase = "execute"
-			native := nativeU64Xattr(t, ctx, input)
-			if native.Native.Code != tc.code || !xattrSnapshotEqual(seed.After, native.Before, true) {
+			var native *u64XattrNativeReceipt
+			if compare {
+				result := nativeU64Xattr(t, ctx, input)
+				native = &result
+			}
+			if compare && (native.Native.Code != tc.code || !xattrSnapshotEqual(seed.After, native.Before, true)) {
 				t.Fatal("independent native result differs", native.Native, tc.code)
 			}
 			data := make([]byte, 8)
@@ -200,10 +200,7 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			if tc.action != "read" {
 				ops = append(ops, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("u64-native-marker")}, osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: "remove"}})
 			}
-			request := osdObjectRequest(route, ops...)
-			if isReplicatedPGFixtureProfile() {
-				request = replicatedPGRequest(route, ops...)
-			}
+			request := profileRequest(route, ops...)
 			if tc.action != "read" {
 				request.ModificationTime = osd.Time{Seconds: 1700000001}
 			}
@@ -244,23 +241,32 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			input.Phase = "observe"
 			after := nativeU64Xattr(t, ctx, input)
 			receipts[receiptIndex].After = after
-			if !xattrSnapshotEqual(after.After, native.MirrorAfter, false) {
+			if compare && !xattrSnapshotEqual(after.After, native.MirrorAfter, false) {
 				t.Fatal("Go guarded effects differ from independent native", after.After, native.MirrorAfter)
 			}
 			if tc.action == "read" || tc.code < 0 {
-				if !xattrSnapshotEqual(after.After, seed.After, true) || !xattrSnapshotEqual(native.MirrorAfter, native.MirrorBefore, true) {
+				if !xattrSnapshotEqual(after.After, seed.After, true) || compare && !xattrSnapshotEqual(native.MirrorAfter, native.MirrorBefore, true) {
 					t.Fatal("read/refused vector changed object state")
 				}
 				if tc.code >= 0 && reply.UserVersion != seed.After.Version {
 					t.Fatal("read user version differs")
 				}
-			} else if after.After.Version <= seed.After.Version || native.MirrorAfter.Version <= native.MirrorBefore.Version {
+			} else if after.After.Version <= seed.After.Version || compare && native.MirrorAfter.Version <= native.MirrorBefore.Version {
 				t.Fatal("successful guarded write did not advance version")
 			}
-			if tc.name == "staged data rollback" && !bytes.Equal(after.After.Data, seed.After.Data) {
+			if tc.action != "read" && tc.code >= 0 {
+				attrs := xattrInventory(after.After)
+				if attrs["marker"] != "u64-native-marker" || !bytes.Equal(after.After.Data, seed.After.Data) {
+					t.Fatal("guarded effects", after.After)
+				}
+				if _, ok := attrs["remove"]; ok {
+					t.Fatal("guarded removal missing")
+				}
+			}
+			if tc.action == "staged-write" && !bytes.Equal(after.After.Data, seed.After.Data) {
 				t.Fatal("failed numeric guard retained staged data")
 			}
-			t.Logf("%s: native=%d Go=%d per-op=%d mode=%d caller=%d", tc.name, native.Native.Code, reply.Code, result.Result, result.Xattr.ComparisonMode, tc.operand)
+			t.Logf("%s: compared=%t Go=%d per-op=%d mode=%d caller=%d", tc.name, compare, reply.Code, result.Result, result.Xattr.ComparisonMode, tc.operand)
 		})
 	}
 }

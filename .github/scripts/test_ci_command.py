@@ -559,10 +559,8 @@ class Refusal(Case):
             self.say("/ci drop rgw on 19.2.10")
         self.assertEqual(self.github.state(), "success")
 
-    def test_a_test_that_the_release_cannot_run_is_refused(self):
-        # Without its C++ client it skips, and the suites that run it pass.
-        self.refused("/ci require TestCephOSDSparseReadIntegration on all", "TestCephOSDSparseReadIntegration has no test that runs on 21.2.2")
-        self.assertTrue(self.say("/ci require TestCephOSDSparseReadIntegration"))
+    def test_go_checks_are_selectable_without_cpp_clients(self):
+        self.assertTrue(self.say("/ci require TestCephOSDSparseReadIntegration on all"))
 
     def test_an_area_that_the_release_does_not_run_is_refused(self):
         self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.8": ("mon", "mgr", "mds", "rbd")}))
@@ -621,7 +619,7 @@ class Refusal(Case):
         for body, reason in {"/ci drop osd typo": "nothing to retry or drop", "/ci drop osd\n/ci drop typo": "nothing to retry or drop",
                              "/ci drop osd on all": "nothing to retry or drop", "/ci drop osd\n/ci drop osd": "nothing to retry or drop",
                              "/ci drop osd\n/ci run typo": "no test matches", "/ci drop osd\n/ci run rgw on 17.2.7": "not on '17.2.7'",
-                             "/ci drop osd\n/ci run TestCephOSDSparseReadIntegration on 20.2.4": "has no test that runs on 20.2.4"}.items():
+                             "/ci drop osd\n/ci run TestCephOSDErasureMSRRuleAdmissionIntegration on 18.2.7": "needs a later release"}.items():
             with self.subTest(body):
                 self.github.comment(body)  # nobody has looked at it yet
                 self.assertEqual(ci.required_by(7), (["osd on " + DEFAULT], False))

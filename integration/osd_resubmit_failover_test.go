@@ -31,7 +31,6 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Skip("requires three sparse-file BlueStore replicas")
 	}
 	// The shared restoration helper is legacy-v6 only, so no PG profile runs here.
-	request := osdObjectRequest
 	c, _, base, original := osdFixture(t)
 	ctx, cancelAll := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancelAll()
@@ -100,7 +99,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	defer cleanuptest.Close(lc)
 	const incarnation = 11
 	build := func(target osdFixtureOracle, seconds uint32, ops ...osd.Operation) osd.Request {
-		r := request(target, ops...)
+		r := osdObjectRequest(target, ops...)
 		r.ClientIncarnation = incarnation
 		r.ModificationTime = osd.Time{Seconds: seconds}
 		return r
@@ -124,7 +123,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	finished := make(chan result, 1)
 	go func() {
 		r, e := o.Request(callCtx, appendRequest)
-		finished <- result{r, e}
+		finished <- result{reply: r, err: e}
 	}()
 	select {
 	case <-blocked:
@@ -143,9 +142,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		}
 	}
 	stopped = true
-	if err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", primary); err != nil {
-		t.Fatal("force primary termination", err)
-	}
+	killOwnedOSD(t, ctx, dir, primary)
 	cancel()
 	lost := <-finished
 	var unknown *messenger.OutcomeUnknownError
@@ -165,32 +162,39 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	o = mutationConnection(t, lc, ctx, fresh)
 	defer cleanuptest.Close(o)
 
-	// The routing fields come from the new placement; the identity from the
-	// original submission.
-	again := build(fresh, 1700002000, createRequest.Operations...)
-	again.Resubmit, again.RetryAttempt = &created.Submission, 1
-	recreated, err := o.Request(ctx, again)
-	if err != nil {
-		t.Fatal("resubmitted exclusive create was re-executed or refused", err)
+	resubmitCreate := func() {
+		t.Helper()
+		// The routing fields come from the new placement; the identity from the
+		// original submission.
+		again := build(fresh, 1700002000, createRequest.Operations...)
+		again.Resubmit, again.RetryAttempt = &created.Submission, 1
+		recreated, err := o.Request(ctx, again)
+		if err != nil {
+			t.Fatal("resubmitted exclusive create was re-executed or refused", err)
+		}
+		t.Logf("resubmitted create: code=%d flags=%#x user=%d ops=%+v", recreated.Code, recreated.Flags, recreated.UserVersion, recreated.Operations)
+		if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&cephosd.FlagOnDisk == 0 {
+			t.Fatalf("resubmitted create receipt differs: tid=%d code=%d user=%d want user %d", recreated.Transaction, recreated.Code, recreated.UserVersion, created.UserVersion)
+		}
 	}
-	t.Logf("resubmitted create: code=%d flags=%#x user=%d ops=%+v", recreated.Code, recreated.Flags, recreated.UserVersion, recreated.Operations)
-	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&cephosd.FlagOnDisk == 0 {
-		t.Fatalf("resubmitted create receipt differs: tid=%d code=%d user=%d want user %d", recreated.Transaction, recreated.Code, recreated.UserVersion, created.UserVersion)
-	}
+	resubmitCreate()
 
-	retry := build(fresh, 1700002001, appendRequest.Operations...)
-	retry.Resubmit, retry.RetryAttempt = &lost.reply.Submission, 1
-	resolved, err := o.Request(ctx, retry)
-	if err != nil {
-		t.Fatal("resubmission of the unknown outcome", err)
+	resubmitAppend := func() {
+		t.Helper()
+		retry := build(fresh, 1700002001, appendRequest.Operations...)
+		retry.Resubmit, retry.RetryAttempt = &lost.reply.Submission, 1
+		resolved, err := o.Request(ctx, retry)
+		if err != nil {
+			t.Fatal("resubmission of the unknown outcome", err)
+		}
+		t.Logf("resubmitted append: code=%d flags=%#x user=%d", resolved.Code, resolved.Flags, resolved.UserVersion)
+		if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
+			t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
+		}
+		if after := observe(); !bytes.Equal(after.Data, tail) || after.Version != executed.Version {
+			t.Fatalf("resubmission to the replacement primary appended again: %x version %d", after.Data, after.Version)
+		}
+		t.Log("the replacement primary answered both resubmissions from the replicated PG log without re-execution")
 	}
-	t.Logf("resubmitted append: code=%d flags=%#x user=%d", resolved.Code, resolved.Flags, resolved.UserVersion)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
-		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if after := observe(); !bytes.Equal(after.Data, tail) || after.Version != executed.Version {
-		t.Fatalf("resubmission to the replacement primary appended again: %x version %d", after.Data, after.Version)
-	}
-	t.Log("the replacement primary answered both resubmissions from the replicated PG log without re-execution")
+	resubmitAppend()
 }

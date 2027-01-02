@@ -3,7 +3,7 @@
 
 Five native OSD tests compare the Go client with an independent C++ client
 built from the pinned Ceph source and linked against the fixture image's
-librados. Each test skips unless its client is staged through a fixture input
+librados. Only the comparison requires a client staged through a fixture input
 (integration/fixture/assets.go, u64_xattr_oracle_assets.go,
 writesame_oracle_assets.go):
 

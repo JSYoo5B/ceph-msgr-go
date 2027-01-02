@@ -109,8 +109,8 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	var evidence []caseEvidence
 	defer func() {
 		data, err := json.Marshal(evidence)
-		if err == nil && len(data) <= 512<<10 {
-			err = os.WriteFile(filepath.Join(dir, "osd-omap-range-results.json"), data, 0644)
+		if err == nil {
+			err = writeBoundedOSDEvidence(filepath.Join(dir, "osd-omap-range-results.json"), data, 512<<10)
 		}
 		if err != nil {
 			t.Error("bounded OMAP range evidence", err)
@@ -213,7 +213,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 		request := osdObjectRequest(selected, rmrange(0, "z", "a"))
 		request.ModificationTime = osd.Time{Seconds: 1}
 		reply, err := connection.Request(ctx, request)
-		if err == nil || reply.Submission.Transaction != 0 {
+		if !localOSDRefusal(reply, err, cephosd.ErrRequest) {
 			t.Fatal("Go transmitted a reversed OMAP range", err)
 		}
 		if nativeProfile().OSDStore != "bluestore" {

@@ -108,7 +108,7 @@ def validate_monitor(monitor, run, duration_ns, label):
             # tickets on its own schedule, not behind a slow native read.
             require(count(k.get("max_observation_gap_ns"), 1) and k["max_observation_gap_ns"] <= TICKET_GAP_LIMIT_NS,
                     "%s ticket observation gap: %s worker %s" % (ticket, label, record.get("worker")))
-            require(count(k.get("regressions")) and type(k.get("min_margin_ns")) is int and k["min_margin_ns"] > 0
+            require(count(k.get("regressions")) and k["regressions"] == 0 and type(k.get("min_margin_ns")) is int and k["min_margin_ns"] > 0
                     and count(k.get("max_renewal_gap_ns")), "invalid %s renewal record: %s" % (ticket, label))
     samples = monitor.get("samples")
     # The monitor samples from the workload's start until the workload
@@ -238,6 +238,9 @@ def verify(directory, revision, image, duration_ns, labels=("steady", "failover"
         require(all(type(v) is int and v >= 0 for v in counters.values()), "invalid workload counters: " + label)
         if label == "steady":
             require(counters.get("churns", 0) >= 10, "missing connection churn")
+            require(counters["unknowns"] and counters["resubmissions"], "missing unknown append or resubmission")
+        else:
+            require(counters["unknowns"] or counters["resent"] or counters["replacements"], "missing failover exercise")
         validate_monitor(read(prefix + "monitor.json", label, "monitor"), run, duration_ns, label)
         cleanup = read(prefix + "cleanup.json", label, "cleanup")
         require(cleanup.get("removed") is True and cleanup.get("elapsed_ns", 0) > 0, "missing owned-object cleanup: " + label)

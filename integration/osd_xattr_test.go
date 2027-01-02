@@ -18,6 +18,7 @@ import (
 	"time"
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -231,27 +232,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 		if err := o.Close(); err != nil {
 			t.Error("close xattr acceptance session before cleanup", err)
 		}
-		cleanup, err := osd.Open(restore, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
-		if err != nil {
-			t.Error("open explicitly targeted xattr cleanup session", err)
-			return
-		}
-		defer cleanuptest.Close(cleanup)
-		ops := make([]osd.Operation, 0, len(names)+1)
-		for _, name := range names {
-			ops = append(ops, remove(name))
-		}
-		ops = append(ops, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
-		r := osdObjectRequest(oracle, ops...)
-		r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
-		if _, err := cleanup.Request(restore, r); err != nil {
-			t.Error("restore fixture bytes/mtime and remove owned test attrs", err)
-			return
-		}
-		after := nativeXattrCompare(t, restore, oracle, observation).Actual
-		if !xattrSnapshotEqual(initial, after, false) {
-			t.Error("fixture cleanup changed preexisting bytes/attrs/mtime")
-		}
+		restoreXattrFixture(t, restore, c, oracle, initial, observation, names, original)
 	}()
 	baseline := []byte{0, 0xff, 'x', 'a', 't', 't', 'r', 0, 10, 0x80, 'z'}
 	attrs := map[string][]byte{names[0]: {0, 'A', 0xff, 'B', 0}, names[1]: {}, names[2]: {0xff, 0, 'p'}, names[3]: {0, 0xff}, names[4]: []byte("m\x00z"), names[7]: []byte("remove-me")}
@@ -413,6 +394,9 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			} else if !xattrSnapshotEqual(after, native.Actual, true) {
 				t.Fatal("read-only or known refusal changed native state")
 			}
+			if err := checkXattrLists(tc.ops, native); err != nil {
+				t.Fatal(err)
+			}
 			for _, list := range native.Vector.Lists {
 				if list.Code >= 0 && tc.code >= 0 {
 					inventory := nativeXattrSnapshot{Attributes: list.Entries}
@@ -473,4 +457,32 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 		}
 	})
 	t.Logf("%d Go/native xattr vectors matched aggregate/state; actual Go CMP +1 and FAILOK -125 retained; C API raw CMP result unavailable; read-only checks make no durability claim", len(cases))
+}
+
+// Restore only the names owned by this test. Metadata-only tests leave the
+// original data in place, so a data change remains visible to the oracle.
+func restoreXattrFixture(t *testing.T, ctx context.Context, c *control.Client, route osdFixtureOracle, initial nativeXattrSnapshot, observe xattrNativeInput, names []string, original []byte) {
+	t.Helper()
+	cleanup, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
+	if err != nil {
+		t.Error("open xattr cleanup session", err)
+		return
+	}
+	defer cleanuptest.Close(cleanup)
+	var ops []osd.Operation
+	for _, name := range names {
+		ops = append(ops, osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}})
+	}
+	if original != nil {
+		ops = append(ops, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
+	}
+	request := osdObjectRequest(route, ops...)
+	request.ModificationTime = osd.Time{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
+	if _, err := cleanup.Request(ctx, request); err != nil {
+		t.Error("restore owned attributes and mtime", err)
+		return
+	}
+	if after := nativeXattrCompare(t, ctx, route, observe).Actual; !xattrSnapshotEqual(initial, after, false) {
+		t.Error("xattr cleanup changed original bytes, attributes or mtime")
+	}
 }

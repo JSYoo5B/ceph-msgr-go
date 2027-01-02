@@ -254,7 +254,7 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	baseline := []byte{0, 0xff, 'o', 'm', 'a', 'p', 0, 10, 0x80, 'x'}
-	entries := []omapNativeEntry{{[]byte{}, []byte{}}, {[]byte("\x00key"), []byte{0, 0xff}}, {[]byte("a"), []byte{}}, {[]byte("a0"), []byte("zero")}, {[]byte("a1"), []byte{0x80, 0}}, {[]byte("b"), []byte("b-value")}, {[]byte("b0"), []byte{}}, {[]byte("b\x00x"), []byte{0, 0xff, 'B'}}, {[]byte("c"), []byte("c")}, {[]byte("\xffkey"), []byte{0xff, 0, 10}}}
+	entries := []omapNativeEntry{{Key: []byte{}, Value: []byte{}}, {Key: []byte("\x00key"), Value: []byte{0, 0xff}}, {Key: []byte("a"), Value: []byte{}}, {Key: []byte("a0"), Value: []byte("zero")}, {Key: []byte("a1"), Value: []byte{0x80, 0}}, {Key: []byte("b"), Value: []byte("b-value")}, {Key: []byte("b0"), Value: []byte{}}, {Key: []byte("b\x00x"), Value: []byte{0, 0xff, 'B'}}, {Key: []byte("c"), Value: []byte("c")}, {Key: []byte("\xffkey"), Value: []byte{0xff, 0, 10}}}
 	sort.Slice(entries, func(i, j int) bool { return bytes.Compare(entries[i].Key, entries[j].Key) < 0 })
 	keys := make([][]byte, len(entries))
 	for i, entry := range entries {
@@ -333,7 +333,7 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	for _, tc := range []struct {
 		name, start, prefix string
 		count               uint64
-	}{{"prefix-after-cursor-limited", "a", "b", 2}, {"prefix-after-cursor-final", "a", "b", 3}, {"prefix-equals-cursor", "b", "b", 2}, {"prefix-before-cursor", "c", "b", 2}, {"prefix-no-match", "", "z", 2}} {
+	}{{name: "prefix-after-cursor-limited", start: "a", prefix: "b", count: 2}, {name: "prefix-after-cursor-final", start: "a", prefix: "b", count: 3}, {name: "prefix-equals-cursor", start: "b", prefix: "b", count: 2}, {name: "prefix-before-cursor", start: "c", prefix: "b", count: 2}, {name: "prefix-no-match", start: "", prefix: "z", count: 2}} {
 		cases = append(cases, readCase{name: tc.name, ops: []osd.Operation{page(osd.GetOmapValues, tc.start, tc.prefix, tc.count)}})
 	}
 	cases = append(cases, readCase{name: "bykeys binary empty missing distinct", ops: []osd.Operation{bykeys("missing", "\xffkey", "", "a", "\x00key", "b\x00x")}}, readCase{name: "bykeys empty request", ops: []osd.Operation{bykeys()}}, readCase{name: "mixed OMAP READ STAT", ops: []osd.Operation{page(osd.GetOmapKeys, "", "", 2), {Code: osd.Read, Offset: 1, Length: 4}, page(osd.GetOmapValues, "a", "b", 2), {Code: osd.Stat}, bykeys("a", "\x00key")}}, readCase{name: "missing object known ENOENT", missing: true, ops: []osd.Operation{page(osd.GetOmapValues, "", "", 2), bykeys("a")}})
@@ -356,7 +356,7 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 			t.Error("bounded OMAP acceptance evidence", err)
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, "osd-omap-read-results.json"), data, 0644); err != nil {
+		if err := testcluster.WritePublicEvidence(filepath.Join(dir, "osd-omap-read-results.json"), data); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -399,6 +399,9 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 					t.Fatal("ordered OMAP/object output boundaries differ", i)
 				}
 				if tc.missing {
+					if nativeIndex >= len(native.Vector.Operations) || result.Result != 0 {
+						t.Fatal("missing object result", nativeIndex, result)
+					}
 					t.Logf("missing object op=%x C prval=%d raw Go result=%d", op.Code, native.Vector.Operations[nativeIndex].Result, result.Result)
 					if len(result.Data) != 0 {
 						t.Fatal("missing object invented collection output")

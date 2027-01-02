@@ -23,28 +23,9 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
-	modern := isReplicatedPGFixtureProfile()
-	var c *control.Client
-	var base osdFixtureOracle
-	if modern {
-		c, _, base, _ = replicatedPGFixture(t)
-	} else {
-		c, _, base, _ = osdFixture(t)
-	}
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
-		if modern {
-			return replicatedPGOwned(t, call, base, mode, input)
-		}
-		return nativeOmapWrite(t, call, base, mode, input)
-	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
-		if modern {
-			return replicatedPGRequest(route, ops...)
-		}
-		return osdObjectRequest(route, ops...)
-	}
 	prepared := false
 	t.Cleanup(func() {
 		if !prepared {
@@ -52,23 +33,18 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 60*time.Second)
 		defer stop()
-		if result := owned(cleanup, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
+		if result := nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
 			t.Error("owned watch object was not removed", result.Cleanup)
 		}
 	})
-	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("blocklisted watch")}})
+	seeded := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("blocklisted watch")}})
 	prepared = true
 	name := seeded.Objects[0]
-	var route osdFixtureOracle
-	if modern {
-		route = replicatedPGNative(t, ctx, name).Placement
-	} else {
-		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
-	}
+	route := profilePlacement(t, ctx, name)
 
 	options := integrationOptions(t)
 	options.EnableOSD = true
-	if modern {
+	if isReplicatedPGFixtureProfile() {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
 	watcher, err := control.Dial(ctx, options)
@@ -81,7 +57,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(o)
-	w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
+	w, _, err := o.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -131,7 +107,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		}
 	}
 	call, stopCall := context.WithTimeout(ctx, 10*time.Second)
-	reply, err := o.Request(call, requestFor(route, osd.Operation{Code: osd.Stat}))
+	reply, err := o.Request(call, profileRequest(route, osd.Operation{Code: osd.Stat}))
 	stopCall()
 	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError

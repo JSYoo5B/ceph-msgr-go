@@ -32,12 +32,9 @@ import (
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDWatchOverflowIntegration(t *testing.T) {
-	c, _, base, _ := osdFixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	t.Cleanup(cancel)
-	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
-		return nativeOmapWrite(t, call, base, mode, input)
-	}
 	var o *osd.Connection
 	var watch *osd.Watch
 	var route osdFixtureOracle
@@ -61,7 +58,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 			}
 		}
 		if prepared && !watchMayExist && !notifying {
-			if result := owned(cleanup, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
+			if result := nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}); !result.Cleanup.Removed {
 				t.Error("owned watch object was not removed", result.Cleanup)
 			}
 		}
@@ -74,13 +71,13 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 			_ = o.Close()
 		}
 	})
-	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("overflow")}})
+	seeded := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("overflow")}})
 	prepared = true
 	if len(seeded.Objects) != 1 {
 		t.Fatal("watch overflow fixture ownership differs", seeded)
 	}
 	name = seeded.Objects[0]
-	route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
+	route = profilePlacement(t, ctx, name)
 	opened, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +91,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	// do not.
 	const payloadSize, budget = 1024, 2048
 	watchMayExist = true // An uncertain initial registration is never replayed.
-	watch, _, err = o.WatchObject(ctx, osdObjectRequest(route), osd.WatchOptions{TimeoutSeconds: 30, MaxBufferedBytes: budget})
+	watch, _, err = o.WatchObject(ctx, profileRequest(route), osd.WatchOptions{TimeoutSeconds: 30, MaxBufferedBytes: budget})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -152,12 +149,12 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("explicit ping after the local overflow", err)
 	}
-	checkOSDMetadata(t, ping, route)
-	stat, err := o.Request(ctx, osdObjectRequest(route, osd.Operation{Code: osd.Stat}))
+	checkProfileReply(t, ping, route)
+	stat, err := o.Request(ctx, profileRequest(route, osd.Operation{Code: osd.Stat}))
 	if err != nil {
 		t.Fatal("the shared OSD session failed with the watch stream", err)
 	}
-	checkOSDMetadata(t, stat, route)
+	checkProfileReply(t, stat, route)
 
 	canceled, cancelWait := context.WithCancel(ctx)
 	cancelWait()

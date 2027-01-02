@@ -3,9 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
@@ -79,26 +77,9 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 		t.Fatal("native destination before the crash differs from the source", before.Code, before.Version, reply.UserVersion)
 	}
 	stopped = true
-	if err = testcluster.ControlDaemon(ctx, dir, "kill", "osd", name); err != nil {
-		t.Fatal("force OSD termination", err)
-	}
+	killOwnedOSD(t, ctx, dir, name)
 	if err = o.Close(); err != nil {
 		t.Fatal("close pre-crash OSD session", err)
-	}
-	crashData, err := os.ReadFile(filepath.Join(dir, "osd-crash-state.json"))
-	if err != nil {
-		t.Fatal("forced termination evidence", err)
-	}
-	var crash struct {
-		Daemon    string `json:"daemon"`
-		ExitCode  *int   `json:"exit_code"`
-		OOMKilled *bool  `json:"oom_killed"`
-	}
-	if err = json.Unmarshal(crashData, &crash); err != nil {
-		t.Fatal(err)
-	}
-	if crash.Daemon != "osd."+name || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
-		t.Fatalf("expected SIGKILL, not orderly shutdown or OOM: %+v", crash)
 	}
 	if err = testcluster.ControlDaemon(ctx, dir, "start", "osd", name); err != nil {
 		t.Fatal("restart forcibly terminated OSD", err)
@@ -113,7 +94,7 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	o = mutationConnection(t, c, ctx, target)
 	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(target, osd.Operation{Code: osd.Read, Length: uint64(len(baseline) + 8)}))
-	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != before.Version || !bytes.Equal(read.Operations[0].Data, baseline) {
+	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != before.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, baseline) {
 		t.Fatal("fresh explicit OSD session lost identity or bytes", err)
 	}
 	t.Log("ONDISK COPY_FROM2 bytes, xattr, OMAP, version and mtime survived BlueStore OSD SIGKILL; this covers daemon termination, not host power loss")

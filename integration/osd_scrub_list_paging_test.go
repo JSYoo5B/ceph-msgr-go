@@ -26,11 +26,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("a replica data error needs three BlueStore replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	createOwnedPools(t, ctx, base, 1)

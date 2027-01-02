@@ -58,12 +58,12 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 	var evidence []step
 	record := func(name string, reply *osd.Reply, native any) {
-		evidence = append(evidence, step{name, reply, native})
+		evidence = append(evidence, step{Name: name, Go: reply, Native: native})
 	}
 	defer func() {
 		data, err := json.Marshal(evidence)
-		if err == nil && len(data) <= 512<<10 {
-			err = os.WriteFile(filepath.Join(dir, "osd-snap-results.json"), data, 0644)
+		if err == nil {
+			err = writeBoundedOSDEvidence(filepath.Join(dir, "osd-snap-results.json"), data, 512<<10)
 		}
 		if err != nil {
 			t.Error("bounded snapshot evidence", err)

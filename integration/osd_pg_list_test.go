@@ -28,22 +28,8 @@ type nativePGList struct {
 
 func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string) nativePGList {
 	t.Helper()
-	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	data, err := json.Marshal(map[string]any{"pg_seed": pg, "namespace": namespace})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := testcluster.ControlDaemonInput(ctx, dir, "verify", "osd-pg-list", "observe", testcluster.ControlInput{Name: "osd-pg-list-input.json", Data: data}); err != nil {
-		t.Fatal(err)
-	}
-	data, err = os.ReadFile(filepath.Join(dir, "osd-pg-list-result.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var result nativePGList
-	if err := json.Unmarshal(data, &result); err != nil {
-		t.Fatal(err)
-	}
+	osdOracleControl(t, ctx, "osd-pg-list", "observe", map[string]any{"pg_seed": pg, "namespace": namespace}, &result)
 	if !testcluster.FixtureSource(result.Commit) || result.PG != pg || result.Namespace != namespace || result.Scope == "" {
 		t.Fatal("native PG inventory identity differs", result)
 	}
@@ -144,9 +130,9 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 		route           osdFixtureOracle
 		conn            *osd.Connection
 	}{
-		{"default namespace with cursor pages", "", routes[owned.Objects[0]], connections[owned.Objects[0]]},
-		{"explicit isolated namespace", namespace, route, connection},
-		{"empty namespace", "pg-list-empty-" + owned.Objects[0], route, connection},
+		{name: "default namespace with cursor pages", namespace: "", route: routes[owned.Objects[0]], conn: connections[owned.Objects[0]]},
+		{name: "explicit isolated namespace", namespace: namespace, route: route, conn: connection},
+		{name: "empty namespace", namespace: "pg-list-empty-" + owned.Objects[0], route: route, conn: connection},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := pgListOracle(t, ctx, tc.route.PG, tc.namespace)

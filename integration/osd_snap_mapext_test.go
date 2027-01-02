@@ -17,6 +17,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+func allZero(b []byte) bool { return bytes.Equal(b, make([]byte, len(b))) }
+
 type nativeMapExtRange struct {
 	Commit         string              `json:"source_commit"`
 	Object         string              `json:"object"`
@@ -70,15 +72,12 @@ func mapExtRangeOracle(t *testing.T, ctx context.Context, object string, offset,
 // not update get_last_version, so version evidence is an independent STAT2 of
 // the selected snapshot. Extent count, order, boundaries, signed errors and
 // the raw map are compared; the map is the store's logical allocation, not
-// physical usage. The fixture stages CEPH_MSGR_TEST_MAPEXT_ORACLE. This
-// test skips unless CEPH_MSGR_NATIVE_MAPEXT_ORACLE is 1. It covers
-// neither EC nor compounds.
+// physical usage. Without the staged helper the test checks extent coverage against
+// the seeded data and the raw map against the decoded extents. Not verified: EC and compounds.
 //
 //scenario:covers CLIENT to OSD
 func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_NATIVE_MAPEXT_ORACLE") != "1" {
-		t.Skip("requires the explicitly staged pinned native MAPEXT oracle")
-	}
+	compare := cppComparison(t, "CEPH_MSGR_NATIVE_MAPEXT_ORACLE")
 	c, _, base, _ := osdFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 360*time.Second)
 	defer cancel()
@@ -141,7 +140,7 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 	}
 	type step struct {
 		Name   string             `json:"name"`
-		Native nativeMapExtRange  `json:"native"`
+		Native *nativeMapExtRange `json:"native,omitempty"`
 		Go     osd.Reply          `json:"go"`
 		After  *nativeMapExtRange `json:"after_go,omitempty"`
 	}
@@ -162,40 +161,44 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 		snap, offset, length uint64
 		selected             []byte
 	}{
-		{"clone full exact range", x, s1, 0, ^uint64(0), oldX},
-		{"clone range crosses hole", x, s1, 2 << 10, 16 << 10, oldX},
-		{"clone hole only", x, s1, 6 << 10, 4 << 10, oldX},
-		{"clone EOF clipped", x, s1, 18 << 10, 16 << 10, oldX},
-		{"clone exact EOF", x, s1, 20 << 10, 4 << 10, oldX},
-		{"past clone EOF inside head", x, s1, 24 << 10, 4 << 10, oldX},
-		{"head of cloned object", x, 0, 0, ^uint64(0), newX},
-		{"later snap resolves head", x, s2, 0, ^uint64(0), newX},
-		{"above sequence resolves head", x, s2 + 1000, 0, ^uint64(0), newX},
-		{"unchanged snapshot uses head", y, s1, 0, ^uint64(0), baseline},
-		{"unchanged head", y, 0, 0, ^uint64(0), baseline},
-		{"created after snapshot", z, s1, 0, ^uint64(0), nil},
-		{"created object later snapshot", z, s2, 0, ^uint64(0), newZ},
-		{"deleted head retained clone", w, s1, 0, ^uint64(0), oldW},
-		{"deleted head clone partial", w, s1, 2 << 10, 4 << 10, oldW},
-		{"deleted head read", w, 0, 0, ^uint64(0), nil},
+		{name: "clone full exact range", object: x, snap: s1, offset: 0, length: ^uint64(0), selected: oldX},
+		{name: "clone range crosses hole", object: x, snap: s1, offset: 2 << 10, length: 16 << 10, selected: oldX},
+		{name: "clone hole only", object: x, snap: s1, offset: 6 << 10, length: 4 << 10, selected: oldX},
+		{name: "clone EOF clipped", object: x, snap: s1, offset: 18 << 10, length: 16 << 10, selected: oldX},
+		{name: "clone exact EOF", object: x, snap: s1, offset: 20 << 10, length: 4 << 10, selected: oldX},
+		{name: "past clone EOF inside head", object: x, snap: s1, offset: 24 << 10, length: 4 << 10, selected: oldX},
+		{name: "head of cloned object", object: x, snap: 0, offset: 0, length: ^uint64(0), selected: newX},
+		{name: "later snap resolves head", object: x, snap: s2, offset: 0, length: ^uint64(0), selected: newX},
+		{name: "above sequence resolves head", object: x, snap: s2 + 1000, offset: 0, length: ^uint64(0), selected: newX},
+		{name: "unchanged snapshot uses head", object: y, snap: s1, offset: 0, length: ^uint64(0), selected: baseline},
+		{name: "unchanged head", object: y, snap: 0, offset: 0, length: ^uint64(0), selected: baseline},
+		{name: "created after snapshot", object: z, snap: s1, offset: 0, length: ^uint64(0), selected: nil},
+		{name: "created object later snapshot", object: z, snap: s2, offset: 0, length: ^uint64(0), selected: newZ},
+		{name: "deleted head retained clone", object: w, snap: s1, offset: 0, length: ^uint64(0), selected: oldW},
+		{name: "deleted head clone partial", object: w, snap: s1, offset: 2 << 10, length: 4 << 10, selected: oldW},
+		{name: "deleted head read", object: w, snap: 0, offset: 0, length: ^uint64(0), selected: nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			native := mapExtRangeOracle(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
+			var native *nativeMapExtRange
+			if compare {
+				result := mapExtRangeOracle(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
+				native = &result
+			}
 			wantCode := int32(0)
 			if tc.selected == nil {
 				wantCode = -2
 			}
-			if native.Code != wantCode || !bytes.Equal(native.SelectedBefore.Data, tc.selected) || (native.SelectedBefore.Code == -2) != (tc.selected == nil) {
+			if compare && (native.Code != wantCode || !bytes.Equal(native.SelectedBefore.Data, tc.selected) || (native.SelectedBefore.Code == -2) != (tc.selected == nil)) {
 				t.Fatal("native clone/head selection differs from setup model", native)
 			}
 			route := routes[tc.object]
 			req := osdObjectRequest(route, osd.Operation{Code: osd.MapExt, Offset: tc.offset, Length: tc.length, MapExt: osd.MapExtInput{MaxOutputBytes: 4096}})
 			req.ReadSnapshot = tc.snap
 			reply, err := connections[route.ID].Request(ctx, req)
-			evidence = append(evidence, step{tc.name, native, reply, nil})
-			if native.Code < 0 {
+			evidence = append(evidence, step{Name: tc.name, Native: native, Go: reply, After: nil})
+			if wantCode < 0 {
 				var server *osd.Error
-				if !errors.As(err, &server) || server.Code != native.Code || reply.Code != native.Code || len(reply.RawData) != 0 {
+				if !errors.As(err, &server) || server.Code != wantCode || reply.Code != wantCode || len(reply.RawData) != 0 {
 					t.Fatal("snapshot MAPEXT error differs", native, reply, err)
 				}
 			} else {
@@ -203,12 +206,23 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 					t.Fatal("snapshot MAPEXT failed", reply, err)
 				}
 				op := reply.Operations[0]
-				if op.Result != 0 || op.Offset != tc.offset || op.Length != tc.length || !reflect.DeepEqual(op.Extents, native.Extents) || reply.UserVersion != native.Version {
+				if op.Result != 0 || op.Offset != tc.offset || op.Length != tc.length || reply.UserVersion == 0 || compare && (!reflect.DeepEqual(op.Extents, native.Extents) || reply.UserVersion != native.Version) {
 					t.Fatal("exact native map/range/stat2 version differs", reply, native)
 				}
-				raw := make([]byte, 4+16*len(native.Extents))
-				binary.LittleEndian.PutUint32(raw, uint32(len(native.Extents)))
-				for i, extent := range native.Extents {
+				end := min(uint64(len(tc.selected)), tc.offset+min(tc.length, ^uint64(0)-tc.offset))
+				cursor := min(tc.offset, end)
+				for _, e := range op.Extents {
+					if e.Offset < cursor || e.Offset > end || e.Length == 0 || e.Length > end-e.Offset || !allZero(tc.selected[cursor:e.Offset]) {
+						t.Fatal("invalid MAPEXT coverage", op.Extents)
+					}
+					cursor = e.Offset + e.Length
+				}
+				if !allZero(tc.selected[cursor:end]) {
+					t.Fatal("MAPEXT omitted allocated data", op.Extents)
+				}
+				raw := make([]byte, 4+16*len(op.Extents))
+				binary.LittleEndian.PutUint32(raw, uint32(len(op.Extents)))
+				for i, extent := range op.Extents {
 					binary.LittleEndian.PutUint64(raw[4+16*i:], extent.Offset)
 					binary.LittleEndian.PutUint64(raw[12+16*i:], extent.Length)
 				}
@@ -219,10 +233,12 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 			if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID == 0 || reply.Object != tc.object || reply.PG.Seed != route.Hash || reply.MapEpoch < route.Epoch {
 				t.Fatal("snapshot MAPEXT identity differs", reply)
 			}
-			after := mapExtRangeOracle(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
-			evidence[len(evidence)-1].After = &after
-			if !reflect.DeepEqual(native.Before, after.Before) || !reflect.DeepEqual(native.After, after.After) || !reflect.DeepEqual(native.SelectedBefore, after.SelectedBefore) || !reflect.DeepEqual(native.SelectedAfter, after.SelectedAfter) || native.Code != after.Code || !reflect.DeepEqual(native.Extents, after.Extents) {
-				t.Fatal("Go MAPEXT changed native head or selected state", native, after)
+			if compare {
+				after := mapExtRangeOracle(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
+				evidence[len(evidence)-1].After = &after
+				if !reflect.DeepEqual(native.Before, after.Before) || !reflect.DeepEqual(native.After, after.After) || !reflect.DeepEqual(native.SelectedBefore, after.SelectedBefore) || !reflect.DeepEqual(native.SelectedAfter, after.SelectedAfter) || native.Code != after.Code || !reflect.DeepEqual(native.Extents, after.Extents) {
+					t.Fatal("Go MAPEXT changed native head or selected state", native, after)
+				}
 			}
 		})
 		if t.Failed() {

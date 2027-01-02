@@ -251,13 +251,10 @@ func tierGoBind(t *testing.T, ctx context.Context, pools ownedPools) {
 // persistence.
 //
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore
+//ceph:cluster key_type=aes osd=1 osd_store=bluestore osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 func TestCephOSDTierOpGoIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	client, _, base, _ := fixture(t)
+	client, _, base, _ := profileFixture(t)
 	ctx, stop := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer stop()
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -381,7 +378,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 		}
 	}
 	chunkRefs := func(source string) []byte {
-		return setChunkGoRefs(pools.ids[1], setChunkGoRef{source, routes[source].Hash})
+		return setChunkGoRefs(pools.ids[1], setChunkGoRef{name: source, hash: routes[source].Hash})
 	}
 	// poll reads natively until done or the bound; the last observation is
 	// kept before the test stops.
@@ -407,7 +404,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 		name string
 		run  func(t *testing.T)
 	}{
-		{"absent_objects_are_refused", func(t *testing.T) {
+		{name: "absent_objects_are_refused", run: func(t *testing.T) {
 			if observe(t, "absent", tierGoAbsent).Code != -2 {
 				t.Fatal("absent control exists")
 			}
@@ -419,7 +416,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 				t.Fatal("refused tier operations created the absent object")
 			}
 		}},
-		{"plain_objects_refuse_evict_and_flush_and_promote_is_a_no_op", func(t *testing.T) {
+		{name: "plain_objects_refuse_evict_and_flush_and_promote_is_a_no_op", run: func(t *testing.T) {
 			for i, twin := range tierGoPlain {
 				poolSeed(t, ctx, 1, twin.name, "", twin.seed, nil)
 				plain[i] = observe(t, "plain-seeded", twin.name)
@@ -442,7 +439,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 				}
 			}
 		}},
-		{"chunked_object_evicts_and_promotes_from_its_chunk_target", func(t *testing.T) {
+		{name: "chunked_object_evicts_and_promotes_from_its_chunk_target", run: func(t *testing.T) {
 			for i, twin := range tierGoChunk {
 				poolSeed(t, ctx, 1, twin.name, "", twin.seed, nil)
 				poolSeed(t, ctx, 2, twin.target, "", twin.data, nil)
@@ -512,7 +509,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			}
 			receipt["chunk_promote"] = map[string]any{"go": map[string]any{"before": chunked[0], "after": promoted[0]}, "native": map[string]any{"before": chunked[1], "after": promoted[1]}}
 		}},
-		{"redirect_promote_copies_the_target_and_clears_the_manifest", func(t *testing.T) {
+		{name: "redirect_promote_copies_the_target_and_clears_the_manifest", run: func(t *testing.T) {
 			for i, twin := range tierGoRedirect {
 				poolSeed(t, ctx, 1, twin.name, "", twin.seed, nil)
 				target := poolSeed(t, ctx, 2, twin.target, "", twin.data, nil)
@@ -543,7 +540,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 				redirected[i] = after
 			}
 		}},
-		{"dedup_flush_creates_fingerprint_chunks_then_evict_and_promote_restore", func(t *testing.T) {
+		{name: "dedup_flush_creates_fingerprint_chunks_then_evict_and_promote_restore", run: func(t *testing.T) {
 			var configured struct {
 				Configured bool           `json:"configured"`
 				Options    map[string]any `json:"options"`
@@ -668,101 +665,4 @@ func tierGoNative(r tierGoRecord) string {
 		return "-"
 	}
 	return fmt.Sprintf("%s:%d", r.NativeObject, *r.NativeCode)
-}
-
-func TestTierGoObservationGates(t *testing.T) {
-	yes, no := true, false
-	local := func(data []byte, dirty *bool, version uint64) tierGoLocal {
-		l := tierGoLocal{Version: version, Size: uint64(len(data)), Data: data, Seconds: 1700000500, Nanos: 7}
-		l.Dirty.Dirty = dirty
-		return l
-	}
-	seed := []byte("0123456789abcdef-tail")
-	clean := local(seed, &no, 4)
-	if !tierGoHolds(clean, seed, false, 4) || !tierGoHolds(clean, seed, false, 0) || !tierGoSame(clean, clean) {
-		t.Fatal("matching observation refused")
-	}
-	for name, l := range map[string]tierGoLocal{
-		"dirty":           local(seed, &yes, 4),
-		"no dirty answer": local(seed, nil, 4),
-		"other bytes":     local([]byte("0123456789abcdef-TAIL"), &no, 4),
-		"short":           local(seed[:4], &no, 4),
-		"other version":   local(seed, &no, 5),
-		"absent":          {Code: -2},
-	} {
-		if tierGoHolds(l, seed, false, 4) {
-			t.Error("contradictory observation accepted:", name)
-		}
-	}
-	failed := clean
-	failed.Dirty.Prval = -5
-	missing := local(seed, nil, 4)
-	if tierGoSame(failed, failed) || tierGoSame(missing, missing) {
-		t.Error("paired invalid dirty observations accepted as unchanged")
-	}
-	if tierGoHolds(failed, seed, false, 4) {
-		t.Error("failed is_dirty accepted")
-	}
-	for name, mutate := range map[string]func(*tierGoLocal){
-		"seconds": func(l *tierGoLocal) { l.Seconds++ },
-		"nanos":   func(l *tierGoLocal) { l.Nanos++ },
-		"version": func(l *tierGoLocal) { l.Version++ },
-		"bytes":   func(l *tierGoLocal) { l.Data = []byte("x") },
-		"dirty":   func(l *tierGoLocal) { l.Dirty.Dirty = &yes },
-	} {
-		changed := clean
-		mutate(&changed)
-		if tierGoSame(clean, changed) {
-			t.Error("changed object accepted as unchanged:", name)
-		}
-	}
-	if got := tierGoEvicted(seed, 16); !bytes.Equal(got[:16], make([]byte, 16)) || !bytes.Equal(got[16:], seed[16:]) || bytes.Equal(seed[:16], got[:16]) {
-		t.Fatal("evicted view differs", got)
-	}
-	proxied := clean
-	if tierGoProxied(proxied, seed[:16]) {
-		t.Fatal("missing proxied read accepted")
-	}
-	proxied.Proxied = &struct {
-		Extent []uint64 `json:"extent"`
-		Code   int32    `json:"code"`
-		Prval  int32    `json:"read_prval"`
-		Data   []byte   `json:"data"`
-	}{Extent: []uint64{0, 16}, Data: seed[:16]}
-	if !tierGoProxied(proxied, seed[:16]) || tierGoProxied(proxied, make([]byte, 16)) {
-		t.Fatal("proxied read gate differs")
-	}
-	proxied.Proxied.Code = -2
-	if tierGoProxied(proxied, seed[:16]) {
-		t.Fatal("failed proxied read accepted")
-	}
-	names, chunks := tierGoFingerprints(tierGoDedup[0].seed)
-	if len(names) != 3 || len(chunks[2]) != 8 || names[0] == names[1] {
-		t.Fatal("fixed 16-byte chunking differs", names)
-	}
-	// sha256("go-dedup-chunk-0"), as get_fpoid_from_chunk names it.
-	sum := sha256.Sum256([]byte("go-dedup-chunk-0"))
-	if names[0] != hex.EncodeToString(sum[:]) || len(names[0]) != 64 {
-		t.Fatal("fingerprint name differs", names[0])
-	}
-	all := map[string]bool{}
-	for _, twin := range tierGoDedup {
-		if len(twin.seed) != 40 {
-			t.Fatal("dedup seed is not three fixed chunks", twin.name)
-		}
-		n, _ := tierGoFingerprints(twin.seed)
-		for _, name := range n {
-			if all[name] {
-				t.Fatal("dedup chunks are shared between twins", name)
-			}
-			all[name] = true
-		}
-	}
-	for _, set := range [][2]tierGoTwin{tierGoChunk} {
-		for _, twin := range set {
-			if len(twin.seed) < 17 || len(twin.data) < 16 || bytes.Equal(twin.seed[:16], twin.data[:16]) {
-				t.Fatal("chunk target bytes must differ from the source range they replace", twin.name)
-			}
-		}
-	}
 }

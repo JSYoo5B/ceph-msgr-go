@@ -16,7 +16,8 @@ import (
 
 func unansweredOSDRead(err error) bool {
 	var unknown *messenger.OutcomeUnknownError
-	return errors.As(err, &unknown) && errors.Is(unknown, context.DeadlineExceeded)
+	var server *osd.Error
+	return !errors.As(err, &server) && errors.As(err, &unknown) && errors.Is(unknown, context.DeadlineExceeded)
 }
 
 func TestUnansweredOSDRead(t *testing.T) {

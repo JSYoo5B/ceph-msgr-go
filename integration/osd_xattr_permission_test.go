@@ -76,22 +76,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 		if err := writer.Close(); err != nil {
 			t.Error("close permission seed handle", err)
 		}
-		cleanup, err := osd.Open(restore, admin, osd.Target{ID: oracle.ID, Address: oracle.Address})
-		if err != nil {
-			t.Error("open explicitly targeted permission cleanup", err)
-			return
-		}
-		defer cleanuptest.Close(cleanup)
-		r := osdObjectRequest(oracle, osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}})
-		r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
-		if _, err := cleanup.Request(restore, r); err != nil {
-			t.Error("remove owned permission attr and restore fixture mtime", err)
-			return
-		}
-		after := nativeXattrCompare(t, restore, oracle, observation).Actual
-		if !xattrSnapshotEqual(initial, after, false) {
-			t.Error("permission cleanup changed original bytes/attrs/mtime")
-		}
+		restoreXattrFixture(t, restore, admin, oracle, initial, observation, []string{name}, nil)
 	}()
 	seed := osdObjectRequest(oracle, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value})
 	seed.ModificationTime = osd.Time{Seconds: 1700000700, Nanoseconds: 123456789}

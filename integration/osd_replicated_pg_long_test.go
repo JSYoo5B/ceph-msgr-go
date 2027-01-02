@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,30 +54,6 @@ func replicatedPGFixtureOSDProfile(t *testing.T) control.OSDProfile {
 		t.Fatalf("requires an explicit replicated-PG fixture profile, got %q", name)
 	}
 	return profile
-}
-
-func TestReplicatedPGFixtureProfiles(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		profile control.OSDProfile
-		ok      bool
-	}{
-		{"replicated-pg-v8", control.OSDProfileReplicatedPG, true},
-		{"replicated-pg-reply-v8", control.OSDProfileReplicatedPGReplyV8, true},
-		{"replicated-pg-request-v9-reply-v8", control.OSDProfileReplicatedPGRequestV9ReplyV8, true},
-		{"", 0, false},
-		{"legacy-v6", 0, false},
-		{"replicated-pg-reply-v9", 0, false},
-		{"replicated-pg-request-v9", 0, false},
-		{"REPLICATED-PG-REPLY-V8", 0, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			profile, ok := replicatedPGProfile(tc.name)
-			if ok != tc.ok || ok && profile != tc.profile {
-				t.Fatalf("fixture profile %q: got %d/%t, want %d/%t", tc.name, profile, ok, tc.profile, tc.ok)
-			}
-		})
-	}
 }
 
 // Select the fixture's explicit-PG request format for OSD sessions.
@@ -134,18 +109,19 @@ func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFix
 
 // Native observations and mutation construction here are consumer-only helpers.
 // No placement, PG folding or retry policy is delegated to the product.
-func replicatedPGControl(t *testing.T, ctx context.Context, kind, action, inputName, resultName string, input any, result any) {
+func osdOracleControl(t *testing.T, ctx context.Context, kind, action string, input, result any) {
 	t.Helper()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	data, err := json.Marshal(input)
 	if err != nil || len(data) > 1<<20 {
-		t.Fatal("bounded replicated-PG native input", err)
+		t.Fatal("bounded OSD oracle input", err)
 	}
+	resultName := kind + "-result.json"
 	if err := os.Remove(filepath.Join(dir, resultName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if err := testcluster.ControlDaemonInput(ctx, dir, "verify", kind, action, testcluster.ControlInput{Name: inputName, Data: data}); err != nil {
-		t.Fatal("replicated-PG native oracle", err)
+	if err := testcluster.ControlDaemonInput(ctx, dir, "verify", kind, action, osdOracleInput(kind, data)); err != nil {
+		t.Fatal("OSD oracle", kind, err)
 	}
 	file, err := os.Open(filepath.Join(dir, resultName))
 	if err != nil {
@@ -154,7 +130,7 @@ func replicatedPGControl(t *testing.T, ctx context.Context, kind, action, inputN
 	defer cleanuptest.Close(file)
 	data, err = io.ReadAll(io.LimitReader(file, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
-		t.Fatal("bounded replicated-PG native result", err)
+		t.Fatal("bounded OSD oracle result", err)
 	}
 	if err := json.Unmarshal(data, result); err != nil {
 		t.Fatal(err)
@@ -163,20 +139,10 @@ func replicatedPGControl(t *testing.T, ctx context.Context, kind, action, inputN
 func replicatedPGNative(t *testing.T, ctx context.Context, name string) mutationOracle {
 	t.Helper()
 	var result mutationOracle
-	replicatedPGControl(t, ctx, "osd-mutation", "compare", "osd-mutation-input.json", "osd-mutation-result.json", map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}, &result)
+	osdOracleControl(t, ctx, "osd-mutation", "compare", map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}, &result)
 	r := result.Placement
 	if r.Name != name || r.Namespace != "" || r.ID < 0 || r.Address == "" || r.Epoch == 0 || r.Pool < 0 || r.RawPGID != fmt.Sprintf("%d.%x", r.Pool, r.Hash) || r.PGID != fmt.Sprintf("%d.%x", r.Pool, r.PG) || len(r.Acting) == 0 || r.Acting[0] != r.ID {
 		t.Fatal("native raw hash/actual PG/primary identity inconsistent", r)
-	}
-	return result
-}
-func replicatedPGOwned(t *testing.T, ctx context.Context, base osdFixtureOracle, mode string, input omapWriteInput) omapWriteReceipt {
-	t.Helper()
-	var result omapWriteReceipt
-	replicatedPGControl(t, ctx, "osd-omap-write", mode, "osd-omap-write-input.json", "osd-omap-write-result.json", input, &result)
-	source := testcluster.FixtureRelease(t).Commit
-	if result.Schema != 1 || result.Commit != source || result.Mode != mode || result.Fixture.ID != base.Pool || result.Fixture.Object != base.Name || !strings.Contains(result.DaemonVersion, source) || !strings.Contains(result.DaemonVersion, testcluster.FixtureRelease(t).Version) || !result.Scope.Independent || result.Scope.RawWire {
-		t.Fatal("replicated-PG native ownership provenance differs", result)
 	}
 	return result
 }
@@ -263,7 +229,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 				Base    osdFixtureOracle   `json:"fixture"`
 				Cases   []replicatedPGCase `json:"cases"`
 				Cleanup bool               `json:"owned_cleanup"`
-			}{nativeProfile().OSDProfile, base, evidence, cleanupOK})
+			}{Profile: nativeProfile().OSDProfile, Base: base, Cases: evidence, Cleanup: cleanupOK})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-replicated-pg-results.json"), data)
 			}
@@ -274,7 +240,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 		defer stop()
 		if prepared {
-			cleanupOK = replicatedPGOwned(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
+			cleanupOK = nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed
 			if !cleanupOK {
 				t.Error("replicated-PG owned cleanup incomplete")
 			}
@@ -302,7 +268,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 		}
 		evidence = append(evidence, replicatedPGCase{Name: "fixture stat/read", Route: route, Before: before.Actual, After: after.Actual, Reply: reply})
 	})
-	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("native owned baseline")}, Reserve: 8})
+	owned := nativeOmapWrite(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("native owned baseline")}, Reserve: 8})
 	prepared = true
 	var selected mutationOracle
 	for _, name := range owned.Objects {
@@ -356,7 +322,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			r := replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: 1})
 			edit(&r)
 			reply, err := o.Request(ctx, r)
-			if err == nil || reply.Submission.Transaction != 0 || len(reply.RawFront) != 0 {
+			if !localOSDRefusal(reply, err, cephosd.ErrRequest) {
 				t.Fatal("invalid placement submitted", reply, err)
 			}
 		}
@@ -423,7 +389,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			}
 			done := make(chan completion, 1)
 			armed.Store(true)
-			go func() { r, e := o.Request(call, request); done <- completion{r, e} }()
+			go func() { r, e := o.Request(call, request); done <- completion{reply: r, err: e} }()
 			select {
 			case <-blocked:
 			case <-ctx.Done():

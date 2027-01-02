@@ -61,11 +61,7 @@ import (
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_profile=replicated-pg-request-v9-reply-v8 since=19
 //scenario:covers CLIENT to OSD
 func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := profileFixture(t)
 	if base.PoolType == 3 {
 		t.Skip("the replicated read compounds; EC is TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration")
 	}
@@ -107,19 +103,19 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 		code    int32
 		failing int
 	}{
-		{"every-read-kind-succeeds", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcXattrs(), rcCmpXattr("a", osd.XattrEqual, []byte("alpha")),
-			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, compared, -1},
-		{"cmpxattr-false-after-read-stat", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcRead(16, 16)}, -125, 2},
-		{"assert-lower-after-xattrs-read", model, []readCompoundOp{rcXattrs(), rcRead(8, 24), rcAssert(v - 1), rcStat()}, -34, 2},
-		{"assert-higher-after-xattrs", model, []readCompoundOp{rcXattrs(), rcAssert(v + 1), rcRead(0, 8)}, -75, 1},
-		{"omapcmp-false-after-vals-read", model, []readCompoundOp{rcVals("", "", 8), rcRead(0, 4), rcOmapCmp("k1", []byte("nope"), cephosd.OmapEqual), rcXattrs()}, -125, 2},
-		{"cmpext-mismatch-after-match-read", model, []readCompoundOp{rcCmpExt(0, data[:4]), rcRead(32, 8), rcCmpExt(4, wrong), rcStat()}, -4096, 2},
-		{"say-hello-einval-after-read", model, []readCompoundOp{rcRead(0, 8), rcCall("hello", "say_hello", long, nil), rcCall("hello", "say_hello", []byte("x"), rcHello("x"))}, -22, 1},
-		{"assert-locked-ebusy-after-omap", model, []readCompoundOp{rcStat(), rcByKeys("k2", "k9"), rcCall("lock", "assert_locked", rbdLockAssertInput("ceph-msgr-read-compound", ""), nil),
-			rcCall("hello", "say_hello", nil, rcHello(""))}, -16, 2},
-		{"object-prefix-enoent-after-reads", model, []readCompoundOp{rcRead(0, 8), rcKeys("", 8), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("y"), rcHello("y"))}, -2, 2},
-		{"checksum-then-assert-lower", model, []readCompoundOp{rcChecksum(2, 0, 16, 8, 1), rcRead(0, 8), rcAssert(v - 1), rcChecksum(1, 0, 8, 0, 2)}, -34, 2},
-		{"object-prefix-succeeds-after-reads", second, []readCompoundOp{rcVals("", "", 4), rcRead(0, 8), rcCall("rbd", "get_object_prefix", nil, objectPrefix)}, 0, -1},
+		{name: "every-read-kind-succeeds", head: model, ops: []readCompoundOp{rcRead(0, 16), rcStat(), rcXattrs(), rcCmpXattr("a", osd.XattrEqual, []byte("alpha")),
+			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, code: compared, failing: -1},
+		{name: "cmpxattr-false-after-read-stat", head: model, ops: []readCompoundOp{rcRead(0, 16), rcStat(), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcRead(16, 16)}, code: -125, failing: 2},
+		{name: "assert-lower-after-xattrs-read", head: model, ops: []readCompoundOp{rcXattrs(), rcRead(8, 24), rcAssert(v - 1), rcStat()}, code: -34, failing: 2},
+		{name: "assert-higher-after-xattrs", head: model, ops: []readCompoundOp{rcXattrs(), rcAssert(v + 1), rcRead(0, 8)}, code: -75, failing: 1},
+		{name: "omapcmp-false-after-vals-read", head: model, ops: []readCompoundOp{rcVals("", "", 8), rcRead(0, 4), rcOmapCmp("k1", []byte("nope"), cephosd.OmapEqual), rcXattrs()}, code: -125, failing: 2},
+		{name: "cmpext-mismatch-after-match-read", head: model, ops: []readCompoundOp{rcCmpExt(0, data[:4]), rcRead(32, 8), rcCmpExt(4, wrong), rcStat()}, code: -4096, failing: 2},
+		{name: "say-hello-einval-after-read", head: model, ops: []readCompoundOp{rcRead(0, 8), rcCall("hello", "say_hello", long, nil), rcCall("hello", "say_hello", []byte("x"), rcHello("x"))}, code: -22, failing: 1},
+		{name: "assert-locked-ebusy-after-omap", head: model, ops: []readCompoundOp{rcStat(), rcByKeys("k2", "k9"), rcCall("lock", "assert_locked", rbdLockAssertInput("ceph-msgr-read-compound", ""), nil),
+			rcCall("hello", "say_hello", nil, rcHello(""))}, code: -16, failing: 2},
+		{name: "object-prefix-enoent-after-reads", head: model, ops: []readCompoundOp{rcRead(0, 8), rcKeys("", 8), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("y"), rcHello("y"))}, code: -2, failing: 2},
+		{name: "checksum-then-assert-lower", head: model, ops: []readCompoundOp{rcChecksum(2, 0, 16, 8, 1), rcRead(0, 8), rcAssert(v - 1), rcChecksum(1, 0, 8, 0, 2)}, code: -34, failing: 2},
+		{name: "object-prefix-succeeds-after-reads", head: second, ops: []readCompoundOp{rcVals("", "", 4), rcRead(0, 8), rcCall("rbd", "get_object_prefix", nil, objectPrefix)}, code: 0, failing: -1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

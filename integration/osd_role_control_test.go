@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -36,24 +35,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// osdRoleAdmitted asks the fixture whether this run admits the
-// osd-role-control capability.
-func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
-	t.Helper()
-	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-admission", "osd-role-admission-completed", "osd-role"); err != nil {
-		t.Fatal("OSD role admission:", err)
-	}
-	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-admission.json"))
-	var answer struct {
-		Label    string `json:"label"`
-		Admitted bool   `json:"admitted"`
-	}
-	if err != nil || json.Unmarshal(data, &answer) != nil || answer.Label != "osd-role" {
-		t.Fatal("OSD role admission receipt:", err, string(data))
-	}
-	return answer.Admitted
-}
 
 // osdRoleMONLogCounts is the fixture's osd-role-mon-log receipt: counts of the
 // MON log lines
@@ -881,7 +862,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	if !osdRoleAdmitted(t, ctx, controlDir) {
+	if !roleAdmission(t, ctx, controlDir, "osd-role") {
 		t.Skip("creating and booting an extra OSD identity requires this test alone with fixture capability osd-role-control")
 	}
 	base := integrationOptions(t)
@@ -892,8 +873,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	defer cleanuptest.Close(admin)
 	var restore []func()
 	defer func() {
-		for i := len(restore) - 1; i >= 0; i-- {
-			restore[i]()
+		// Each defer runs even if another cleanup calls FailNow.
+		for _, remove := range restore {
+			defer remove()
 		}
 	}()
 	owned := func(who, name, value string) func() {
@@ -963,54 +945,19 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal("OSD credential", err)
 	}
 
-	// The host address the fixture reaches, from the MON connection.
-	var localMu sync.Mutex
-	var host netip.Addr
-	dial := func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		conn, err := base.DialContext(ctx, network, endpoint)
-		if err == nil {
-			if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-				localMu.Lock()
-				if !host.IsValid() {
-					host = tcp.AddrPort().Addr().Unmap()
-				}
-				localMu.Unlock()
-			}
-		}
-		return conn, err
-	}
-	probe, err := dial(ctx, "tcp", base.Monitors[0])
-	if err != nil {
-		t.Fatal("reach a MON", err)
-	}
-	_ = probe.Close()
-	localMu.Lock()
-	address := host
-	localMu.Unlock()
-	var nonceBytes [4]byte
-	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		t.Fatal(err)
-	}
-	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, ceph.Address) {
-		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
-	}
-	publicListener, public := bind("public")
+	address, nonce := roleHost(t, ctx, base)
+	publicListener, public := bindRoleListener(t, "public", address, nonce)
 	defer cleanuptest.Close(publicListener)
-	clusterListener, cluster := bind("cluster")
+	clusterListener, cluster := bindRoleListener(t, "cluster", address, nonce)
 	defer cleanuptest.Close(clusterListener)
-	backListener, back := bind("heartbeat back")
-	frontListener, front := bind("heartbeat front")
+	backListener, back := bindRoleListener(t, "heartbeat back", address, nonce)
+	frontListener, front := bindRoleListener(t, "heartbeat front", address, nonce)
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 	daemonOptions := func(entity string, key ceph.Key, public ceph.Address) osd.Options {
 		return osd.Options{
 			Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
-			ServiceTicketTTL: ttl, DialContext: dial,
+			ServiceTicketTTL: ttl, DialContext: base.DialContext,
 		}
 	}
 	bootWith := func(held uint32, superblock []byte, features uint64) cephosd.OSDBoot {
@@ -1040,15 +987,19 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Logf("%s: boot refused (MON log count %d -> %d), %s still down", what, was, count(got), entity)
 	}
 
-	// Refusal: insufficient MON caps.
-	weak, err := osd.Dial(ctx, daemonOptions(entity, key, public))
-	if err != nil {
-		t.Fatal("daemon with mon \"allow r\"", err)
+	checkBootCaps := func() {
+		t.Helper()
+		// Refusal: insufficient MON caps.
+		weak, err := osd.Dial(ctx, daemonOptions(entity, key, public))
+		if err != nil {
+			t.Fatal("daemon with mon \"allow r\"", err)
+		}
+		defer cleanuptest.Close(weak)
+		refused("mon caps \"allow r\"", weak, bootWith(before.Epoch, encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), before.Epoch), osdFeatures),
+			func(c osdRoleMONLogCounts) int { return c.Caps })
+		changeCaps(t, ctx, admin, entity, osdCaps("allow profile osd")...)
 	}
-	refused("mon caps \"allow r\"", weak, bootWith(before.Epoch, encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), before.Epoch), osdFeatures),
-		func(c osdRoleMONLogCounts) int { return c.Caps })
-	_ = weak.Close()
-	changeCaps(t, ctx, admin, entity, osdCaps("allow profile osd")...)
+	checkBootCaps()
 
 	daemon, err := osd.Dial(ctx, daemonOptions(entity, key, public))
 	if err != nil {
@@ -1256,29 +1207,33 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	want := log.epoch()
 	osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" up_thru", func(d nativeOSDRoleDump) bool { e, _ := d.osd(id); return e.UpThru >= want })
 
-	// MON control: beacon and full.
-	scrub := ceph.UTime{Seconds: uint32(time.Now().Unix())}
-	if err := mon().SendBeacon(ctx, cephosd.OSDBeacon{PaxosVersion: uint64(log.epoch()), MinLastEpochClean: log.epoch(), LastPurgedSnapsScrub: scrub, ReportInterval: 600}); err != nil {
-		t.Fatal("beacon", err)
-	}
-	beaconDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" last_purged_snaps_scrub from the beacon", func(d nativeOSDRoleDump) bool {
-		x, ok := d.xinfo(id)
-		return ok && utimeSeconds(x.LastPurgedSnapsScrub) == int64(scrub.Seconds)
-	})
-	beaconX, _ := beaconDump.xinfo(id)
-	t.Logf("MOSDBeacon: native osd_xinfo last_purged_snaps_scrub %s at epoch %d", beaconX.LastPurgedSnapsScrub, beaconDump.Epoch)
-	const stateNearfull = 1 << 5 // CEPH_OSD_NEARFULL, include/rados.h
-	for _, state := range []uint32{stateNearfull, 0} {
-		if err := mon().SendFull(ctx, cephosd.OSDFull{PaxosVersion: uint64(log.epoch()), MapEpoch: log.epoch(), State: state}); err != nil {
-			t.Fatal("full", err)
+	checkBeaconAndFull := func() {
+		t.Helper()
+		// MON control: beacon and full.
+		scrub := ceph.UTime{Seconds: uint32(time.Now().Unix())}
+		if err := mon().SendBeacon(ctx, cephosd.OSDBeacon{PaxosVersion: uint64(log.epoch()), MinLastEpochClean: log.epoch(), LastPurgedSnapsScrub: scrub, ReportInterval: 600}); err != nil {
+			t.Fatal("beacon", err)
 		}
-		fullDump := osdRoleUntil(t, ctx, admin, 60*time.Second, fmt.Sprintf("%s state after MOSDFull %#x", entity, state), func(d nativeOSDRoleDump) bool {
-			e, _ := d.osd(id)
-			return slices.Contains(e.State, "nearfull") == (state == stateNearfull)
+		beaconDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" last_purged_snaps_scrub from the beacon", func(d nativeOSDRoleDump) bool {
+			x, ok := d.xinfo(id)
+			return ok && utimeSeconds(x.LastPurgedSnapsScrub) == int64(scrub.Seconds)
 		})
-		e, _ := fullDump.osd(id)
-		t.Logf("MOSDFull %#x: native state %v at epoch %d", state, e.State, fullDump.Epoch)
+		beaconX, _ := beaconDump.xinfo(id)
+		t.Logf("MOSDBeacon: native osd_xinfo last_purged_snaps_scrub %s at epoch %d", beaconX.LastPurgedSnapsScrub, beaconDump.Epoch)
+		const stateNearfull = 1 << 5 // CEPH_OSD_NEARFULL, include/rados.h
+		for _, state := range []uint32{stateNearfull, 0} {
+			if err := mon().SendFull(ctx, cephosd.OSDFull{PaxosVersion: uint64(log.epoch()), MapEpoch: log.epoch(), State: state}); err != nil {
+				t.Fatal("full", err)
+			}
+			fullDump := osdRoleUntil(t, ctx, admin, 60*time.Second, fmt.Sprintf("%s state after MOSDFull %#x", entity, state), func(d nativeOSDRoleDump) bool {
+				e, _ := d.osd(id)
+				return slices.Contains(e.State, "nearfull") == (state == stateNearfull)
+			})
+			e, _ := fullDump.osd(id)
+			t.Logf("MOSDFull %#x: native state %v at epoch %d", state, e.State, fullDump.Epoch)
+		}
 	}
+	checkBeaconAndFull()
 
 	// The stock osd.0 heartbeats the Go endpoints.
 	firstSessions := map[osd.HeartbeatChannel]osd.HeartbeatIdentity{}
@@ -1493,25 +1448,29 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		}
 	}
 
-	// A Go failure report about osd.0 and its cancellation.
-	counts := osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
-	stockNow, _ = osdRoleDump(t, ctx, admin).osd(0)
-	failure := cephosd.OSDFailure{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: 0, TargetAddrs: nativeOSDAddresses(t, stockNow.Public.Addrvec),
-		Epoch: log.epoch(), Flags: cephosd.OSDFailureFailed, FailedFor: 1}
-	if err := mon().SendFailure(ctx, failure); err != nil {
-		t.Fatal("failure", err)
+	checkFailureCancellation := func() {
+		t.Helper()
+		// A Go failure report about osd.0 and its cancellation.
+		counts := osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
+		stockNow, _ = osdRoleDump(t, ctx, admin).osd(0)
+		failure := cephosd.OSDFailure{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: 0, TargetAddrs: nativeOSDAddresses(t, stockNow.Public.Addrvec),
+			Epoch: log.epoch(), Flags: cephosd.OSDFailureFailed, FailedFor: 1}
+		if err := mon().SendFailure(ctx, failure); err != nil {
+			t.Fatal("failure", err)
+		}
+		reported := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 reported failed by "+entity, func(c osdRoleMONLogCounts) bool { return c.Reported > counts.Reported }, nil)
+		failure.Flags, failure.FailedFor, failure.Epoch = cephosd.OSDFailureAlive, 0, log.epoch()
+		if err := mon().SendFailure(ctx, failure); err != nil {
+			t.Fatal("failure cancellation", err)
+		}
+		canceled := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 failure report canceled by "+entity, func(c osdRoleMONLogCounts) bool { return c.Canceled > counts.Canceled }, nil)
+		if e, _ := osdRoleDump(t, ctx, admin).osd(0); e.Up != 1 || e.UpFrom != stockNow.UpFrom {
+			t.Fatalf("osd.0 after a canceled report from one reporter: %+v", e)
+		}
+		t.Logf("MOSDFailure about osd.0: MON logged the report (%d -> %d) and the cancellation (%d -> %d); osd.0 stays up from epoch %d",
+			counts.Reported, reported.Reported, counts.Canceled, canceled.Canceled, stockNow.UpFrom)
 	}
-	reported := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 reported failed by "+entity, func(c osdRoleMONLogCounts) bool { return c.Reported > counts.Reported }, nil)
-	failure.Flags, failure.FailedFor, failure.Epoch = cephosd.OSDFailureAlive, 0, log.epoch()
-	if err := mon().SendFailure(ctx, failure); err != nil {
-		t.Fatal("failure cancellation", err)
-	}
-	canceled := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 failure report canceled by "+entity, func(c osdRoleMONLogCounts) bool { return c.Canceled > counts.Canceled }, nil)
-	if e, _ := osdRoleDump(t, ctx, admin).osd(0); e.Up != 1 || e.UpFrom != stockNow.UpFrom {
-		t.Fatalf("osd.0 after a canceled report from one reporter: %+v", e)
-	}
-	t.Logf("MOSDFailure about osd.0: MON logged the report (%d -> %d) and the cancellation (%d -> %d); osd.0 stays up from epoch %d",
-		counts.Reported, reported.Reported, counts.Canceled, canceled.Canceled, stockNow.UpFrom)
+	checkFailureCancellation()
 
 	// Ticket expiry on live sessions: three TTLs after admission.
 	sleepUntil(t, ctx, firstSeen.Add(3*ttl+2*time.Second))
@@ -1530,7 +1489,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 
 	// osd.0 reports the Go OSD failed when its replies are withheld.
 	restoreReporters := owned("mon", "mon_osd_min_down_reporters", "1")
-	counts = osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
+	counts := osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
 	endedBefore := map[osd.HeartbeatChannel]int{}
 	for channel, h := range servers {
 		_, _, endedBefore[channel] = h.snapshot()
@@ -1635,14 +1594,18 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	t.Logf("osd.0 answered a ping at epoch %d with PING_REPLY and YOU_DIED (epoch %d)", down.DownAt-1, got[1].MapEpoch)
 
-	// Mark me dead.
-	counts = osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
-	if err := mon().SendMarkMeDead(ctx, cephosd.OSDMarkMeDead{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: int32(id), Epoch: down.DownAt}); err != nil {
-		t.Fatal("mark me dead", err)
+	checkMarkMeDead := func() {
+		t.Helper()
+		// Mark me dead.
+		counts := osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
+		if err := mon().SendMarkMeDead(ctx, cephosd.OSDMarkMeDead{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: int32(id), Epoch: down.DownAt}); err != nil {
+			t.Fatal("mark me dead", err)
+		}
+		deadDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" dead_epoch", func(d nativeOSDRoleDump) bool { x, _ := d.xinfo(id); return x.DeadEpoch == down.DownAt })
+		dead := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, entity+" marked itself dead", func(c osdRoleMONLogCounts) bool { return c.MarkedDead > counts.MarkedDead }, nil)
+		t.Logf("MOSDMarkMeDead: native dead_epoch %d at epoch %d; MON log count %d -> %d", down.DownAt, deadDump.Epoch, counts.MarkedDead, dead.MarkedDead)
 	}
-	deadDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" dead_epoch", func(d nativeOSDRoleDump) bool { x, _ := d.xinfo(id); return x.DeadEpoch == down.DownAt })
-	dead := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, entity+" marked itself dead", func(c osdRoleMONLogCounts) bool { return c.MarkedDead > counts.MarkedDead }, nil)
-	t.Logf("MOSDMarkMeDead: native dead_epoch %d at epoch %d; MON log count %d -> %d", down.DownAt, deadDump.Epoch, counts.MarkedDead, dead.MarkedDead)
+	checkMarkMeDead()
 
 	// Heartbeat without membership: an OSD ID not in the OSDMap.
 	ghostID := downDump.MaxOSD + 50
@@ -1735,27 +1698,31 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	removeGhost()
 	t.Logf("%s (not in the OSDMap) was admitted by osd.0 and answered with PING_REPLY and YOU_DIED (epoch %d)", ghostEntity, got[1].MapEpoch)
 
-	// A heartbeat connection without an authorizer is refused.
-	raw, err := base.DialContext(ctx, "tcp", stockTargets[osd.HeartbeatFront].Endpoint.String())
-	if err != nil {
-		t.Fatal("reach osd.0's front heartbeat address", err)
+	checkUnauthenticatedHeartbeat := func() {
+		t.Helper()
+		// A heartbeat connection without an authorizer is refused.
+		raw, err := base.DialContext(ctx, "tcp", stockTargets[osd.HeartbeatFront].Endpoint.String())
+		if err != nil {
+			t.Fatal("reach osd.0's front heartbeat address", err)
+		}
+		mode := messenger.SecureMode
+		if base.ConnectionMode == messenger.CRCMode {
+			mode = messenger.CRCMode
+		}
+		_, err = policy.HandshakeDaemon(ctx, raw, policy.DialOptions{Target: stockTargets[osd.HeartbeatFront],
+			Role:    4,
+			PeerID:  policy.PeerID(0),
+			Auth:    emptyAuthorizer{},
+			Mode:    mode,
+			Limit:   16 << 20,
+			Timeout: 30 * time.Second}, policy.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures})
+		var refusal *ceph.AuthenticationError
+		if !errors.As(err, &refusal) || refusal.Method != 2 || refusal.Code >= 0 {
+			t.Fatalf("osd.0 answer to a heartbeat connection without an authorizer: %v", err)
+		}
+		t.Logf("osd.0 refused a heartbeat connection without an authorizer: %v", err)
 	}
-	mode := messenger.SecureMode
-	if base.ConnectionMode == messenger.CRCMode {
-		mode = messenger.CRCMode
-	}
-	_, err = policy.HandshakeDaemon(ctx, raw, policy.DialOptions{Target: stockTargets[osd.HeartbeatFront],
-		Role:    4,
-		PeerID:  policy.PeerID(0),
-		Auth:    emptyAuthorizer{},
-		Mode:    mode,
-		Limit:   16 << 20,
-		Timeout: 30 * time.Second}, policy.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures})
-	var refusal *ceph.AuthenticationError
-	if !errors.As(err, &refusal) || refusal.Method != 2 || refusal.Code >= 0 {
-		t.Fatalf("osd.0 answer to a heartbeat connection without an authorizer: %v", err)
-	}
-	t.Logf("osd.0 refused a heartbeat connection without an authorizer: %v", err)
+	checkUnauthenticatedHeartbeat()
 
 	// Cleanup: the daemon's Close ends everything it owns.
 	closeDaemon()
@@ -1808,4 +1775,21 @@ func checkDaemonRange(t *testing.T, name string, v cephmon.MapVersion, low, high
 		t.Fatalf("%s version range %+v outside dump epochs %d..%d", name, v, low, high)
 	}
 	t.Logf("%s version range %+v, dump epochs %d..%d", name, v, low, high)
+}
+
+func roleAdmission(t *testing.T, ctx context.Context, dir, label string) bool {
+	t.Helper()
+	name := label + "-admission"
+	if err := testcluster.RequestControl(ctx, dir, name, name+"-completed", label); err != nil {
+		t.Fatal(name, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name+".json"))
+	var answer struct {
+		Label    string
+		Admitted *bool
+	}
+	if err != nil || json.Unmarshal(data, &answer) != nil || answer.Label != label || answer.Admitted == nil {
+		t.Fatal(name, "receipt", err, string(data))
+	}
+	return *answer.Admitted
 }

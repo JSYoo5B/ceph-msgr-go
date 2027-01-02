@@ -9,9 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,24 +28,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// osdRoleClientAdmitted asks the fixture whether this run admits the
-// osd-role-client-traffic capability.
-func osdRoleClientAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
-	t.Helper()
-	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-client-admission", "osd-role-client-admission-completed", "osd-role-client"); err != nil {
-		t.Fatal("OSD role client admission:", err)
-	}
-	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-client-admission.json"))
-	var answer struct {
-		Label    string `json:"label"`
-		Admitted bool   `json:"admitted"`
-	}
-	if err != nil || json.Unmarshal(data, &answer) != nil || answer.Label != "osd-role-client" {
-		t.Fatal("OSD role client admission receipt:", err, string(data))
-	}
-	return answer.Admitted
-}
 
 // osdMapStore keeps every OSDMap blob the Go daemon's MON session
 // delivered, so the consumer can share maps as a stock OSD does.
@@ -180,7 +160,6 @@ type osdClientRecord struct {
 // one object once and shares maps with a peer whose operation carried an
 // older epoch. The library sends nothing on its own.
 type osdClientConsumer struct {
-	t        *testing.T
 	ctx      context.Context
 	maps     *osdMapStore
 	backoff  string
@@ -682,7 +661,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if !osdRoleClientAdmitted(t, ctx, controlDir) {
+	if !roleAdmission(t, ctx, controlDir, "osd-role-client") {
 		t.Skip("placing pools on an extra Go OSD identity requires this test alone with fixture capability osd-role-client-traffic")
 	}
 	base := integrationOptions(t)
@@ -712,12 +691,14 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	// Cleanup, in order, each step on its own bound and error.
 	var cleanups []func(context.Context) error
 	defer func() {
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
-			if err := cleanups[i](cleanup); err != nil {
-				t.Error("cleanup:", err)
-			}
-			stop()
+		for _, step := range cleanups {
+			defer func() {
+				cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
+				defer stop()
+				if err := step(cleanup); err != nil {
+					t.Error("cleanup", err)
+				}
+			}()
 		}
 	}()
 	mon := func(ctx context.Context, command map[string]any) error {
@@ -765,56 +746,21 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Fatal("OSD credential", err)
 	}
 
-	// Listeners on the host address the fixture reaches.
-	var localMu sync.Mutex
-	var hostAddress netip.Addr
-	dial := func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		conn, err := base.DialContext(ctx, network, endpoint)
-		if err == nil {
-			if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-				localMu.Lock()
-				if !hostAddress.IsValid() {
-					hostAddress = tcp.AddrPort().Addr().Unmap()
-				}
-				localMu.Unlock()
-			}
-		}
-		return conn, err
-	}
-	probe, err := dial(ctx, "tcp", base.Monitors[0])
-	if err != nil {
-		t.Fatal("reach a MON", err)
-	}
-	_ = probe.Close()
-	localMu.Lock()
-	address := hostAddress
-	localMu.Unlock()
-	var nonceBytes [4]byte
-	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		t.Fatal(err)
-	}
-	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, ceph.Address) {
-		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
-	}
-	publicListener, public := bind("public")
+	address, nonce := roleHost(t, ctx, base)
+	publicListener, public := bindRoleListener(t, "public", address, nonce)
 	defer cleanuptest.Close(publicListener)
-	clusterListener, cluster := bind("cluster")
+	clusterListener, cluster := bindRoleListener(t, "cluster", address, nonce)
 	defer cleanuptest.Close(clusterListener)
-	backListener, back := bind("heartbeat back")
+	backListener, back := bindRoleListener(t, "heartbeat back", address, nonce)
 	defer cleanuptest.Close(backListener)
-	frontListener, front := bind("heartbeat front")
+	frontListener, front := bindRoleListener(t, "heartbeat front", address, nonce)
 	defer cleanuptest.Close(frontListener)
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
 	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
-		ServiceTicketTTL: ttl, DialContext: dial,
+		ServiceTicketTTL: ttl, DialContext: base.DialContext,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -858,7 +804,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 
 	// The public listener carries the client traffic; the cluster listener
 	// is advertised and keeps whatever it accepts.
-	consumer := &osdClientConsumer{t: t, ctx: ctx, maps: store, backoff: "ceph-msgr-backoff-" + tag,
+	consumer := &osdClientConsumer{ctx: ctx, maps: store, backoff: "ceph-msgr-backoff-" + tag,
 		command: []byte(`{"version":"ceph-msgr-go OSD role test"}`), changed: make(chan struct{}),
 		objects: map[string]*osdClientObject{}, watchers: map[string][]osdClientWatcher{}, notifies: map[uint64]*osdClientNotify{},
 		shared: map[uint64]uint32{}}
@@ -897,14 +843,11 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 
 	// Placement: CRUSH root and rule of this test, and two pools.
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush add", "id": id, "weight": 0.5, "args": []string{"root=" + root}})
-	cleanups = append(cleanups, func(ctx context.Context) error {
-		for _, item := range []string{entity, root} {
-			if err := mon(ctx, map[string]any{"prefix": "osd crush remove", "name": item}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	for _, item := range []string{root, entity} {
+		cleanups = append(cleanups, func(ctx context.Context) error {
+			return mon(ctx, map[string]any{"prefix": "osd crush remove", "name": item})
+		})
+	}
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush rule create-replicated", "name": rule, "root": root, "type": "osd"})
 	cleanups = append(cleanups, func(ctx context.Context) error {
 		return mon(ctx, map[string]any{"prefix": "osd crush rule rm", "name": rule})
@@ -990,37 +933,42 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Fatalf("copy-from through osd.0: rados cp exit %d (%q) read %q remove %d", c.CopyFrom, c.CopyStderr, c.CopyRead, c.CopyRemove)
 	}
 
-	// What the consumer saw beside each message.
-	clientOps, osdOps, retried := 0, 0, false
-	for _, r := range records {
-		switch r.Entity {
-		case "client.test":
-			clientOps++
-			if r.PeerType != 8 || r.Version != 9 || r.ReqID.NameType != 8 || r.ReqID.TID == 0 {
-				t.Fatalf("client operation record %+v", r)
+	checkConsumerMessages := func() {
+		t.Helper()
+		// What the consumer saw beside each message.
+		clientOps, osdOps, retried := 0, 0, false
+		for _, r := range records {
+			switch r.Entity {
+			case "client.test":
+				clientOps++
+				if r.PeerType != 8 || r.Version != 9 || r.ReqID.NameType != 8 || r.ReqID.TID == 0 {
+					t.Fatalf("client operation record %+v", r)
+				}
+				if r.Object == consumer.backoff && r.Retry > 0 && r.Result == 0 {
+					retried = true
+				}
+			case "osd.0":
+				osdOps++
+				if r.PeerType != 4 || r.Version != 9 || !slices.Contains(r.Codes, osdOpCopyGet) || r.ReqID.NameType != 4 || r.ReqID.NameNum != 0 || r.Result != 0 {
+					t.Fatalf("osd.0 objecter record %+v", r)
+				}
+			default:
+				t.Fatalf("operation from %s", r.Entity)
 			}
-			if r.Object == consumer.backoff && r.Retry > 0 && r.Result == 0 {
-				retried = true
-			}
-		case "osd.0":
-			osdOps++
-			if r.PeerType != 4 || r.Version != 9 || !slices.Contains(r.Codes, osdOpCopyGet) || r.ReqID.NameType != 4 || r.ReqID.NameNum != 0 || r.Result != 0 {
-				t.Fatalf("osd.0 objecter record %+v", r)
-			}
-		default:
-			t.Fatalf("operation from %s", r.Entity)
 		}
-	}
-	if clientOps == 0 || osdOps == 0 || !retried || ackSession == 0 {
-		t.Fatalf("records: %d client, %d osd.0, backoff resend %v, notify ack session %d", clientOps, osdOps, retried, ackSession)
-	}
-	for _, s := range sessions {
-		// OSDREPLYMUX, which a stock client requires, and SERVER_SQUID
-		// (bits 49 and 57), with which the peers wrote MOSDOp 9.
-		const want = 1<<12 | 1<<49 | 1<<57
-		if !s.IdentityBound || s.Features&want != want {
-			t.Fatalf("public session identity %+v", s)
+		if clientOps == 0 || osdOps == 0 || !retried || ackSession == 0 {
+			t.Fatalf("records: %d client, %d osd.0, backoff resend %v, notify ack session %d", clientOps, osdOps, retried, ackSession)
 		}
+		for _, s := range sessions {
+			// OSDREPLYMUX, which a stock client requires, and SERVER_SQUID
+			// (bits 49 and 57), with which the peers wrote MOSDOp 9.
+			const want = 1<<12 | 1<<49 | 1<<57
+			if !s.IdentityBound || s.Features&want != want {
+				t.Fatalf("public session identity %+v", s)
+			}
+		}
+		t.Logf("consumer: %d sessions, %d client operations, %d osd.0 operations, map shares %q, commands %q", len(sessions), clientOps, osdOps, shares, commands)
 	}
-	t.Logf("consumer: %d sessions, %d client operations, %d osd.0 operations, map shares %q, commands %q", len(sessions), clientOps, osdOps, shares, commands)
+	checkConsumerMessages()
+
 }
