@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import stat
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -41,6 +42,56 @@ def registry_page(page):
             yield
     finally:
         tests.published.cache_clear()
+
+
+class Evidence(unittest.TestCase):
+    def test_native_references_have_a_matching_selection(self):
+        # CI scripts also runs on documentation-only changes to the area table.
+        index = subprocess.check_output(
+            ["go", "-C", "tools/quality", "run", "./testdecls", "-evidence"], cwd=tests.ROOT, text=True)
+        cases, others = tests.find_cases()
+        for line in index.splitlines():
+            area, kind, name, location = line.split("\t")
+            if kind not in ("live", "reference"):
+                continue
+            with self.subTest(area=area, kind=kind, test=name, location=location):
+                self.assertTrue(self.reachable(name, location.rsplit(":", 1)[0], cases, others),
+                                "no native selection for this test and source file")
+
+    @staticmethod
+    def reachable(name, path, cases, others):
+        for release in tests.RELEASES:
+            try:
+                selected = tests.select([name], cases, others, release)
+            except ValueError:
+                continue
+            for key in selected:
+                case = cases[key]
+                pattern = tests.case_environment(case, release).get("CEPH_MSGR_TEST_RUN", "")
+                if not re.search(pattern, name):
+                    continue
+                if case.test == name and case.path == path:
+                    return True
+                # An explicit run= can also serve another test outside a suite.
+                if name in others and others[name].path == path and (
+                        not case.suite or name in tests.tests_served(case, cases, others, release)):
+                    return True
+        return False
+
+    def test_native_reference_must_match_the_file_and_release(self):
+        name, path = "TestCephExampleIntegration", "integration/mon_test.go"
+        case = tests.Case(name, path, False, [])
+        cases = {case.name: case}
+        self.assertTrue(self.reachable(name, path, cases, {}))
+        self.assertFalse(self.reachable(name, "other_test.go", cases, {}))
+        self.assertFalse(self.reachable("TestOffline", path, cases, {}))
+        case.words["run"] = "^TestCephOtherIntegration$"
+        self.assertFalse(self.reachable(name, path, cases, {}))
+        self.assertTrue(self.reachable("TestCephOtherIntegration", path, cases,
+                                       {"TestCephOtherIntegration": tests.Other(path)}))
+        case.words.clear()
+        case.needs = 999
+        self.assertFalse(self.reachable(name, path, cases, {}))
 
 
 class Selection(unittest.TestCase):

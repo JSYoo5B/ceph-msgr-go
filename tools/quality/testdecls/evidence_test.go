@@ -55,6 +55,8 @@ func TestEvidenceRefusesInvalidReferences(t *testing.T) {
 	const test = "func TestMe(t *testing.T) {}\n"
 	for _, tc := range []struct{ file, source, reason string }{
 		{"p_test.go", marker + test, `area "Two words" has no evidence`},
+		{"p_test.go", "//ceph:suite\n" + marker + test, "must precede"},
+		{"p_test.go", "//mixed:cluster\n" + marker + test, "must precede"},
 		{"p_test.go", marker + marker + test, "duplicate"},
 		{"p_test.go", "//spec:unit Three\n" + test, "unknown SPEC.md area"},
 		{"p_test.go", "//spec:other One\n" + test, "unknown evidence kind"},
