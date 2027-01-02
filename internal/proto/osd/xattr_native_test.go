@@ -9,8 +9,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -41,23 +39,6 @@ func xattrNativeRequest() Request {
 		Operations: xattrNativeOperations()}
 }
 
-func xattrNativeMessage(t *testing.T, name string) message.Message {
-	t.Helper()
-	header := oracleBytes(t, name+".header")
-	m, err := message.Decode([][]byte{
-		header, oracleBytes(t, name+".front"), nil, oracleBytes(t, name+".data"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Sequence and ACK are explicit offline inputs in native MessageFrame,
-	// not evidence of a real session or a server acknowledging these requests.
-	if m.Sequence != 1 || m.Transaction != 77 || m.AckSequence != 3 || m.Priority != 127 || m.Version != 6 || !bytes.Equal(m.Segments()[0], header) {
-		t.Fatal("native xattr envelope differs from Go header serialization", m)
-	}
-	return m
-}
-
 // TestXattrRequestMatchesFreshNativeEncoder compares the request of the five
 // xattr-native-* vectors (regenerate with `encode-osd-xattrs`, see
 // runNativeEncoder in integration/fixture; provenance in
@@ -73,7 +54,7 @@ func TestXattrRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "xattr-native-request-v6-all")
+	native := nativeV6Message(t, "xattr-native-request-v6-all")
 	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 592 || len(native.Data) != 80 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatal("Go xattr request header/front/data differ from fresh native encoding")
 	}
@@ -99,7 +80,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 		outputs [][]byte
 	}{
 		{"xattr-native-reply-v6-read-mixed", 0, FlagRead | FlagReturnVec | cephosd.FlagAck,
-			readOps, []int32{0, 0, 1}, [][]byte{[]byte{0, 255, 65, 10}, xattrLiteral(t, "02000000 050000005f726177ff 0400000000ff410a 05000000656d707479 00000000"), nil}},
+			readOps, []int32{0, 0, 1}, [][]byte{[]byte{0, 255, 65, 10}, wireLiteral(t, "02000000 050000005f726177ff 0400000000ff410a 05000000656d707479 00000000"), nil}},
 		{"xattr-native-reply-v6-cmp-false", -125, FlagRead | FlagReturnVec,
 			[]Operation{all[2]}, []int32{-125}, nil},
 		{"xattr-native-reply-v6-set-refused", -27, FlagWrite | FlagReturnVec,
@@ -108,7 +89,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 			[]Operation{all[10]}, []int32{-2}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 {
 				t.Fatal("native xattr reply header changed")
 			}
@@ -182,7 +163,7 @@ func TestNativeXattrDecoderReceiptMatchesGoMetadata(t *testing.T) {
 		if name == "xattr-native-request-v6-all" {
 			continue // Exact request/header/data bytes are compared independently above.
 		}
-		r, err := DecodeReply(xattrNativeMessage(t, name), wire.DefaultLimit)
+		r, err := DecodeReply(nativeV6Message(t, name), wire.DefaultLimit)
 		if err != nil || len(r.Operations) != len(fixture.Operations) {
 			t.Fatal(name, err)
 		}
@@ -200,7 +181,7 @@ func TestNativeXattrDecoderReceiptMatchesGoMetadata(t *testing.T) {
 }
 
 func TestMalformedNativeXattrReplyRetainsRawEvidenceWithoutCompletingDecode(t *testing.T) {
-	m := xattrNativeMessage(t, "xattr-native-reply-v6-read-mixed")
+	m := nativeV6Message(t, "xattr-native-reply-v6-read-mixed")
 	// First union's reserved byte; object xattr-codec makes op start byte 64.
 	m.Front[80] = 1
 	r, err := DecodeReply(m, wire.DefaultLimit)

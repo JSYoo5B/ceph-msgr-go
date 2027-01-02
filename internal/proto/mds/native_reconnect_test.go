@@ -6,14 +6,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -83,14 +82,8 @@ type nativeReconnectProof struct {
 
 func readNativeReconnectProof(t *testing.T) nativeReconnectProof {
 	t.Helper()
-	data, err := os.ReadFile("testdata/mds-reconnect-native-provenance.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var proof nativeReconnectProof
-	if err = json.Unmarshal(data, &proof); err != nil {
-		t.Fatal(err)
-	}
+	readMDSProof(t, "", "reconnect", &proof)
 	return proof
 }
 

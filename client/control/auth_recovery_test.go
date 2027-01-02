@@ -3,24 +3,25 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
+	options.ConnectTimeout = 10 * time.Second
 	dial := options.DialContext
 	var rejecting atomic.Bool
-	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if rejecting.Load() && strings.HasSuffix(endpoint, ":3300") {
 			return nil, rejection
@@ -70,9 +71,10 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 
 func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
+	options.ConnectTimeout = 10 * time.Second
 	var attempts, mutations atomic.Int32
 	started := make(chan struct{})
-	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if attempts.Add(1) > 1 {
 			return nil, rejection
@@ -125,11 +127,12 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 
 func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
+	options.ConnectTimeout = 10 * time.Second
 	dial := options.DialContext
 	started, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	var rejecting atomic.Bool
-	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") {
 			close(started)
@@ -180,7 +183,11 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 			t.Fatal(ctx.Err())
 		}
 	}
-	release <- struct{}{}
+	select {
+	case release <- struct{}{}:
+	case <-ctx.Done():
+		t.Fatal("held dial ended before release", ctx.Err())
+	}
 	select {
 	case err := <-finished:
 		var unknown *messenger.OutcomeUnknownError
@@ -194,6 +201,7 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 
 func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
+	options.ConnectTimeout = 10 * time.Second
 	started, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	var monitors, managers, oldCommands, newCommands atomic.Int32
@@ -261,7 +269,11 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
-	release <- struct{}{}
+	select {
+	case release <- struct{}{}:
+	case <-ctx.Done():
+		t.Fatal("held dial ended before release", ctx.Err())
+	}
 	select {
 	case err := <-finished:
 		if err != nil {

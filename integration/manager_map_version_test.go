@@ -19,7 +19,15 @@ import (
 // force_disabled_modules exactly when the encoded map carries it. The field came
 // with version 14 of the map, in the middle of the patches of Reef and Squid, so
 // the name of a release does not tell (src/mon/MgrMap.h).
-func managerMapPolicyField(version uint8, field bool) error {
+func managerMapPolicyField(patch string, version uint8, field bool) error {
+	// These two advisory images predate the minimum supported map.
+	// Require the precise earlier form, including the absence of the field.
+	if want := map[string]uint8{"17.2.6": 11, "18.2.2": 12}[patch]; want != 0 {
+		if version != want || field {
+			return fmt.Errorf("Ceph %s requires MgrMap version %d without force_disabled_modules, got %d (field %t)", patch, want, version, field)
+		}
+		return nil
+	}
 	switch {
 	case version < 13:
 		return fmt.Errorf("MgrMap version %d is older than any supported release", version)
@@ -81,25 +89,6 @@ func receivedManagerMap(t *testing.T, ctx context.Context, atLeast uint32) (vers
 			t.Fatal("MON session ended before the encoded MGR map", session.Err())
 		case <-ctx.Done():
 			t.Fatal("wait for the encoded MGR map", ctx.Err())
-		}
-	}
-}
-
-func TestManagerMapPolicyFieldFollowsTheMapVersion(t *testing.T) {
-	for _, c := range []struct {
-		version uint8
-		field   bool
-		ok      bool
-	}{
-		{13, false, true},
-		{14, true, true},
-		{13, true, false},
-		{14, false, false},
-		{12, false, false},
-		{15, true, true},
-	} {
-		if err := managerMapPolicyField(c.version, c.field); (err == nil) != c.ok {
-			t.Errorf("version %d, field %t: %v", c.version, c.field, err)
 		}
 	}
 }

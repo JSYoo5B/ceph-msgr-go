@@ -1,8 +1,9 @@
 package policy
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
-
-import "github.com/JSYoo5B/ceph-msgr-go/messenger"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // Feature masks of the OSD daemon role's sessions (daemon/osd,
 // "Feature contracts and advertisement"). Bit numbers are from
@@ -36,12 +37,9 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 //     bytes; MonClient reads SERVER_KRAKEN only for its MGR key request,
 //     which this role does not send.
 //
-// Bits OSDMap::get_features adds only for map content this role does not
-// track (OSD_CACHEPOOL for tiered pools,
-// SERVER_REEF for pg_upmap_primaries and STRETCH_MODE) are not advertised:
-// a MON of such a cluster answers IDENT_MISSING_FEATURES, a reported
-// outcome.
-const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
+// SERVER_REEF preserves primary overrides in raw maps. OSD_CACHEPOOL
+// and STRETCH_MODE remain outside the MON offer.
+const OSDMonFeatures uint64 = Features | primaryUpmapFeature | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
 
 // OSDPeerRequiredFeatures is what the OSD role requires of its MON and MGR:
 // a stock OSD's lossy_client(osd_required) policy for both (UID, PGID64,
@@ -56,7 +54,7 @@ const OSDPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.Feat
 const OSDMgrFeatures uint64 = MgrOSDPeerFeatures
 
 // OSDHeartbeatFeatures is what the OSD role advertises on heartbeat
-// sessions, as connector and as acceptor: the base mask. Stock heartbeat
+// sessions, as connector and as acceptor, before optional CRUSH bits. Stock heartbeat
 // policies require nothing beyond MSG_ADDR2 (lossy_client(0) and
 // stateless_server(0), ceph_osd.cc), and MOSDPing has no feature-selected
 // encoding.
@@ -148,17 +146,16 @@ const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ce
 // SERVER_NAUTILUS (2 with 57), which MOSDPGLog::encode_payload asserts, is
 // in the base mask. RECOVERY_RESERVATION_2 (24 with 57) selects the
 // extended backfill reservation. OSD_FIXED_COLLECTION_LIST (22)
-// remains unadvertised. Part 5 needs no additional session bits.
+// remains unadvertised.
 // The Tentacle encoders for MOSDScrubReserve, MOSDRepScrub and
 // MOSDRepScrubMap use fixed layouts regardless of negotiated features.
 // A stock primary reads RECOVERY_RESERVATION_2 from the OSDMap features the
 // consumer's boot claims (PeeringState upacting_features), not from this
-// session. The CRUSH bits and OSDHASHPSPOOL, which OSDMap::get_features
-// also adds when the map's rules or pools have them, OSD_CACHEPOOL,
-// OSD_PRIMARY_AFFINITY, SERVER_REEF and STRETCH_MODE are not advertised: a
-// stock OSD of such a cluster refuses the session at identification, which
-// OSDCluster reports as a refusal.
-const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
+// session. OSDHASHPSPOOL and CRUSH_V2 admit hashed pools and EC rules.
+// The default tunables and primary affinity need DaemonOSDCrush.
+// OSD_CACHEPOOL and STRETCH_MODE remain unsupported here.
+// SERVER_REEF and OSDMAP_ENC preserve primary overrides in raw shares.
+const OSDClusterFeatures uint64 = Features | DaemonOSDMapAdmissionFeatures | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureRecoveryReservation2 | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
 
 // OSDClusterRequiredFeatures is what the OSD role requires of its cluster
 // peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,

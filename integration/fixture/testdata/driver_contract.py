@@ -80,17 +80,31 @@ def admitted(worker, action, plan):
     return True
 
 
-actions = {
-    "journal": """setup observe-registered write observe-committed inspect replay concurrent
-    observe-locked checkpoint observe-recorded change-primary observe-resubmitted observe-appended
-    force-break observe-fenced takeover observe-pending observe-new-connection disconnect-oracle
-    observe-answered produce observe-restarted""",
-    "lock": "setup lock observe-released observe-go-owner takeover observe-go-broke observe-answered final",
-    "write": "setup observe-written observe-resized observe-locked observe-unlocked watch",
-    "clone": "setup observe-copyup write snapshot observe-snapshot flatten",
-}
+actions = spec["actions"]
+for worker, names in actions.items():
+    declared, = [ast.literal_eval(n.value) for n in drivers[worker].body if "ACTIONS" in assigned(n)]
+    if set(declared) != set(names):
+        raise ValueError((worker, "driver actions differ", set(declared) ^ set(names)))
+
+journal = drivers["journal"]
+observe, = [n for n in journal.body if isinstance(n, ast.FunctionDef) and n.name == "observe"]
+
+
+def action_guards(nodes):
+    return [set(ast.literal_eval(n.test.comparators[0])) for n in nodes
+            if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+            and isinstance(n.test.ops[0], ast.In) and ast.unparse(n.test.left) == "action"]
+
+
+inspect, blocklist = action_guards(observe.body)
+lock_setup, lock_receipt = action_guards(journal.body)
+for i, checks in enumerate(((inspect,), (blocklist,), (lock_setup, lock_receipt))):
+    expected = {name for name, flags in spec["journal_flags"].items() if flags[i]}
+    if any(actual != expected for actual in checks):
+        raise ValueError(("journal action guard differs", expected, checks))
+
 for worker, plan in spec["plans"].items():
-    for action in actions[worker].split():
+    for action in actions[worker]:
         assert admitted(worker, action, plan), (worker, action)
     for action in ("advance-map", "fence", "unknown", "setup-extra", ""):
         assert not admitted(worker, action, plan), (worker, action)

@@ -151,16 +151,8 @@ if not directory.startswith('ceph-msgr-completion-') or any(c in directory for c
 def name_ok(n):
     return n not in ('', '.', '..') and '/' not in n and '\x00' not in n and len(n.encode('utf-8')) <= 255
 base = '/' + directory + '/' + child
-MASK = 0x30f
-NOFOLLOW = 0x100
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, NOFOLLOW)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-def charmap(p):
+STAT_FLAGS = 0x100  # AT_SYMLINK_NOFOLLOW
+` + cephFSProbeStat + `def charmap(p):
     try:
         return {name: fs.getxattr(p, 'ceph.dir.' + name, 64).decode('utf-8') for name in ('casesensitive', 'normalization', 'encoding')}
     except cephfs.NoData:
@@ -416,7 +408,7 @@ func (c *fixtureCluster) mdsCephFSCharmapRequireCommand(ctx context.Context, id 
 	if err := c.mdsCephFSCompletionJournal(); err != nil {
 		return m, err
 	}
-	output, err := c.cluster.Ceph(ctx, "fs", "required_client_features", s.name, verb, mdsCephFSCharmapFeature)
+	output, err := c.cephCommand(ctx, "fs", "required_client_features", s.name, verb, mdsCephFSCharmapFeature)
 	if len(output) != 0 {
 		m.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
 	}
@@ -465,7 +457,7 @@ type mdsCephFSCharmapOrdered struct {
 // mdsCephFSCharmapJoinable reads the owned filesystem's joinable flag.
 func (c *fixtureCluster) mdsCephFSCharmapJoinable(ctx context.Context) (bool, error) {
 	s := c.mdsFresh
-	data, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 	if err != nil {
 		return false, err
 	}
@@ -501,7 +493,7 @@ func (c *fixtureCluster) mdsCephFSCharmapSetJoinable(ctx context.Context, id int
 	if err := c.mdsCephFSCompletionJournal(); err != nil {
 		return m, err
 	}
-	output, err := c.cluster.Ceph(ctx, "fs", "set", s.name, "joinable", value)
+	output, err := c.cephCommand(ctx, "fs", "set", s.name, "joinable", value)
 	if len(output) != 0 {
 		m.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
 	}
@@ -564,19 +556,18 @@ func mdsCephFSCharmapRankUnheld(status mdsCephFSRankStatus) bool {
 func (c *fixtureCluster) mdsCephFSCharmapOrderedFire(ctx context.Context, id int64, armed uint64, o *mdsCephFSCharmapOrdered) error {
 	var requireErr error
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
-	for requireErr == nil && o.BeforeRequire == nil {
+	requireErr = pollUntil(bounded, 250*time.Millisecond, "MDS CephFS charmap ordered requirement: rank 0 did not become failed and unheld", func(last *pollEvidence) (bool, error) {
 		status, err := c.mdsCephFSCompletionRankStatus(bounded, armed)
-		switch {
-		case err != nil:
-			requireErr = err
-		case mdsCephFSCharmapRankUnheld(status) && !status.ArmedPresent:
-			o.BeforeRequire = &status
-		case bounded.Err() != nil:
-			requireErr = fmt.Errorf("MDS CephFS charmap ordered requirement: rank 0 did not become failed and unheld: %w", bounded.Err())
-		default:
-			time.Sleep(250 * time.Millisecond)
+		if err != nil {
+			return false, err
 		}
-	}
+		last.record(status, nil)
+		if !mdsCephFSCharmapRankUnheld(status) || status.ArmedPresent {
+			return false, nil
+		}
+		o.BeforeRequire = &status
+		return true, nil
+	})
 	stop()
 	if requireErr == nil {
 		o.Required, requireErr = c.mdsCephFSCharmapRequireCommand(ctx, id, true, nil)
@@ -620,7 +611,7 @@ func (c *fixtureCluster) mdsCephFSCharmapJoinableReconcile(ctx context.Context) 
 		return &restored, err
 	}
 	if !joinable {
-		if _, err := c.cluster.Ceph(ctx, "fs", "set", s.name, "joinable", "true"); err != nil {
+		if _, err := c.cephCommand(ctx, "fs", "set", s.name, "joinable", "true"); err != nil {
 			return &restored, err
 		}
 		if joinable, err = c.mdsCephFSCharmapJoinable(ctx); err != nil {
@@ -639,28 +630,14 @@ func (c *fixtureCluster) mdsCephFSCharmapJoinableReconcile(ctx context.Context) 
 func (c *fixtureCluster) mdsCephFSCharmapSettle(ctx context.Context, required bool) error {
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		current, err := c.mdsSessionsReadMap(bounded)
-		if err != nil {
-			return err
-		}
-		if mdsCephFSCharmapRequiresOnly(current, required) {
-			daemon, err := c.mdsCephFSCompletionStatus(bounded)
-			if err != nil {
-				return err
-			}
-			if daemon.MDSMapEpoch >= current.Epoch {
-				return nil
-			}
-		}
-		select {
-		case <-bounded.Done():
-			return fmt.Errorf("MDS CephFS charmap requirement did not settle: %w", bounded.Err())
-		case <-tick.C:
-		}
-	}
+
+	_, _, err := waitMDSMap(bounded, fmt.Sprintf("MDS CephFS charmap requirement (required=%t)", required), func(m mdsSessionsMap) bool {
+		return mdsCephFSCharmapRequiresOnly(m, required)
+	}, c.mdsSessionsReadMap, func(ctx context.Context) (uint32, error) {
+		status, err := c.mdsCephFSCompletionStatus(ctx)
+		return status.MDSMapEpoch, err
+	})
+	return err
 }
 
 // mdsCephFSCharmapReconcile removes a requirement the run left behind. It
@@ -676,7 +653,7 @@ func (c *fixtureCluster) mdsCephFSCharmapReconcile(ctx context.Context) (*bool, 
 		return &restored, err
 	}
 	if current.Required[mdsCephFSCharmapFeatureKey] != "" {
-		if _, err := c.cluster.Ceph(ctx, "fs", "required_client_features", s.name, "rm", mdsCephFSCharmapFeature); err != nil {
+		if _, err := c.cephCommand(ctx, "fs", "required_client_features", s.name, "rm", mdsCephFSCharmapFeature); err != nil {
 			return &restored, err
 		}
 		if current, err = c.mdsSessionsReadMap(ctx); err != nil {

@@ -36,6 +36,18 @@ func TestReleaseSelection(t *testing.T) {
 	}
 }
 
+func TestDaemonPinsKeepTheEncoderReleases(t *testing.T) {
+	for _, pins := range []map[string]cephRelease{cephReleases.CI, cephReleases.Probes} {
+		for family, pin := range pins {
+			pin.Family = family
+			got, err := cephReleases.selectRelease(pin.Version)
+			if err != nil || got != pin || got.Commit == "" || got.Number != cephReleases.Releases[family].Number {
+				t.Errorf("%s selects %+v, %v", pin.Version, got, err)
+			}
+		}
+	}
+}
+
 func TestReleaseIsReadFromItsImage(t *testing.T) {
 	const commit = "0123456789012345678901234567890123456789"
 	asked, err := cephReleases.selectRelease("18.2.0")

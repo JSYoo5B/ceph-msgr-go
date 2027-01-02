@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -231,7 +233,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 	case "tell":
 		r.Tell, err = c.mdsRoleTell(call, argument)
 	case "fail":
-		_, err = c.cluster.Ceph(call, "mds", "fail", argument)
+		_, err = c.cephCommand(call, "mds", "fail", argument)
 	case "freeze":
 		if c.mdsRoleFrozen == nil {
 			c.mdsRoleFrozen = map[string]bool{}
@@ -239,18 +241,18 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		// Recorded before the command, so restore thaws a GID whose
 		// freeze the MON applied although the reply was lost.
 		c.mdsRoleFrozen[argument] = true
-		_, err = c.cluster.Ceph(call, "mds", "freeze", argument, "yes")
+		_, err = c.cephCommand(call, "mds", "freeze", argument, "yes")
 	case "thaw":
 		err = c.mdsRoleThaw(call, argument)
 	case "restore":
-		for gid := range c.mdsRoleFrozen {
-			if err = c.mdsRoleThaw(call, gid); err != nil {
-				break
+		var thaws []error
+		for _, gid := range slices.Sorted(maps.Keys(c.mdsRoleFrozen)) {
+			if thawErr := c.mdsRoleThaw(call, gid); thawErr != nil {
+				thaws = append(thaws, fmt.Errorf("thaw %s: %w", gid, thawErr))
 			}
 		}
-		if err == nil {
-			r.Active, err = mdsRoleRestore(call, s.fs)
-		}
+		r.Active, err = mdsRoleRestore(call, s.fs)
+		err = errors.Join(err, errors.Join(thaws...))
 	case "objects", "data-object":
 		r.Objects, err = c.mdsRolePython(call, mdsRoleObjectsPython, argument, action)
 	case "stock-file", "stock-unlink":
@@ -263,7 +265,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 				Timeout: 45 * time.Second, MaxStdout: mdsRoleJSONLimit, MaxStderr: 16 << 10, Label: "flush stock MDS journal",
 			})
 			if runErr != nil || !proc.Complete() || proc.ExitCode != 0 {
-				err = errors.Join(runErr, fmt.Errorf("flush stock MDS journal exit %d", proc.ExitCode))
+				err = recipeError("flush stock MDS journal", proc, runErr)
 			}
 		}
 	}
@@ -279,7 +281,7 @@ var _ = collectDiagnosticFiles(mdsRoleReceipt)
 
 // mdsRoleThaw unfreezes gid and forgets it.
 func (c *fixtureCluster) mdsRoleThaw(ctx context.Context, gid string) error {
-	if _, err := c.cluster.Ceph(ctx, "mds", "freeze", gid, "no"); err != nil {
+	if _, err := c.cephCommand(ctx, "mds", "freeze", gid, "no"); err != nil {
 		return err
 	}
 	delete(c.mdsRoleFrozen, gid)
@@ -287,7 +289,7 @@ func (c *fixtureCluster) mdsRoleThaw(ctx context.Context, gid string) error {
 }
 
 func (c *fixtureCluster) mdsRoleJSON(ctx context.Context, args ...string) (json.RawMessage, error) {
-	data, err := c.cluster.Ceph(ctx, args...)
+	data, err := c.cephCommand(ctx, args...)
 	if err != nil {
 		return nil, err
 	}

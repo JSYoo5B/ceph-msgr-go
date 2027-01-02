@@ -20,9 +20,8 @@ type MonitorElectionMember struct {
 	Rank uint32 `json:"rank"`
 }
 
-// MonitorElectionExpectation is what a test asks the fixture's settled
-// election barrier for: the
-// cluster, the MON map epoch and members, the quorum names and the phase.
+// MonitorElectionExpectation specifies the cluster, MON map epoch and
+// members, quorum names and phase required at the election barrier.
 // Label "baseline" is the full owned quorum before a fault, "degraded" the
 // majority that remains while the test holds the other MONs stopped or
 // paused, and "restarted" or "resumed" the full owned quorum after the
@@ -146,13 +145,8 @@ func CheckMonitorOutage(data []byte, id string, monitors []string) (MonitorOutag
 // requestOwnAck publishes one request and waits for the acknowledgement of
 // that request, and returns its request ID.
 func requestOwnAck(ctx context.Context, control, request, response string, args ...string) (string, error) {
-	id, err := publishRequest(control, request, nil, args)
+	id, err := requestControl(ctx, control, request, response, nil, args)
 	if err != nil {
-		return "", err
-	}
-	ack := filepath.Join(control, fmt.Sprintf("%s.%d", response, id))
-	defer func(name string) { _ = os.Remove(name) }(ack)
-	if _, err := waitControl(ctx, control, ack); err != nil {
 		return "", err
 	}
 	return strconv.FormatInt(id, 10), nil

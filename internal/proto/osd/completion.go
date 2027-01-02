@@ -36,8 +36,8 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 	if mode&FlagWrite != 0 {
 		return true
 	}
-	for _, op := range ops {
-		switch op.Code {
+	for i := range ops {
+		switch ops[i].Code {
 		case ceph.OSDOpSetChunk, ceph.OSDOpCacheFlush, ceph.OSDOpCacheTryFlush, ceph.OSDOpCacheEvict, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict:
 			return true
 		}
@@ -51,7 +51,7 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 // shape. redirect marks a reply that carries a redirect, whose operations
 // are checked without their success output. Client and daemon object sessions use it for reply validation.
 func ValidateReply(input Request, reply Reply, redirect bool) error {
-	flags, _, err := ValidateOperations(input.Operations, ^uint32(0))
+	flags, _, err := prepareOperations(&input.Operations, ^uint32(0))
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ func validateReplyOutput(requested Operation, op OperationResult, policy outputP
 			if err != nil {
 				return err
 			}
-			if len(data.Data) > int(requested.CopyGet.MaxBytes) {
+			if uint64(len(data.Data)) > uint64(requested.CopyGet.MaxBytes) {
 				return errors.New("COPY_GET exceeds requested size")
 			}
 		}

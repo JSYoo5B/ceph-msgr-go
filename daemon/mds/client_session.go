@@ -17,9 +17,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -152,6 +151,49 @@ type ClientSession struct {
 	link      *messenger.Link
 	// opens serializes the sends that record a reconnect selector.
 	opens sync.Mutex
+
+	formatMu         sync.Mutex
+	formatGeneration uint64
+	formats          mdsproto.ClientFormats
+	capsObserved     bool
+}
+
+// A v5 session alone does not identify the release. In particular an
+// early Reef client can send a v6 request. Prefer the actual fscrypt
+// layout when known. A v1 renewal has no bearing on either trailer.
+func (s *ClientSession) observeClientFormat(generation uint64, m message.Message) {
+	if m.Type != ceph.ClientSessionMessage && m.Type != ceph.ClientRequestMessage && m.Type != ceph.ClientCapsMessage {
+		return
+	}
+	s.formatMu.Lock()
+	defer s.formatMu.Unlock()
+	if generation < s.formatGeneration {
+		return
+	}
+	if generation != s.formatGeneration {
+		s.formatGeneration, s.formats, s.capsObserved = generation, mdsproto.ClientFormats{}, false
+	}
+	switch m.Type {
+	case ceph.ClientSessionMessage:
+		if m.Version != 1 {
+			s.formats.Session5 = m.Version == 5
+			if !s.capsObserved {
+				s.formats.Caps11 = s.formats.Session5
+			}
+		}
+	case ceph.ClientRequestMessage, ceph.ClientCapsMessage:
+		s.capsObserved = true
+		s.formats.Caps11 = m.Version == 5 || m.Version == 11
+	}
+}
+
+func (s *ClientSession) clientFormats(generation uint64) mdsproto.ClientFormats {
+	s.formatMu.Lock()
+	defer s.formatMu.Unlock()
+	if s.formatGeneration == generation {
+		return s.formats
+	}
+	return mdsproto.ClientFormats{}
 }
 
 // Identity returns the current session's identity; its slices are copies.
@@ -187,7 +229,10 @@ func (s *ClientSession) Close() error {
 // MCommand (`ceph tell mds.<name>` from a client). Every other type is raw.
 // The exported fields report what arrived: Reply and Command.Reply answer
 // on the session and generation, with the features and TID, captured at
-// receipt.
+// receipt. Version distinguishes absent fields from empty values. A 5/1
+// Session carries no CapAuths or OldestClientTID. A 5/1 Request and an
+// 11/1 Caps carry no FscryptAuth or FscryptFile. Only 13/1 Caps carries a
+// SubvolumeID. Request.HeadVersion describes the embedded head separately.
 type ClientMessage struct {
 	Generation                             uint64
 	Identity                               ClientIdentity
@@ -253,6 +298,7 @@ func (s *ClientSession) Next(ctx context.Context) (*ClientMessage, error) {
 			out.Command = &ClientCommand{Transaction: d.Transaction, FSID: c.FSID, Command: c.Command, Input: d.Data, reply: reply, transaction: d.Transaction}
 		}
 		if in := v.inbound; in != nil {
+			s.observeClientFormat(m.Generation, d)
 			out.Session, out.Reconnect, out.Reclaim, out.Request = in.Session, in.Reconnect, in.Reclaim, in.Request
 			out.Caps, out.CapRelease, out.Lease, out.Metrics = in.Caps, in.CapRelease, in.Lease, in.Metrics
 		}
@@ -261,7 +307,11 @@ func (s *ClientSession) Next(ctx context.Context) (*ClientMessage, error) {
 }
 
 // Send encodes o for the session of generation, with that session's
-// features, and queues it. Content the pinned encoder would not write for
+// features, and queues it. After Next delivers a 5/1 session message,
+// extended session replies use 5/1 and caps use 11/1. A request or caps
+// message selects the caps layout independently by its fscrypt trailer.
+// Head-only replies stay at 1/1. Supply zero for the automatic session
+// version and omit fields the selected format lacks. Content the pinned encoder would not write for
 // those features (cephmds.ErrServerMessageContent, cephmds.ErrServerMessageVersion), a frame over
 // MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
 // generation (messenger.ErrStaleGeneration), a full queue or a closed session refuse
@@ -278,7 +328,7 @@ func (s *ClientSession) Send(ctx context.Context, generation uint64, o cephmds.C
 
 func (s *ClientSession) send(ctx context.Context, generation, features uint64, o cephmds.ClientOutbound) (presence.Send, error) {
 	n := s.messenger
-	data, err := mdsproto.EncodeClientOutbound(o, features, n.options.MaxFrameSize)
+	data, err := s.clientFormats(generation).EncodeClientOutbound(o, features, n.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)
 	}

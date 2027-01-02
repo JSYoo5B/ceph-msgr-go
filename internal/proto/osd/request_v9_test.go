@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -70,7 +70,7 @@ func TestV9RequestRequiresFullFeaturesAndDoesNotRelaxEarlierProfiles(t *testing.
 	if _, err := EncodePGListRequest(pg, v9UnitFeatures, 4096); !errors.Is(err, ErrFeatures) {
 		t.Fatal("v6 PGNLS selected another encoding", err)
 	}
-	for _, edit := range []func(*RoutedRequest){func(r *RoutedRequest) { r.Shard = 0 }, func(r *RoutedRequest) { r.Shard = -2 }, func(r *RoutedRequest) { r.PG.Pool++ }, func(r *RoutedRequest) { r.MapEpoch = 0 }, func(r *RoutedRequest) { r.Locator.Hash = 0 }, func(r *RoutedRequest) { r.Object = "" }, func(r *RoutedRequest) { r.ReadSnap = SnapDir }, func(r *RoutedRequest) { r.MTimeNanoseconds = 1_000_000_000 }, func(r *RoutedRequest) {
+	for _, edit := range []func(*RoutedRequest){func(r *RoutedRequest) { r.Shard = -2 }, func(r *RoutedRequest) { r.PG.Pool++ }, func(r *RoutedRequest) { r.MapEpoch = 0 }, func(r *RoutedRequest) { r.Locator.Hash = 0 }, func(r *RoutedRequest) { r.Object = "" }, func(r *RoutedRequest) { r.ReadSnap = SnapDir }, func(r *RoutedRequest) { r.MTimeNanoseconds = 1_000_000_000 }, func(r *RoutedRequest) {
 		r.Operations = []Operation{{Code: ceph.OSDOpWrite, Length: 2, Data: []byte{1}}}
 	}} {
 		bad := r

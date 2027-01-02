@@ -9,7 +9,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -147,7 +146,7 @@ func TestSparseReadRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "sparse-read-native-request-v6-map")
+	native := nativeV6Message(t, "sparse-read-native-request-v6-map")
 	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 		t.Fatal("native sparse read request/header differs")
 	}
@@ -166,7 +165,7 @@ func TestDecodeFreshNativeSparseReadReplies(t *testing.T) {
 		length  uint64
 	}{{"populated", 0, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}, 13}, {"empty", 0, []cephosd.Extent{}, 0}, {"enoent", -2, nil, 97}, {"eacces", -13, nil, 97}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "sparse-read-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "sparse-read-native-reply-v6-"+tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

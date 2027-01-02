@@ -1,7 +1,7 @@
-// Package messenger is the msgr2.1 engine of this module: the connecting
-// handshake (Dial), the accepting one (Accept), the optionally resumable Session and the
-// lossless sessions (Lossless), with the frame transport of
-// internal/transport beneath them.
+// Package messenger implements msgr2.1 handshakes, transports and sessions.
+// Dial connects and Accept handles incoming connections. Session supports
+// optional resumption and Lossless manages persistent links. References to
+// the pinned tag in this package mean Ceph v20.2.4 unless otherwise stated.
 //
 // The package is public and supported for Ceph communication only.
 // Its shape is protocol-neutral: authentication is a plugin (Authenticator
@@ -31,8 +31,8 @@
 //
 // # Lossless sessions
 //
-// Lossless msgr2.1 sessions between peers that may both connect (MON, OSD or MDS peers), and the server side of
-// sessions only the peer connects (an MDS's CLIENT sessions). Native
+// Lossless manages sessions where either peer can connect (MON, OSD or MDS)
+// and the server side of MDS sessions initiated by clients. Native
 // policies, from ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
 // lossless_peer_reuse (not lossy, not server, standby, resetcheck), given by
 // ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers; lossless_peer (the
@@ -131,14 +131,15 @@
 // (ErrNotSent) and written ones as uncertain (*OutcomeUnknownError): the
 // peer may have received them.
 //
-// Inbound messages are kept in order, bounded in count and bytes; a
-// sequence gap is accepted. A sequence at or below in_seq (one written again after a resumption) is
-// acknowledged and not delivered twice. Overflow closes the link with
-// ErrLinkOverflow after the messages already accepted, and so does a frame
-// larger than MessageLimit, which the reader refuses before reading it
+// The inbound queue preserves order and limits both count and bytes.
+// Sequence gaps are allowed. A message at or below in_seq, such as a resend
+// after resumption, is acknowledged without a second delivery.
+// After delivering accepted messages, the link closes with ErrLinkOverflow
+// on queue overflow or a frame larger than MessageLimit. The reader
+// refuses an oversized frame before reading it
 // (native has no such bound; faulting instead would resume the session and
 // the peer would write the same unacknowledged frame again). A message that
-// LosslessConfig.Decode refuses is neither acknowledged nor delivered and
+// LosslessConfig.DecodeSession refuses is neither acknowledged nor delivered and
 // closes the link with ErrLinkMessageRefused (native faults the
 // connection instead, and its peer would write the same message again).
 // Messages received before a reset stay deliverable with their generation
@@ -189,8 +190,9 @@
 // transcript and in over the sent one, COMPRESSION_REQUEST in and
 // COMPRESSION_DONE out when the peer banner offers compression,
 // CLIENT_IDENT in and SERVER_IDENT out for new sessions.
-// A lossless peer can instead send SESSION_RECONNECT to resume. Every byte from the banners through
-// AUTH_DONE is recorded, within 1 MiB per direction, for the signatures.
+// A lossless peer can instead send SESSION_RECONNECT to resume.
+// The signatures cover every byte from the banners through AUTH_DONE,
+// recorded within 1 MiB per direction.
 //
 // Refusals: a method other than the verifier's or a peer offering no mode
 // this acceptor allows gets AUTH_BAD_METHOD with -EOPNOTSUPP, a verifier's

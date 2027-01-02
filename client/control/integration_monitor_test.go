@@ -4,22 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephRepeatedMonitorRecoveryIntegration checks valid responses across
@@ -31,7 +30,7 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 	if controlDir == "" {
 		t.Skip("MON restart requires the disposable fixture")
 	}
-	baseline := runtime.NumGoroutine()
+	baseline := cleanuptest.Workers()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, err := control.Dial(ctx, controltest.NativeOptions(t))
@@ -86,7 +85,7 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 		endpoint := old.RemoteAddr().String()
 		client.Of(c).Mu.Unlock()
 		_, role, err := testcluster.SplitPeer(endpoint)
-		name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
+		name := fixtureMonitorName(role)
 		if err != nil || name == "" {
 			t.Errorf("unexpected fixture MON endpoint: %s", endpoint)
 			break
@@ -117,7 +116,5 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 	if calls.Load() == 0 {
 		t.Error("no concurrent MON requests completed")
 	}
-	if after := runtime.NumGoroutine(); after > baseline+4 {
-		t.Errorf("workers remain after repeated MON recovery: before=%d after=%d", baseline, after)
-	}
+	cleanuptest.CheckWorkers(t, baseline)
 }

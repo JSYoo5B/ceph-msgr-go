@@ -4,11 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"net"
 	"os"
 	"strconv"
@@ -17,6 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -73,7 +73,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 		for {
 			result, err := observer.MgrCommand(configCtx, ceph.Command{JSON: encoded})
 			var server *ceph.CommandError
-			if errors.As(err, &server) && server.Code == -2 && result.Code == -2 {
+			if errors.As(err, &server) && server.Code == -cephENOENT && result.Code == -cephENOENT {
 				// The active MGR can be ready before mon.a's configuration
 				// report arrives. Retry only this known read-only absence.
 				select {

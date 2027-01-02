@@ -3,21 +3,26 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
+	synctest.Test(t, testOSDConcurrentClientCloseWaitsForHandshakeCleanup)
+}
+
+func testOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	options := controltest.Options(t, 20, [16]byte{1})
@@ -26,7 +31,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	held := &clienttest.DetachedCleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
+	held := &clienttest.CleanupConn{Detached: true, Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -80,13 +85,14 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	go func() { first <- c.Close() }()
 	clienttest.AwaitCleanup(t, ctx, held.Closing)
 	go func() { second <- c.Close() }()
+	synctest.Wait()
 	returned := make(map[<-chan error]bool)
 	for _, done := range []<-chan error{first, second} {
 		select {
 		case err := <-done:
 			returned[done] = true
 			t.Error("Client.Close returned before OSD handshake cleanup", err)
-		case <-time.After(20 * time.Millisecond):
+		default:
 		}
 	}
 	select {

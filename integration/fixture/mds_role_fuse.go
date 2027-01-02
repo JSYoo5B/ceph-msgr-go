@@ -105,6 +105,8 @@ type mdsRoleFuseScope struct {
 	// out is the control directory, where finish keeps the client logs.
 	out      string
 	helper   testcontainers.Container
+	ready    bool
+	helperID string
 	mounted  map[int]bool
 	started  map[int]bool
 	finished bool
@@ -265,6 +267,9 @@ func readFuseOutput(ctx context.Context, helper testcontainers.Container, bound 
 // mdsRoleFuseHelper starts the helper on first use.
 func (c *fixtureCluster) mdsRoleFuseHelper(ctx context.Context, s *mdsRoleFuseScope) error {
 	if s.helper != nil {
+		if !s.ready {
+			return errors.New("previous ceph-fuse helper preparation failed")
+		}
 		return nil
 	}
 	target, err := c.cluster.ClientContainer(ctx)
@@ -298,7 +303,7 @@ func (c *fixtureCluster) mdsRoleFuseHelper(ctx context.Context, s *mdsRoleFuseSc
 	}
 	// The multiplexed stream carries the tar archive on stdout; tar writes
 	// nothing to stderr on success.
-	ctr, err := testcontainers.Run(ctx, c.profile.image,
+	ctr, err := testcontainers.Run(ctx, c.profile.roleRelease(oracleCeph).Image,
 		testcontainers.WithEntrypoint("sleep"),
 		testcontainers.WithCmd("infinity"),
 		testcontainers.WithLabels(map[string]string{mdsRoleFuseLabel: "true", "ceph-msgr-go.integration": "true"}),
@@ -314,6 +319,7 @@ func (c *fixtureCluster) mdsRoleFuseHelper(ctx context.Context, s *mdsRoleFuseSc
 		}))
 	if ctr != nil {
 		s.helper = ctr
+		s.helperID = ctr.GetContainerID()
 	}
 	if err != nil {
 		return fmt.Errorf("start the ceph-fuse helper: %w", err)
@@ -324,6 +330,7 @@ func (c *fixtureCluster) mdsRoleFuseHelper(ctx context.Context, s *mdsRoleFuseSc
 	if code, output, err := mdsRoleFuseExec(ctx, ctr, time.Minute, "sh", "-c", `mkdir -p /etc/ceph /var/log/ceph && tar -C /etc/ceph -xf /run/etc-ceph.tar && rm /run/etc-ceph.tar && test -c /dev/fuse`); err != nil || code != 0 {
 		return fmt.Errorf("prepare the ceph-fuse helper: exit %d %v %s", code, err, bytes.TrimSpace([]byte(output)))
 	}
+	s.ready = true
 	return nil
 }
 
@@ -388,7 +395,7 @@ func (c *fixtureCluster) mdsRoleFuseFinish(ctx context.Context) (int, error) {
 	if s == nil || s.finished {
 		return 0, nil
 	}
-	s.finished = true
+	s.ready = false
 	var problems []string
 	if s.helper != nil {
 		for n := 1; n <= mdsRoleFuseInstances; n++ {
@@ -409,7 +416,7 @@ func (c *fixtureCluster) mdsRoleFuseFinish(ctx context.Context) (int, error) {
 			problems = append(problems, "remove the ceph-fuse helper: "+err.Error())
 		}
 	}
-	remaining, err := mdsRoleFuseHelpers(ctx)
+	remaining, err := mdsRoleFuseHelpers(ctx, s.helperID)
 	if err != nil {
 		problems = append(problems, "list the ceph-fuse helpers: "+err.Error())
 	} else if remaining != 0 {
@@ -418,18 +425,22 @@ func (c *fixtureCluster) mdsRoleFuseFinish(ctx context.Context) (int, error) {
 	if len(problems) != 0 {
 		return remaining, errors.New(strings.Join(problems, "; "))
 	}
+	s.finished = true
 	return remaining, nil
 }
 
 // mdsRoleFuseHelpers counts the containers, running or not, that carry the
-// helper label.
-func mdsRoleFuseHelpers(ctx context.Context) (int, error) {
+// helper label and belong to this run.
+func mdsRoleFuseHelpers(ctx context.Context, id string) (int, error) {
+	if id == "" {
+		return 0, nil
+	}
 	docker, err := testcontainers.NewDockerClientWithOpts(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = docker.Close() }()
-	listed, err := docker.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", mdsRoleFuseLabel)})
+	listed, err := docker.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", mdsRoleFuseLabel).Add("id", id)})
 	if err != nil {
 		return 0, err
 	}

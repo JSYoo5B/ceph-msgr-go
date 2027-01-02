@@ -8,7 +8,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -49,7 +48,8 @@ const (
 	CopyFromIgnoreCache   uint8 = 4
 	CopyFromMapSnapClone  uint8 = 8
 
-	// Both flags are refused on client requests. Only the daemon can set FLUSH. FLUSH makes the source read skip maybe_await_blocked_head and
+	// Client requests cannot set FLUSH or RWORDERED. A daemon's FLUSH
+	// makes the source read skip maybe_await_blocked_head and
 	// the object's read/write lock when the source PG has a cache flush of
 	// that object in progress, and answers -EINVAL otherwise (do_op); it is
 	// the cache tier's own flush path, never a client copy. RWORDERED orders
@@ -267,13 +267,8 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	return FlagWrite, size, nil
 }
 
-func copyFromLocatorBytes(loc cephosd.Locator) uint64 {
-	// struct header 6 + pool 8 + preferred 4 + key/namespace prefixes 8 + hash 8.
-	return 6 + 8 + 4 + 4 + uint64(len(loc.Key)) + 4 + uint64(len(loc.Namespace)) + 8
-}
-
 func copyFromDataBytes(op Operation) uint64 {
-	n := 4 + uint64(len(op.CopyFrom.Object)) + copyFromLocatorBytes(op.CopyFrom.Locator)
+	n := 4 + uint64(len(op.CopyFrom.Object)) + locatorWireSize(op.CopyFrom.Locator)
 	if copyFromTruncates(op.CopyFrom) {
 		n += 12
 	}

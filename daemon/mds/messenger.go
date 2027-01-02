@@ -11,13 +11,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -330,7 +329,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxQueuedBytes: options.MaxQueuedBytes, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		Policy: messenger.PeerNoReset, Decode: decodeMDSPeer(options.MaxFrameSize),
+		Policy: messenger.PeerNoReset, DecodeSession: decodeMDSPeer(options.MaxFrameSize),
 	})
 	if err != nil {
 		return fail(err)
@@ -366,7 +365,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, func(id uint64) (cephx.Key, bool) { return d.RotatingKey(id) }),
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.NextGlobalSeq, CheckIdentity: mdsCheckIdentity,
-		Lossless: peerLinks, MoreLossless: []*messenger.Lossless{clients},
+		Lossless: []*messenger.Lossless{peerLinks, clients},
 	}
 	if !m.messenger.CompareAndSwap(nil, n) {
 		n.cancel()
@@ -686,7 +685,7 @@ func checkPeerAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
 	if !slices.ContainsFunc(addresses, func(a ceph.Address) bool {
-		return a.Type == 2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
+		return a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
 	}) {
 		return errors.New("ceph: an MDS address vector needs a msgr2 address with a specific IP and a nonzero port")
 	}

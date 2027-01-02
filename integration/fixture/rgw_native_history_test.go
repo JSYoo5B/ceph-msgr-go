@@ -119,7 +119,7 @@ def native(argv,**kwargs):
     return types.SimpleNamespace(returncode=0,stdout=json.dumps(value).encode())
 subprocess.run=native
 `
-	command := exec.Command("python3", "-c", setup+rgwNativeGatewayInspector)
+	command := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", setup+rgwNativeGatewayInspector)
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("process-owned messenger inspector: %v: %s", err, output)

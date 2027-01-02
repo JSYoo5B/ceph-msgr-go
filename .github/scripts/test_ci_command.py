@@ -522,7 +522,7 @@ class Refusal(Case):
 
     def test_a_command_is_taken_whole_or_not_at_all(self):
         self.refused("/ci require rgw\n/ci require TestNothing*", "no test matches")
-        self.refused("/ci require rbd on 20.2.4 18.2.6", "the tests run on Ceph 20.2.6, 20.2.4, 21.2.2, 19.2.8, 18.2.7, 17.2.8 and later patches of these releases, not on '18.2.6'")
+        self.refused("/ci require rbd on 20.2.4 18.2.6", "the tests run on Ceph 17.2.8, 18.2.7, 19.2.8, 20.2.4, 21.2.2 and later patches of these releases, not on '18.2.6'")
 
     def test_only_a_later_published_patch_is_taken(self):
         with registry("18.2.6", "19.2.7", "19.2.9", "20.2.3"):
@@ -539,52 +539,52 @@ class Refusal(Case):
 
     def test_without_the_registry_the_pinned_patches_still_run(self):
         with registry(error="timed out"):
-            self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read (timed out)")
+            self.refused("/ci require rgw on 19.2.10", "the Ceph registry could not be read (timed out)")
             self.assertEqual(self.say("/ci require rbd on all"), ["ci require: rbd on " + release for release in ci.tests.RELEASES])
 
     def test_a_malformed_registry_page_is_answered(self):
         for page in MALFORMED:
             with self.subTest(page), registry_page(page):
-                self.refused("/ci require rgw on 19.2.9", "the Ceph registry could not be read")
+                self.refused("/ci require rgw on 19.2.10", "the Ceph registry could not be read")
                 self.assertEqual(self.github.state(), "success")
 
     def test_a_registry_that_fails_later_starts_nothing_and_blocks(self):
-        with registry("19.2.9"):
-            self.say("/ci require rgw on 19.2.9", waits=True)
+        with registry("19.2.10"):
+            self.say("/ci require rgw on 19.2.10", waits=True)
         with registry(error="timed out"), self.assertRaisesRegex(SystemExit, "could not be read"):
             self.turn(self.run_id)
-        self.assertEqual(self.github.state("ci require: rgw on 19.2.9"), "error")
+        self.assertEqual(self.github.state("ci require: rgw on 19.2.10"), "error")
         self.assertEqual(self.github.state(), "failure")
         with registry(error="timed out"):
-            self.say("/ci drop rgw on 19.2.9")
+            self.say("/ci drop rgw on 19.2.10")
         self.assertEqual(self.github.state(), "success")
 
     def test_go_checks_are_selectable_without_cpp_clients(self):
         self.assertTrue(self.say("/ci require TestCephOSDSparseReadIntegration on all"))
 
     def test_an_area_that_the_release_does_not_run_is_refused(self):
-        self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
+        self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.8": ("mon", "mgr", "mds", "rbd")}))
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
-        for body in ("/ci require osd on 18.2.7", "/ci run osd on 18.2.7", "/ci require rbd osd on 18.2.7",
-                     "/ci require rbd on 18.2.7\n/ci run osd on all"):
+        for body in ("/ci require osd on 18.2.8", "/ci run osd on 18.2.8", "/ci require rbd osd on 18.2.8",
+                     "/ci require rbd on 18.2.8\n/ci run osd on all"):
             with self.subTest(body):
-                self.refused(body, "osd needs osd, and 18.2.7 runs only mon, mgr, mds, rbd")
-        self.refused("/ci require TestCephOSDIOIntegration on 18.2.7", "18.2.7 runs only mon, mgr, mds, rbd")
-        self.refused("/ci require TestCeph*DWrit*eIntegration on 18.2.7", "needs osd, and 18.2.7 runs only mon, mgr, mds, rbd")
+                self.refused(body, "osd needs osd, and 18.2.8 runs only mon, mgr, mds, rbd")
+        self.refused("/ci require TestCephOSDIOIntegration on 18.2.8", "18.2.8 runs only mon, mgr, mds, rbd")
+        self.refused("/ci require TestCeph*DWrit*eIntegration on 18.2.8", "needs osd, and 18.2.8 runs only mon, mgr, mds, rbd")
         self.assertEqual(self.say("/ci require osd on 20.2.6 21.2.2"), ["ci require: osd on 20.2.6", "ci require: osd on 21.2.2"])
 
     def test_a_selection_that_reef_does_not_run_is_refused_also_on_all(self):
-        self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
+        self.enterContext(mock.patch.dict(ci.tests.RELEASES, {"18.2.8": ("mon", "mgr", "mds", "rbd")}))
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
-        for body in ("/ci require rgw on 18.2.7", "/ci run rgw on all", "/ci require rbd rgw on all", "/ci require rbd on all\n/ci run rgw on 18.2.7"):
+        for body in ("/ci require rgw on 18.2.8", "/ci run rgw on all", "/ci require rbd rgw on all", "/ci require rbd on all\n/ci run rgw on 18.2.8"):
             with self.subTest(body):
-                self.refused(body, "rgw needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd")
-        for body in ("/ci run smoke on 18.2.7", "/ci require smoke on all"):
-            with self.subTest(body), mock.patch.dict(ci.tests.RELEASES, {"18.2.7": ("rbd",)}):  # without a smoke test
-                self.refused(body, "smoke has no test that runs on 18.2.7")
-        self.refused("/ci require TestCephRBDCloneIntegration on 18.2.7", "needs a later release than 18.2.7 for TestCephRBDCloneIntegration")
-        self.assertEqual(self.say("/ci require rbd mon on 18.2.7"), ["ci require: rbd on 18.2.7", "ci require: mon on 18.2.7"])
-        self.assertEqual(self.say("/ci require mds rbd on 18.2.7"), ["ci require: mds on 18.2.7", "ci require: rbd on 18.2.7"])
+                self.refused(body, "rgw needs rgw, and 18.2.8 runs only mon, mgr, mds, rbd")
+        for body in ("/ci run smoke on 18.2.8", "/ci require smoke on all"):
+            with self.subTest(body), mock.patch.dict(ci.tests.RELEASES, {"18.2.8": ("rbd",)}):  # without a smoke test
+                self.refused(body, "smoke has no test that runs on 18.2.8")
+        self.refused("/ci require TestCephRBDCloneIntegration on 18.2.8", "needs a later release than 18.2.8 for TestCephRBDCloneIntegration")
+        self.assertEqual(self.say("/ci require rbd mon on 18.2.8"), ["ci require: rbd on 18.2.8", "ci require: mon on 18.2.8"])
+        self.assertEqual(self.say("/ci require mds rbd on 18.2.8"), ["ci require: mds on 18.2.8", "ci require: rbd on 18.2.8"])
 
     def test_quincy_takes_the_tests_of_its_areas_and_no_others(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
@@ -599,11 +599,11 @@ class Refusal(Case):
     def test_a_test_that_starts_with_a_later_release_is_refused(self):
         self.enterContext(mock.patch.object(ci.tests, "find_cases", return_value=ci.tests.find_cases()))
         for test in ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration", "TestCephMgrDaemonControlIntegration"):
-            for body in ("/ci require %s on 19.2.8", "/ci run %s on all", "/ci require rbd %s on 19.2.8", "/ci require rgw on 19.2.8\n/ci run %s on 20.2.6 19.2.8"):
+            for body in ("/ci require %s on 19.2.9", "/ci run %s on all", "/ci require rbd %s on 19.2.9", "/ci require rgw on 19.2.9\n/ci run %s on 20.2.6 19.2.9"):
                 with self.subTest(body % test):
-                    self.refused(body % test, test + " needs a later release than 19.2.8")
-        self.refused("/ci require TestCephRBD* on 19.2.8", "needs a later release than 19.2.8 for TestCephRBDGroupSnapshotIntegration, TestCephRBDMigration")
-        self.assertEqual(self.say("/ci require mon osd on 19.2.8"), ["ci require: mon on 19.2.8", "ci require: osd on 19.2.8"])
+                    self.refused(body % test, test + " needs a later release than 19.2.9")
+        self.refused("/ci require TestCephRBD* on 19.2.9", "needs a later release than 19.2.9 for TestCephRBDGroupSnapshotIntegration, TestCephRBDMigration")
+        self.assertEqual(self.say("/ci require mon osd on 19.2.9"), ["ci require: mon on 19.2.9", "ci require: osd on 19.2.9"])
 
     def test_unknown_people_and_forks_get_no_run(self):
         self.refused("/ci require rgw", "only collaborators", association="CONTRIBUTOR")
@@ -711,7 +711,7 @@ class Commands(Case):
                 ci.main(["start", "--head-directory", str(ci.tests.ROOT), "--output", "plan.json"])
         self.assertEqual([(job["title"], job["cases"]) for job in self.outputs["plan"]],
                          [("TestCephMapWaitI* on 20.2.4 / mon (secure)", [name for name, case in sorted(ci.tests.find_cases()[0].items())
-                                                             if case.test == "TestCephMapWaitIntegration"])])
+                                                             if case.test == "TestCephMapWaitIntegration" and case.runs_on("20.2.4")])])
         self.assertEqual(self.outputs["sha"], OLD)
 
 

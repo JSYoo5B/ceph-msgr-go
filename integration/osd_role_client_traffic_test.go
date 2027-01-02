@@ -17,16 +17,14 @@ import (
 	"testing"
 	"time"
 
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )

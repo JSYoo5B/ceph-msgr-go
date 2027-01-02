@@ -119,6 +119,10 @@ type rbdMirrorMonSession struct {
 }
 
 type rbdMirrorFixtureReceipt struct {
+	OracleVersion    string `json:"oracle_version"`
+	DaemonVersion    string `json:"mirror_version"`
+	DestinationImage string `json:"destination_image"`
+
 	Schema       int    `json:"schema_version"`
 	Selector     string `json:"selector"`
 	Phase        string `json:"phase"`
@@ -349,8 +353,25 @@ func (s *rbdMirrorScope) save() error {
 
 // rbdMirrorPhases are the checkpoint's phases starting with start, each admitted
 // once and only after the one before it completed without error.
-var rbdMirrorPhases = []string{"start", "cut", "restore", "group-snapshot", "journal-group-snapshot", "journal-cut", "journal-restore", "migration-prepare",
-	"migration-execute", "migration-commit"}
+type mirrorStep struct {
+	name  string
+	bound time.Duration
+	run   func(*fixtureCluster, context.Context, *rbdMirrorScope) error
+}
+
+var rbdMirrorPhases = []mirrorStep{
+	{"start", 10 * time.Minute, (*fixtureCluster).rbdMirrorStart},
+	{"cut", 3 * time.Minute, (*fixtureCluster).rbdMirrorCut},
+	{"restore", 6 * time.Minute, (*fixtureCluster).rbdMirrorRestore},
+	{"group-snapshot", 4 * time.Minute, (*fixtureCluster).rbdMirrorGroupSnapshot},
+	{"journal-group-snapshot", 8 * time.Minute, (*fixtureCluster).rbdMirrorJournalGroupSnapshot},
+	{"journal-cut", 3 * time.Minute, (*fixtureCluster).rbdMirrorJournalCut},
+	{"journal-restore", 6 * time.Minute, (*fixtureCluster).rbdMirrorJournalRestore},
+	{"migration-prepare", 9 * time.Minute, (*fixtureCluster).rbdMirrorMigrationPrepare},
+	{"migration-execute", 3 * time.Minute, (*fixtureCluster).rbdMirrorMigrationExecute},
+	{"migration-commit", 5 * time.Minute, (*fixtureCluster).rbdMirrorMigrationCommit},
+	{"finish", 3 * time.Minute, func(_ *fixtureCluster, ctx context.Context, s *rbdMirrorScope) error { return s.finish(ctx) }},
+}
 
 // controlRBDMirrorRequest serves "rbd-mirror <phase|finish>", the phases of
 // rbdMirrorPhases strictly in that order and once each.
@@ -369,13 +390,14 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 	// finish is admitted once after any earlier phase, so that a failed
 	// checkpoint still releases its owned resources.
 	var admitted bool
-	switch at := slices.Index(rbdMirrorPhases, fields[1]); {
+	at := slices.IndexFunc(rbdMirrorPhases, func(step mirrorStep) bool { return step.name == fields[1] })
+	switch {
 	case fields[1] == "finish":
 		admitted = c.rbdMirror != nil && !c.rbdMirror.finished
 	case at == 0:
 		admitted = c.rbdMirror == nil
 	case at > 0:
-		admitted = c.rbdMirror != nil && phase == rbdMirrorPhases[at-1] && c.rbdMirror.receipt.Error == ""
+		admitted = c.rbdMirror != nil && phase == rbdMirrorPhases[at-1].name && c.rbdMirror.receipt.Error == ""
 	default:
 		return errors.New("invalid RBD mirror checkpoint action")
 	}
@@ -386,35 +408,10 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		c.rbdMirror = &rbdMirrorScope{out: out}
 	}
 	s := c.rbdMirror
-	bounds := map[string]time.Duration{"start": 10 * time.Minute, "cut": 3 * time.Minute, "restore": 6 * time.Minute, "group-snapshot": 4 * time.Minute,
-		"journal-group-snapshot": 8 * time.Minute, "journal-cut": 3 * time.Minute, "journal-restore": 6 * time.Minute, "migration-prepare": 9 * time.Minute,
-		"migration-execute": 3 * time.Minute, "migration-commit": 5 * time.Minute, "finish": 3 * time.Minute}
-	actionCtx, stop := context.WithTimeout(ctx, bounds[fields[1]])
+	step := rbdMirrorPhases[at]
+	actionCtx, stop := context.WithTimeout(ctx, step.bound)
 	defer stop()
-	switch fields[1] {
-	case "start":
-		err = c.rbdMirrorStart(actionCtx, s)
-	case "cut":
-		err = c.rbdMirrorCut(actionCtx, s)
-	case "restore":
-		err = c.rbdMirrorRestore(actionCtx, s)
-	case "group-snapshot":
-		err = c.rbdMirrorGroupSnapshot(actionCtx, s)
-	case "journal-group-snapshot":
-		err = c.rbdMirrorJournalGroupSnapshot(actionCtx, s)
-	case "journal-cut":
-		err = c.rbdMirrorJournalCut(actionCtx, s)
-	case "journal-restore":
-		err = c.rbdMirrorJournalRestore(actionCtx, s)
-	case "migration-prepare":
-		err = c.rbdMirrorMigrationPrepare(actionCtx, s)
-	case "migration-execute":
-		err = c.rbdMirrorMigrationExecute(actionCtx, s)
-	case "migration-commit":
-		err = c.rbdMirrorMigrationCommit(actionCtx, s)
-	case "finish":
-		err = s.finish(actionCtx)
-	}
+	err = step.run(c, actionCtx, s)
 	if err == nil {
 		s.receipt.Phase = fields[1]
 	} else if s.receipt.Error == "" {
@@ -471,6 +468,15 @@ func (c *fixtureCluster) rbdMirrorStart(ctx context.Context, s *rbdMirrorScope) 
 	}
 	r.Source.Monitors, r.Source.Managers = len(monitors), len(managers)
 
+	if err := c.startMirrorDestination(ctx, s); err != nil {
+		return fmt.Errorf("prepare destination: %w", err)
+	}
+	return c.seedMirrorImage(ctx, s)
+}
+
+func (c *fixtureCluster) startMirrorDestination(ctx context.Context, s *rbdMirrorScope) error {
+	p, r := c.profile, &s.receipt
+	var err error
 	// The destination mirrors the source's authentication and Messenger
 	// policy with one MON, MGR and BlueStore OSD.
 	mode := ceph.MessengerSecure
@@ -478,7 +484,8 @@ func (c *fixtureCluster) rbdMirrorStart(ctx context.Context, s *rbdMirrorScope) 
 		mode = ceph.MessengerCRC
 	}
 	policy := ceph.MessengerPolicy{Monitors: []ceph.MessengerConnectionMode{mode}, Managers: []ceph.MessengerConnectionMode{mode}, OSDs: []ceph.MessengerConnectionMode{mode}}
-	s.destination, err = ceph.Run(ctx, p.image, ceph.WithStartupTimeout(fixtureStartupTimeout),
+	dest := p.roleRelease(destinationCeph)
+	s.destination, err = ceph.Run(ctx, dest.Image, ceph.WithStartupTimeout(fixtureStartupTimeout),
 		ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CephxCipher(p.keyType), ServiceCipher: ceph.CephxCipher(p.serviceCipher)}),
 		ceph.WithClusterConfig(ceph.ClusterConfig{}.WithMonitorCount(1).WithManagerCount(1).WithOSDCount(1).WithPoolDefaults(1, 1)),
 		ceph.WithOSDStorage(ceph.OSDStorage{}.WithObjectStore(ceph.OSDBlueStore)),
@@ -491,6 +498,13 @@ func (c *fixtureCluster) rbdMirrorStart(ctx context.Context, s *rbdMirrorScope) 
 		return err
 	}
 	r.Destination.Network, r.Destination.Version = destinationFacts.NetworkName, destinationFacts.CephVersion
+	osds, err := s.destination.OSDs(ctx)
+	if err != nil || len(osds) != 1 {
+		return fmt.Errorf("destination has %d OSDs: %v", len(osds), err)
+	}
+	if version, err := osds[0].Version(ctx); err != nil || version != dest.Version {
+		return fmt.Errorf("destination OSD reports %q, want %s: %v", version, dest.Version, err)
+	}
 	destinationStatus, err := observe(s.destination).Status(ctx)
 	if err != nil {
 		return err
@@ -541,6 +555,15 @@ func (c *fixtureCluster) rbdMirrorStart(ctx context.Context, s *rbdMirrorScope) 
 		return fmt.Errorf("RBD mirror owns %d daemons, want 1", len(daemons))
 	}
 	s.daemon = daemons[0]
+	r.DaemonVersion, err = socketVersion(ctx, s.daemon, "/tmp/rbd-mirror.asok", dest)
+	if err != nil {
+		return err
+	}
+	if r.Destination.Version != dest.Version {
+		return fmt.Errorf("mirror site %s, want %s", r.Destination.Version, dest.Version)
+	}
+	r.OracleVersion = p.roleRelease(oracleCeph).Version
+	r.DestinationImage = dest.Image
 	r.Mirror.Daemon, r.Mirror.DaemonClient = s.daemon.DaemonName, s.daemon.ClientName
 	inspected, err := s.daemon.Inspect(ctx)
 	if err != nil {
@@ -557,6 +580,12 @@ func (c *fixtureCluster) rbdMirrorStart(ctx context.Context, s *rbdMirrorScope) 
 	s.peer = endpoint.IPAddress
 	r.Mirror.DaemonAddress = s.peer.String()
 
+	return nil
+}
+
+func (c *fixtureCluster) seedMirrorImage(ctx context.Context, s *rbdMirrorScope) error {
+	r := &s.receipt
+	var err error
 	before := rbdMirrorPayload(rbdMirrorImageSize, rbdMirrorSeedBefore)
 	r.Initial.Bytes = len(before)
 	if err := c.CopyToContainer(ctx, before, "/tmp/rbd-mirror-seed", 0o600); err != nil {
@@ -826,7 +855,7 @@ func (c *fixtureCluster) rbdMirrorJournalGroupSnapshot(ctx context.Context, s *r
 	poll := func(bound time.Duration, done func() bool) error {
 		bounded, stop := context.WithTimeout(ctx, bound)
 		defer stop()
-		for {
+		return pollUntil(bounded, 2*time.Second, "destination snapshot replay", func(last *pollEvidence) (bool, error) {
 			g.Polls++
 			stdout, stderr, err := s.destinationShell(bounded, "rbd snap ls --all --format json "+spec)
 			if err == nil {
@@ -836,14 +865,9 @@ func (c *fixtureCluster) rbdMirrorJournalGroupSnapshot(ctx context.Context, s *r
 			if err == nil {
 				g.State, g.Description, g.EntriesBehind, err = s.journalStatus(bounded, spec)
 			}
-			if err == nil && g.State == "up+replaying" && g.EntriesBehind != nil && *g.EntriesBehind == 0 && done() {
-				return nil
-			}
-			last := err
-			if err := sleepContext(bounded, 2*time.Second); err != nil {
-				return errors.Join(err, last)
-			}
-		}
+			last.record(fmt.Sprintf("%s %s snapshots=%d", g.State, g.Description, len(g.DestinationSnapshots)), err)
+			return err == nil && g.State == "up+replaying" && g.EntriesBehind != nil && *g.EntriesBehind == 0 && done(), nil
+		})
 	}
 	// The destination bootstraps the image and replays the writes first.
 	if err := poll(rbdMirrorSyncBound, func() bool { return true }); err != nil {
@@ -960,7 +984,9 @@ func (s *rbdMirrorScope) journalStatus(ctx context.Context, spec string) (string
 		EntriesBehind *int64 `json:"entries_behind_primary"`
 	}
 	if _, detail, ok := strings.Cut(status.Description, ", "); ok {
-		_ = json.Unmarshal([]byte(detail), &progress)
+		if err := json.Unmarshal([]byte(detail), &progress); err != nil {
+			return status.State, status.Description, nil, fmt.Errorf("decode journal progress %.256q: %w", detail, err)
+		}
 	}
 	return status.State, status.Description, progress.EntriesBehind, nil
 }
@@ -1021,6 +1047,10 @@ func (s *rbdMirrorScope) teardown(ctx context.Context, phases []rbdMirrorPhase, 
 	}
 	r := &s.receipt
 	r.Cleanup.Attempted = true
+	if len(phases) == 0 && len(daemons) == 0 && len(s.owned) == 0 && r.Destination.Network == "" && s.destination == nil && s.mirror == nil {
+		s.finished, r.Cleanup.Confirmed = true, true
+		return nil
+	}
 	if s.issued == nil {
 		s.issued = map[string]bool{}
 	}
@@ -1075,12 +1105,12 @@ func (s *rbdMirrorScope) teardown(ctx context.Context, phases []rbdMirrorPhase, 
 	r.Cleanup.Containers = len(s.owned)
 	for id := range s.owned {
 		if _, err := engine.ContainerInspect(ctx, id, client.ContainerInspectOptions{}); !errdefs.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("owned container removal not independently confirmed: %v", err))
+			errs = append(errs, removalFailure("owned container", id, err))
 		}
 	}
 	if network != "" {
 		if _, err := engine.NetworkInspect(ctx, network, client.NetworkInspectOptions{}); !errdefs.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("destination network removal not independently confirmed: %v", err))
+			errs = append(errs, removalFailure("destination network", network, err))
 		} else {
 			r.Cleanup.Network = true
 		}
@@ -1162,20 +1192,17 @@ func (s *rbdMirrorScope) waitDestination(ctx context.Context, want string) (stri
 func (s *rbdMirrorScope) waitDestinationOf(ctx context.Context, image, want string) (string, error) {
 	ctx, stop := context.WithTimeout(ctx, rbdMirrorSyncBound)
 	defer stop()
-	var last error
-	for {
+	var digest string
+	err := pollUntil(ctx, 2*time.Second, "destination digest, want "+want, func(last *pollEvidence) (bool, error) {
 		got, err := s.destinationDigestOf(ctx, image)
+		last.record(got, err)
 		if err == nil && got == want {
-			return got, nil
+			digest = got
+			return true, nil
 		}
-		if err == nil {
-			err = fmt.Errorf("destination digest %s, want %s", got, want)
-		}
-		last = err
-		if err := sleepContext(ctx, 2*time.Second); err != nil {
-			return "", errors.Join(err, last)
-		}
-	}
+		return false, nil
+	})
+	return digest, err
 }
 
 func (s *rbdMirrorScope) progress(ctx context.Context) (rbdMirrorProgress, error) {
@@ -1199,22 +1226,16 @@ func parseRBDMirrorProgress(state, description string) (rbdMirrorProgress, error
 func (s *rbdMirrorScope) waitProgress(ctx context.Context, done func(rbdMirrorProgress) bool) (rbdMirrorProgress, error) {
 	ctx, stop := context.WithTimeout(ctx, time.Minute)
 	defer stop()
-	var last rbdMirrorProgress
-	var lastErr error
-	for {
-		progress, err := s.progress(ctx)
+	var progress rbdMirrorProgress
+	err := pollUntil(ctx, time.Second, "mirror progress", func(last *pollEvidence) (bool, error) {
+		got, err := s.progress(ctx)
+		last.record(got, err)
 		if err == nil {
-			last = progress
-			if done(progress) {
-				return progress, nil
-			}
-		} else {
-			lastErr = err
+			progress = got
 		}
-		if err := sleepContext(ctx, time.Second); err != nil {
-			return last, errors.Join(err, lastErr)
-		}
-	}
+		return err == nil && done(got), nil
+	})
+	return progress, err
 }
 
 // rbdMirrorSessions reads the source OSD's public ("client") messenger
@@ -1388,8 +1409,8 @@ func parseRBDMirrorMonSessions(monitor string, raw []byte, peer netip.Addr) ([]r
 				Addr string `json:"addr"`
 			} `json:"socket_addr"`
 		}
-		if json.Unmarshal(entry, &session) != nil {
-			continue
+		if err := json.Unmarshal(entry, &session); err != nil {
+			return nil, fmt.Errorf("MON %s session: %w", monitor, err)
 		}
 		addrs := []string{session.Socket.Addr}
 		for _, addr := range session.Addrs.Addrvec {
@@ -1466,55 +1487,6 @@ func rbdMirrorDiff(size, offset int, data []byte) []byte {
 	diff = binary.LittleEndian.AppendUint64(diff, uint64(len(data)))
 	diff = append(diff, data...)
 	return append(diff, 'e')
-}
-
-// sampleWindow calls sample on a schedule of one call per every from its
-// start, the duration of a call not added to the interval, and once more when
-// window has elapsed. It goes on until a sample begun at or after the end of
-// window has returned and minimum samples were taken: a status query that
-// takes seconds while a fault holds thins the schedule (one cut window once
-// took 3 samples in 32.6 s), and a sample past its scheduled start follows at
-// once. It returns the seconds from the
-// first sample's start to the last sample's end.
-func sampleWindow(ctx context.Context, window, every time.Duration, minimum int, sample func() error) (float64, error) {
-	if window <= 0 || every <= 0 || minimum < 1 {
-		return 0, errors.New("invalid sampling window")
-	}
-	started := time.Now()
-	for taken := 1; ; taken++ {
-		begun := time.Since(started)
-		if err := sample(); err != nil {
-			return 0, err
-		}
-		elapsed := time.Since(started)
-		// Only a sample begun once window has elapsed observes the end of
-		// the window: one that straddles it began inside the window.
-		if begun >= window && taken >= minimum {
-			return elapsed.Seconds(), nil
-		}
-		next := time.Duration(taken)*every - elapsed
-		if begun < window {
-			next = min(next, window-elapsed)
-		}
-		if next > 0 {
-			if err := sleepContext(ctx, next); err != nil {
-				return 0, err
-			}
-		} else if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-	}
-}
-
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }
 
 // saveMetadata collects these public receipts of this

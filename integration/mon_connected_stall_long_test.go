@@ -3,15 +3,15 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The MON a client is connected to freezes (docker pause) after admission.
@@ -30,11 +30,7 @@ import (
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	requireMonFreezeOptIn(t)
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
@@ -112,7 +108,12 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 		results <- outcome{"map version", err}
 	}()
 	for range 3 {
-		r := <-results
+		var r outcome
+		select {
+		case r = <-results:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(r.err, &unknown) || ctx.Err() != nil {
 			t.Fatalf("%s to a frozen MON must end as an unknown outcome: %v", r.label, r.err)
@@ -142,8 +143,15 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 		t.Fatal("resume MON", err)
 	}
 	paused = false
-	// Leave the resumed MON time to act on whatever it had buffered.
-	time.Sleep(5 * time.Second)
+	// Require a round trip through the resumed MON before sampling the pool.
+	probe, err := control.Dial(ctx, options)
+	if err != nil {
+		t.Fatal("dial resumed MON", err)
+	}
+	defer cleanuptest.Close(probe)
+	if _, err := probe.MapVersion(ctx, control.OSDMapKind); err != nil || probe.Snapshot().Monitor.Endpoint != frozenEndpoint {
+		t.Fatal("resumed MON did not answer", probe.Snapshot().Monitor.Endpoint, err)
+	}
 	settled := info().SnapSeq
 	if settled != baseline && settled != baseline+1 {
 		t.Fatalf("native snap_seq %d after the resume: expected %d or %d", settled, baseline, baseline+1)
@@ -179,11 +187,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	requireMonFreezeOptIn(t)
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
@@ -215,6 +219,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	stoppedEndpoint := pinned.Snapshot().Monitor.Endpoint
 	monState := c.Snapshot().Monitor
 
+	duration := runningMonitorDuration(t, ctx, c, "mon_lease")
 	lease := pauseDaemon(t, ctx, controlDir, "mon", leader, leaseUntil(ctx))
 	paused, stopped, recycled := true, false, false
 	defer func() {
@@ -249,8 +254,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	// Past the peon's lease (mon_lease 5 s) it holds requests for an election.
-	time.Sleep(6 * time.Second)
+	waitMonitorLease(t, ctx, duration)
 
 	type outcome struct {
 		label string
@@ -269,11 +273,13 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 		_, err := pinned.MapVersion(ctx, control.OSDMapKind)
 		results <- outcome{"map version", err}
 	}()
-	time.Sleep(time.Second)
+	// None of the three calls should finish during this observation window.
 	select {
 	case r := <-results:
 		t.Fatalf("%s was answered while the leader was frozen: %v", r.label, r.err)
-	default:
+	case <-time.After(time.Second):
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 	stopping := time.Now()
 	stopped = true
@@ -281,7 +287,12 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 		t.Fatal("stop connected MON", err)
 	}
 	for range 3 {
-		r := <-results
+		var r outcome
+		select {
+		case r = <-results:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(r.err, &unknown) || ctx.Err() != nil {
 			t.Fatalf("%s held by a stopped MON must end as an unknown outcome: %v", r.label, r.err)

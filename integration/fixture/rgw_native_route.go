@@ -153,8 +153,10 @@ func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writ
 		return err
 	}
 	cmd := exec.CommandContext(ctx, "go", rgwNativeArguments(name)...)
+	finish := rgwProcessGroup(cmd)
+	defer finish()
 	cmd.Dir = dir
-	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", cephEnv: p.release().Version, "GOWORK": "off"}, true)
+	cmd.Env = environment(map[string]string{rgwNativeEnv: "1", rgwCeph.variable: p.roleRelease(rgwCeph).Version, cephEnv: p.release().Version, "GOWORK": "off"}, true)
 	cmd.Stderr = os.Stderr
 	output, err := cmd.StdoutPipe()
 	if err != nil {
@@ -167,6 +169,9 @@ func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writ
 		return fmt.Errorf("RGW native checkpoint %s: %w", name, err)
 	}
 	copyErr := copyTestStream(output, stream, stdout)
+	if copyErr != nil {
+		_ = output.Close()
+	}
 	waitErr := cmd.Wait()
 	if waitErr != nil {
 		waitErr = fmt.Errorf("RGW native checkpoint %s: %w", name, waitErr)

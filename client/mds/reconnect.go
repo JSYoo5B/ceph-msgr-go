@@ -9,10 +9,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // ErrSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
@@ -61,8 +60,9 @@ type ReconnectState struct {
 	// Each encoded message and the whole list including message headers must
 	// fit MaxFrameSize. The entire list is validated and copied before any
 	// request or flush is admitted. No entry is selected automatically.
-	// An entry with fscrypt fields is refused with ceph.ErrRelease under the
-	// same condition as in SendCaps, judged by the Lost session.
+	// Fscrypt fields in a flush or resubmitted request require SERVER_REEF
+	// on the replacement connection. Otherwise ReconnectSession returns
+	// ceph.ErrRelease before admitting any part of the batch.
 	PendingCapFlushes []ReconnectCapFlush
 	// Resubmit lists calls of the Lost session that the caller explicitly
 	// chooses to send again with their original TIDs, before the reconnect
@@ -142,12 +142,19 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 			return nil, nil, err
 		}
 	}
+	// All resends precede OPEN. Check the whole batch against SERVER_IDENT
+	// before an earlier, valid call can enter the writer.
+	for _, r := range resends {
+		if err := m.checkFscrypt(requestUsesFscrypt(r.request)); err != nil {
+			return nil, nil, err
+		}
+	}
 	messages, err := reconnectMessages(state, c.options.MaxFrameSize)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, flush := range state.PendingCapFlushes {
-		if err := previous.checkFscrypt(capsUseFscrypt(flush.Caps)); err != nil {
+		if err := m.checkFscrypt(capsUseFscrypt(flush.Caps)); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -242,7 +249,7 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extende
 	}
 	// The minimum encoded frame also bounds the number of entries before
 	// allocating the duplicate-TID table or any message-owned buffers.
-	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(cephmds.Caps{}) {
+	if uint64(len(chosen)) > uint64(limit)/mdsproto.CapsFrameBytes(cephmds.Caps{}) {
 		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 	}
 	if extended {
@@ -266,7 +273,7 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extende
 			return nil, errors.New("ceph: MDS reconnect cap flush needs dirty inode metadata, distinct original TID, valid oldest TID and reset cap sequences")
 		}
 		seen[flush.FlushTID] = true
-		total += mdsCapsFrameBytes(caps)
+		total += mdsproto.CapsFrameBytes(caps)
 		if total > uint64(limit) {
 			return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 		}
@@ -275,11 +282,11 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32, extende
 	// fields and xattrs are copied by encodeMDSCaps/EncodeCaps.
 	out := make([]message.Message, 0, len(chosen))
 	for _, flush := range chosen {
-		message, err := encodeMDSCaps(flush.Caps, flush.FlushTID, limit)
+		msg, err := encodeMDSCaps(flush.Caps, flush.FlushTID, limit)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, message)
+		out = append(out, msg)
 	}
 	return out, nil
 }
@@ -339,7 +346,7 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 		}
 		limit = state.MaxMessageSize
 	}
-	const envelope = 4 + 4 + 1 + 41 // cap count, realm count, more flag, message header
+	const envelope = 4 + 4 + 1 + message.HeaderSize // cap count, realm count, more flag, message header
 	capSize := func(c cephmds.CapReconnect) uint64 {
 		return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8
 	}
@@ -363,11 +370,11 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 	}
 	var messages []message.Message
 	emit := func(chunk []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool) error {
-		message, err := mdsproto.EncodeOrderedReconnect(chunk, realms, more)
+		msg, err := mdsproto.EncodeOrderedReconnect(chunk, realms, more)
 		if err != nil {
 			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))
 		}
-		messages = append(messages, message)
+		messages = append(messages, msg)
 		return nil
 	}
 	start, used := 0, uint64(envelope)

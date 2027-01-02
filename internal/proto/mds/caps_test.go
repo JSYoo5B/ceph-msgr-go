@@ -2,12 +2,13 @@ package mds
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -57,12 +58,12 @@ func TestCapsRoundTripAllBodies(t *testing.T) {
 	export.Op = cephmds.CapOpExport
 	m = EncodeCaps(export, 0)
 	m.Front[capsHeadBytes+capPeerBytes] = 1
-	if _, err := DecodeCaps(m, 0); err == nil {
-		t.Fatal("nonzero export padding accepted")
+	if _, err := DecodeCaps(m, 0); !errors.Is(err, cephmds.ErrRequest) {
+		t.Fatal("nonzero export padding accepted", err)
 	}
 }
 
-func TestCapReleaseLeaseSnapQuota(t *testing.T) {
+func TestCapReleaseRoundTrip(t *testing.T) {
 	items := []cephmds.CapItem{{Ino: 1, CapID: 2, MigrateSeq: 3, IssueSeq: 4}, {Ino: 5, CapID: 6}}
 	m, err := EncodeCapRelease(items, 9)
 	if err != nil || m.Version != 2 || len(m.Front) != 4+2*capItemBytes+4 {
@@ -72,6 +73,9 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if err != nil || barrier != 9 || !reflect.DeepEqual(gotItems, items) {
 		t.Fatal(gotItems, barrier, err)
 	}
+}
+
+func TestLeaseRoundTrip(t *testing.T) {
 	lease := cephmds.Lease{Action: cephmds.LeaseRevoke, Mask: 1, Ino: 1, First: 2, Last: NoSnap, Seq: 3, DurationMS: 0, DentryName: "f"}
 	lm := EncodeLease(lease)
 	if len(lm.Front) != leaseHeadBytes+5 {
@@ -80,6 +84,9 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if got, err := DecodeLease(lm, 0); err != nil || got != lease {
 		t.Fatal(got, err)
 	}
+}
+
+func TestDecodeSnapSplit(t *testing.T) {
 	e := wire.Encoder{}
 	e.U32(cephmds.SnapOpSplit)
 	e.U64(0x10000000002)
@@ -93,9 +100,12 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	if err != nil || snap.Op != cephmds.SnapOpSplit || !reflect.DeepEqual(snap.SplitInos, []uint64{0x10000000003}) || !reflect.DeepEqual(snap.Trace, []byte{7, 8}) {
 		t.Fatal(snap, err)
 	}
-	if _, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); err == nil {
-		t.Fatal("truncated snap accepted")
+	if _, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("truncated snap accepted", err)
 	}
+}
+
+func TestDecodeQuotaLimits(t *testing.T) {
 	q := wire.Encoder{}
 	q.U64(1)
 	q.U32(1700000000)
@@ -116,11 +126,17 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 func FuzzDecodeCaps(f *testing.F) {
 	m := EncodeCaps(cephmds.Caps{Op: cephmds.CapOpImport, SnapTrace: []byte{1}}, 0)
 	f.Add(m.Front, m.Middle)
+	const path = "testdata/umbrella/mds-caps-native-caps-grant."
+	f.Add(prototest.HexFile(f, path+"front.hex"), prototest.HexFile(f, path+"middle.hex"))
 	f.Fuzz(func(t *testing.T, front, middle []byte) {
-		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
-		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 11, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
-		_, _ = DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
-		_, _ = DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
+		for _, v := range []uint16{11, 12, 13} {
+			m := message.Message{Type: ceph.ClientCapsMessage, Version: v, CompatVersion: 1, Front: front, Middle: middle}
+			prototest.CheckRoundTrip(t, m, DecodeCaps, func(c cephmds.Caps, _ uint32) (message.Message, error) { return EncodeCaps(c, 0), nil })
+		}
+		m := message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}
+		prototest.CheckPeer(t, m, DecodeSnap)
+		m.Type = ceph.ClientLeaseMessage
+		prototest.CheckRoundTrip(t, m, DecodeLease, func(l cephmds.Lease, _ uint32) (message.Message, error) { return EncodeLease(l), nil })
 	})
 }
 
@@ -134,9 +150,8 @@ func TestQuincyCapsEndAfterSubdirs(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(got, err)
 	}
-	// The MDS role does not serve clients that write this version.
-	if _, _, err := DecodeClientInbound(m, serverTestFeatures, 0); err == nil {
-		t.Error("MDS role accepted version 11")
+	if in, known, err := DecodeClientInbound(m, serverTestFeatures, 0); !known || err != nil || !reflect.DeepEqual(in.Caps, &want) {
+		t.Fatalf("accepting MDS: %+v %v", in.Caps, err)
 	}
 	for name, c := range map[string]struct {
 		version uint16
@@ -147,7 +162,7 @@ func TestQuincyCapsEndAfterSubdirs(t *testing.T) {
 			t.Error("accepted", name)
 		}
 	}
-	for _, version := range []uint16{10, 14} {
+	for _, version := range []uint16{0, 10} {
 		m.Version, m.Front = version, full[:end]
 		if _, err := DecodeCaps(m, 0); !errors.Is(err, wire.ErrVersion) {
 			t.Error("version", version, err)

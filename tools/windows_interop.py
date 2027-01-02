@@ -34,15 +34,9 @@ API_TESTS = (
     "TestCephHostnameConfigIntegration",
     "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration",
 )
-# The Windows fixtures, started one after another in this order (the frozen
-# Windows set W0 to W2). Each fixture is the cluster of one case of
-# .github/scripts/tests.py, with the environment that its Linux run has
-# (integration/windows-fixture.sh start), so the platform is the only
-# difference from that run. Each entry is (case, ((suite, tests, minutes),
-# ...)): the fixed tests of a suite and their go test timeout. The longest
-# Linux duration of these tests at ad1710a was 474 s, for
-# TestCephMDSSessionsIntegration (periodic 46814375651); the five OSD tests
-# took 31 s together there.
+# Each fixture uses the corresponding Linux case's environment. Run them
+# sequentially. Each suite lists its tests and timeout in minutes. Allow
+# six minutes for short suites and fifteen for the longer MDS sessions.
 PROFILES = (
     ("TestCephIntegration suite runtime=host", (
         ("api", API_TESTS, 6),

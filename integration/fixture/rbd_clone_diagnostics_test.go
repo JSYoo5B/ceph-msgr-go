@@ -54,10 +54,7 @@ func TestRBDClonePhaseReceiptScope(t *testing.T) {
 }
 
 func TestRBDClonePhaseWriteFailuresDoNotSuppressCleanup(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	// Execute the actual phase function without importing native bindings.
 	// An output failure must preserve both cleanup and the first error.
 	const harness = `
@@ -85,7 +82,7 @@ finally:
     import shutil
     shutil.rmtree(OUT)
 `
-	cmd := exec.Command(python, "-c", harness)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", harness)
 	cmd.Stdin = strings.NewReader(rbdCloneNativePython)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err, string(output))
@@ -96,10 +93,7 @@ func TestRBDClonePartialTraceProjection(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the trace reader runs in POSIX fixture containers")
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	token := strings.Repeat("a1", 16)
 	const send = "private-prefix --> peer osd_op(client.1.0:7 rbd_data.ab.0001 [read 0~4]) -- 0x123 private-suffix\n"
 	const copyup = "private-prefix librbd::io::CopyupRequest: convert_copyup_extent_map: rbd_data.ab.0001 [0~4]\n"
@@ -132,7 +126,7 @@ func TestRBDClonePartialTraceProjection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command(python, "-c", rbdClonePartialTracePython+"\nprint(json.dumps(collect(sys.argv[1], sys.argv[2], sys.argv[3])))", root, token, "flatten")
+			cmd := exec.CommandContext(t.Context(), python, "-I", "-c", rbdClonePartialTracePython+"\nprint(json.dumps(collect(sys.argv[1], sys.argv[2], sys.argv[3])))", root, token, "flatten")
 			output, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatal(err, string(output))
@@ -157,10 +151,7 @@ func TestRBDCloneFatalSignalLeavesDiagnostics(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("fatal-signal regression runs on the Linux validation runner")
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
+	python := fixturePython(t)
 	root, token := t.TempDir(), strings.Repeat("a1", 16)
 	const crash = `
 import ast, faulthandler, json, os, resource, signal, sys
@@ -175,7 +166,7 @@ with open(OUT + '/ceph-msgr-rbd-clone-' + token + '-flatten.log', 'w') as f:
 phase('flatten-call')
 os.kill(os.getpid(), signal.SIGSEGV)
 `
-	cmd := exec.Command(python, "-c", crash, root, token)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", crash, root, token)
 	cmd.Stdin = strings.NewReader(rbdCloneNativePython)
 	output, crashErr := cmd.CombinedOutput()
 	if crashErr == nil || !strings.Contains(string(output), "Fatal Python error: Segmentation fault") {
@@ -187,8 +178,8 @@ os.kill(os.getpid(), signal.SIGSEGV)
 	}
 	// A fresh standard-library-only process can recover the safe projection
 	// after the crashing process has exited, without replaying its operation.
-	cmd = exec.Command(python, "-c", rbdClonePartialTracePython+"\nprint(json.dumps(collect(sys.argv[1], sys.argv[2], 'flatten')))", root, token)
-	output, err = cmd.CombinedOutput()
+	cmd = exec.CommandContext(t.Context(), python, "-I", "-c", rbdClonePartialTracePython+"\nprint(json.dumps(collect(sys.argv[1], sys.argv[2], 'flatten')))", root, token)
+	output, err := cmd.CombinedOutput()
 	var trace rbdClonePartialTrace
 	if err != nil || json.Unmarshal(output, &trace) != nil || trace.Status != "captured" || len(trace.Trace) != 1 {
 		t.Fatalf("post-crash capture failed: %v %s", err, output)

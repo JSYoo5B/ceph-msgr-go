@@ -14,7 +14,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -66,7 +65,7 @@ func publicLimitUnknown(t *testing.T, result ceph.Result, err error, mode string
 
 func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) {
 	const limit = 8192
-	for index, routeName := range []string{"MonCommand", "MgrCommand", "MonTell", "MgrTell"} {
+	for index, routeName := range []string{"MonCommand", "MgrCommand", "MonTell", "MgrTell", "MgrTellTo"} {
 		for _, mode := range []string{"frame", "bytes", "count"} {
 			if mode == "count" && index != 0 {
 				continue // Only MMonCommandAck has an echoed command collection.
@@ -87,7 +86,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 					t.Fatal(err)
 				}
 				defer cleanuptest.Close(c)
-				mgr := index == 1 || index == 3
+				mgr := routeName == "MgrCommand" || routeName == "MgrTell" || routeName == "MgrTellTo"
 				if mgr {
 					if err := c.WaitMgrReady(ctx); err != nil {
 						t.Fatal(err)

@@ -3,12 +3,12 @@ package mgr
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -87,7 +87,7 @@ func TestMgrCloseEncodingAndEchoDecoding(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*message.Message){
 		"type":     func(m *message.Message) { m.Type = ceph.MgrOpenMessage },
-		"version":  func(m *message.Message) { m.Version = 2 },
+		"version":  func(m *message.Message) { m.Version = 0 },
 		"compat":   func(m *message.Message) { m.CompatVersion = 0 },
 		"data":     func(m *message.Message) { m.Data = []byte{1} },
 		"middle":   func(m *message.Message) { m.Middle = []byte{1} },
@@ -131,15 +131,15 @@ func TestMgrConfigureDecoding(t *testing.T) {
 		t.Fatal("metric configuration must be preserved raw", c, err)
 	}
 	for name, m := range map[string]message.Message{
-		"version 0":    v(0, prototest.LE32(1)),
-		"version 5":    v(5, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})),
-		"compat":       {Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 2, Front: prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})},
-		"type":         {Type: ceph.MgrOpenMessage, Version: 4, CompatVersion: 1, Front: make([]byte, 13)},
-		"truncated":    v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0))),
-		"trailing":     v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0, 0})),
-		"bad optional": v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{2})),
-		"data segment": {Type: ceph.MgrConfigureMessage, Version: 1, CompatVersion: 1, Front: prototest.LE32(1), Data: []byte{1}},
-		"short period": v(1, []byte{1, 2}),
+		"version 0":       v(0, prototest.LE32(1)),
+		"short version 5": v(5, make([]byte, 12)),
+		"compat":          {Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 5, Front: prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})},
+		"type":            {Type: ceph.MgrOpenMessage, Version: 4, CompatVersion: 1, Front: make([]byte, 13)},
+		"truncated":       v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0))),
+		"trailing":        v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0, 0})),
+		"bad optional":    v(4, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{2})),
+		"data segment":    {Type: ceph.MgrConfigureMessage, Version: 1, CompatVersion: 1, Front: prototest.LE32(1), Data: []byte{1}},
+		"short period":    v(1, []byte{1, 2}),
 	} {
 		if _, err := DecodeMgrConfigure(m, wire.DefaultLimit); err == nil {
 			t.Fatalf("%s: accepted", name)

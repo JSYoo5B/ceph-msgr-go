@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -419,6 +420,9 @@ func TestRBDJournalOwnerLossSelectorsAreExclusive(t *testing.T) {
 // change-primary marks the objects' one common primary out and succeeds only
 // when each object is on the two other members alone.
 func TestRBDJournalChangePrimary(t *testing.T) {
+	synctest.Test(t, testRBDJournalChangePrimary)
+}
+func testRBDJournalChangePrimary(t *testing.T) {
 	objects := []string{"h", "j", "m"}
 	type cluster struct {
 		epoch    uint32
@@ -703,7 +707,7 @@ func TestRBDJournalNativeOutputShapeIsClosed(t *testing.T) {
 		{"setup", "lockers", "lockers"},
 		{"setup", "journal_objects", "objects"},
 		{"setup", "blobs", "blobs"},
-		{"setup", "events", "action"},
+		{"setup", "events", "events"},
 		{"setup", "info", "CLI"},
 		{"concurrent", "phases", "phases"},
 		{"produce", "phases_produce", "phases"},
@@ -922,11 +926,8 @@ func TestRBDJournalNativeOutputShapeIsClosed(t *testing.T) {
 // interpreter is available; the live acceptance runs it against native
 // librbd.
 func TestRBDJournalNativeDriverParses(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import ast, sys; ast.parse(sys.stdin.read())")
 	cmd.Stdin = strings.NewReader(rbdJournalNativePython)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD journal driver is not valid Python", err, string(output))
@@ -955,7 +956,7 @@ func TestRBDJournalLockLogOverCap(t *testing.T) {
 
 func TestJournalProducerLogByteLimit(t *testing.T) {
 	// Execute the driver's log setup, reader and final receipts without a cluster.
-	cmd := exec.CommandContext(t.Context(), "python3", "-c", `
+	cmd := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", `
 import ast, os, re, sys, tempfile
 body = ast.parse(sys.stdin.read()).body
 def assignment(name):

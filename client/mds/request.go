@@ -11,10 +11,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 var (
@@ -63,11 +62,12 @@ func (e *RequestForwardedError) Error() string {
 // cephmds.OpFileBlockdiff requires the client to declare the feature. To
 // follow the native client, check ceph.CephFSFeatureOpGetVxattr or
 // ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
-// submitting the corresponding operation. Submit refuses FILE_BLOCKDIFF
-// with ceph.ErrRelease when the minimum MON release is below Squid. The
-// caller decodes Extra.
+// submitting the corresponding operation. Submit sends raw FILE_BLOCKDIFF
+// and READDIR_SNAPDIFF regardless of the MON minimum. An older MDS can
+// return EOPNOTSUPP (before Squid and Reef respectively). The caller
+// decodes Extra.
 //
-// FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS Submit
+// FscryptAuth and FscryptFile need Reef. Without SERVER_REEF, Submit
 // refuses them with ceph.ErrRelease, because that MDS would ignore them. The
 // same holds for a SETATTR whose mask in Args selects either attribute, even if
 // its field is empty: Reef would clear the attribute. ResubmitForwarded checks
@@ -181,8 +181,10 @@ type RequestCall struct {
 	forwarded bool
 	// guarded by session.mu
 	first, safe *Reply
-	err         error
-	resolved    bool
+	// Allocate only for a wait that actually blocks. Each channel closes once.
+	firstReady, safeReady chan struct{}
+	err                   error
+	resolved              bool
 }
 
 // Transaction returns the client transaction ID (TID) assigned at Submit.
@@ -205,10 +207,15 @@ func (call *RequestCall) wait(ctx context.Context, safe bool) (Reply, error) {
 	s := call.session
 	for {
 		s.mu.Lock()
-		reply, err, resolved, changed := call.first, call.err, call.resolved, s.changed
+		reply, ready := call.first, &call.firstReady
 		if safe {
-			reply = call.safe
+			reply, ready = call.safe, &call.safeReady
 		}
+		err, resolved := call.err, call.resolved
+		if reply == nil && !resolved && *ready == nil {
+			*ready = make(chan struct{})
+		}
+		changed := *ready
 		s.mu.Unlock()
 		if reply != nil {
 			return cloneReply(*reply), nil
@@ -279,6 +286,9 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 // submitRequest admits new and forwarded requests. A zero TID requests a
 // fresh one. Reconnect resends have their own slots and no payload charge.
 func (s *Session) submitRequest(ctx context.Context, request Request, features []byte, tid uint64) (*RequestCall, error) {
+	if err := s.conn.checkFscrypt(requestUsesFscrypt(request)); err != nil {
+		return nil, err
+	}
 	charge, err := s.conn.client.core.Reserve(ctx, s.done, uint64(len(request.Data)))
 	if err != nil {
 		return nil, s.requestAdmissionError(err)
@@ -405,6 +415,14 @@ func (s *Session) requestAdmissionError(err error) error {
 
 // Client.cc excludes only SETFILELOCK from the completed-request trim
 // cursor. Zero means there is no outstanding request that participates.
+func (s *Session) oldestPendingLocked() uint64 {
+	var oldest uint64
+	for tid, pending := range s.requests {
+		oldest = oldestRequest(oldest, tid, pending.op)
+	}
+	return oldest
+}
+
 func oldestRequest(oldest, tid uint64, op uint32) uint64 {
 	if op != cephmds.OpSetFileLock && (oldest == 0 || tid < oldest) {
 		return tid
@@ -435,16 +453,6 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		var err error
 		transaction, err = c.nextMDSTransaction()
 		if err != nil {
-			return nil, err
-		}
-	}
-	if request.Op == cephmds.OpFileBlockdiff && c.owner.Snapshot().Monitor.MinimumRelease < 19 {
-		return nil, fmt.Errorf("%w: FILE_BLOCKDIFF requires Squid or later", ceph.ErrRelease)
-	}
-	// A resend precedes the OPEN of its new session. Submit has checked the
-	// request against the MDS of the Lost one.
-	if !id.reconnect {
-		if err := s.checkFscrypt(requestUsesFscrypt(request)); err != nil {
 			return nil, err
 		}
 	}
@@ -484,17 +492,15 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	tracked = true
 	oldest := id.oldest
 	if !id.reconnect {
-		for tid, pending := range s.requests {
-			oldest = oldestRequest(oldest, tid, pending.op)
-		}
+		oldest = s.oldestPendingLocked()
 	}
 	s.mu.Unlock()
-	wire := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
+	payload := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
 		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.Ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
 		Path: request.Path, Path2: request.Path2, Releases: request.Releases, Stamp: request.Stamp, GIDs: request.GIDs,
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
-	msg, err := mdsproto.EncodeClientRequest(wire, features)
-	if err == nil && uint64(len(msg.Front))+uint64(len(msg.Data))+41 > uint64(c.options.MaxFrameSize) {
+	msg, err := mdsproto.EncodeClientRequest(payload, features)
+	if err == nil && msg.FrameSize() > uint64(c.options.MaxFrameSize) {
 		err = fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	if err == nil {
@@ -586,12 +592,23 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	return resent, err
 }
 
+func (call *RequestCall) signalFirstLocked() {
+	if call.firstReady != nil {
+		close(call.firstReady)
+		call.firstReady = nil
+	}
+}
+
 // resolveLocked completes a call and releases its slot. s.mu is held.
 func (s *Session) resolveLocked(call *RequestCall, err error) {
 	if call.resolved {
 		return
 	}
 	call.resolved, call.err = true, err
+	call.signalFirstLocked()
+	if call.safeReady != nil {
+		close(call.safeReady)
+	}
 	if call.safe != nil {
 		// A safe request is no longer eligible for forwarding or replay.
 		// The writer owns its own reference until transmission or ACK.
@@ -665,6 +682,9 @@ func (s *Session) dispatchReplyLocked(msg message.Message, received time.Time) e
 	switch {
 	case call.first == nil:
 		call.first = reply
+		if !reply.Safe {
+			call.signalFirstLocked()
+		}
 	case !call.first.Safe && reply.Safe:
 	default:
 		return fmt.Errorf("%w: duplicate MDS reply", message.ErrFrame)

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
-	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 // The MDS peer of the stock MGRs is a stock MDS of an owned
@@ -229,6 +227,9 @@ func (c *fixtureCluster) mgrPeerMDSStart(ctx context.Context, s *mgrPeerMDSScope
 	if len(status.Active) != 1 || len(status.Standby) != 0 || len(s.fs.MDSs()) != 1 || s.fs.MDSs()[0].DaemonName != status.Active[0].Name {
 		return fmt.Errorf("the owned filesystem does not have exactly its one active MDS: %+v", status)
 	}
+	if err := c.recordMDSRelease(ctx, s.out, s.fs.MDSs()[0]); err != nil {
+		return err
+	}
 	s.started = true
 	return nil
 }
@@ -241,17 +242,11 @@ func (c *fixtureCluster) mgrPeerMDSInject(ctx context.Context, s *mgrPeerMDSScop
 	mds := s.fs.MDSs()[0]
 	inject := &mgrOSDInjectReceipt{Label: s.receipt.Label, Admitted: true, Value: value, Code: -1}
 	s.receipt.Inject = inject
-	code, stream, err := mds.Exec(ctx, []string{"ceph", "daemon", "mds." + mds.DaemonName, "config", "set", "ms_inject_socket_failures", field}, tcexec.Multiplexed())
-	var data []byte
-	if err == nil && stream != nil {
-		data, err = io.ReadAll(io.LimitReader(stream, 4096))
+	if err := inject.setSocketFailures(ctx, mds.Container, "mds."+mds.DaemonName, field); err != nil {
+		return err
 	}
-	if err != nil {
-		return fmt.Errorf("mds.%s admin socket config set: %w", mds.DaemonName, err)
-	}
-	inject.Code, inject.Output = code, string(data)
-	if code != 0 {
-		return fmt.Errorf("mds.%s admin socket config set exited %d", mds.DaemonName, code)
+	if inject.Code != 0 {
+		return fmt.Errorf("mds.%s admin socket config set exited %d", mds.DaemonName, inject.Code)
 	}
 	return nil
 }
@@ -278,7 +273,7 @@ func (c *fixtureCluster) mgrPeerMDSFinish(ctx context.Context, s *mgrPeerMDSScop
 	if err := s.fs.Remove(ctx); err != nil {
 		return fmt.Errorf("remove the owned filesystem: %w", err)
 	}
-	setting, err := c.cluster.Ceph(ctx, "config", "get", "mon", "mon_allow_pool_delete")
+	setting, err := c.cephCommand(ctx, "config", "get", "mon", "mon_allow_pool_delete")
 	r.PoolDeletionAfter = strings.TrimSpace(string(setting))
 	if err != nil || r.PoolDeletionAfter != "false" {
 		return errors.Join(err, fmt.Errorf("pool deletion setting after the removal is %q", r.PoolDeletionAfter))
@@ -297,7 +292,7 @@ func (c *fixtureCluster) mgrPeerMDSFinish(ctx context.Context, s *mgrPeerMDSScop
 	r.Containers = len(s.owned)
 	for id := range s.owned {
 		if _, err := engine.ContainerInspect(ctx, id, client.ContainerInspectOptions{}); !errdefs.IsNotFound(err) {
-			return fmt.Errorf("owned MDS container removal not independently confirmed: %v", err)
+			return removalFailure("owned MDS container", id, err)
 		}
 	}
 	r.Confirmed = r.Containers != 0
@@ -310,7 +305,7 @@ func (c *fixtureCluster) mgrPeerMDSFinish(ctx context.Context, s *mgrPeerMDSScop
 // mgrPeerMDSLeft lists the owned filesystem and its pools where they
 // remain in the native listings.
 func (c *fixtureCluster) mgrPeerMDSLeft(ctx context.Context) ([]string, []string, error) {
-	raw, err := c.cluster.Ceph(ctx, "fs", "ls", "--format", "json")
+	raw, err := c.cephCommand(ctx, "fs", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -326,7 +321,7 @@ func (c *fixtureCluster) mgrPeerMDSLeft(ctx context.Context) ([]string, []string
 			left = append(left, fs.Name)
 		}
 	}
-	raw, err = c.cluster.Ceph(ctx, "osd", "pool", "ls", "--format", "json")
+	raw, err = c.cephCommand(ctx, "osd", "pool", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}

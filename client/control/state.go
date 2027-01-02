@@ -2,11 +2,11 @@ package control
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
 
@@ -78,6 +78,10 @@ type MonitorMember struct {
 // session. Ready also requires MON admission, which MGR operations wait for.
 // MGR connections are opened lazily by MgrCommand, MgrTell or WaitMgrReady.
 type ManagerState struct {
+	// PeerSupported is the full SERVER_IDENT Messenger mask of the held
+	// command connection, or zero without one. Check Ready before using it.
+	// Dedicated service registrations report their own peer separately.
+	PeerSupported    uint64
 	Ready            bool
 	Endpoint         string // Peer reported by the held connection's RemoteAddr.
 	MapEpoch         uint32
@@ -142,6 +146,7 @@ func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 		state.Monitor.Ready = admitted && c.core.MonReady && monSession.Err() == nil
 	}
 	if mgrSession != nil {
+		state.Manager.PeerSupported = mgrSession.PeerSupported()
 		state.Manager.Ready = state.Monitor.Ready && mgrSession.Err() == nil
 	}
 	auth, mgr := c.core.Auth.Tickets[ceph.EntityTypeAuth], c.core.Auth.Tickets[ceph.EntityTypeMgr]
@@ -159,6 +164,8 @@ func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 	var rejection *ceph.AuthenticationError
 	if errors.As(authError, &rejection) {
 		copyRejection := *rejection
+		copyRejection.AllowedMethods = slices.Clone(rejection.AllowedMethods)
+		copyRejection.AllowedModes = slices.Clone(rejection.AllowedModes)
 		state.AuthRejection = &copyRejection
 	}
 	if includeMonitor && monSession != nil {
@@ -172,6 +179,12 @@ func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 		}
 	}
 	return state
+}
+
+func (c *Client) minimumRelease() uint8 {
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	return c.core.MonMap.MinimumRelease
 }
 
 func (c *Client) copyMonitorLocked(m *MonitorState) {

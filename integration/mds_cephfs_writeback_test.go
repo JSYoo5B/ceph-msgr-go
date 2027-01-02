@@ -4,17 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Test-only consumer bookkeeping for interrupted OSD writeback. The product only transports object requests and cap
@@ -25,8 +23,8 @@ import (
 const (
 	// cephfsWriteCompleted: a reply with result 0 and the ONDISK flag.
 	cephfsWriteCompleted = "completed"
-	// cephfsWriteUncertain: admitted, but the bounded local wait ended
-	// without a reply (OutcomeUnknownError). It may or may not have applied.
+	// cephfsWriteUncertain: a missing reply, or an acknowledgment that
+	// does not establish the full durable extent. Some bytes may have applied.
 	cephfsWriteUncertain = "uncertain"
 	// cephfsWriteFenced: the OSD answered -EBLOCKLISTED; known not applied.
 	cephfsWriteFenced = "fenced"
@@ -41,7 +39,10 @@ const cephEBLOCKLISTED = -108
 func cephfsWriteOutcome(e cephfsDataObjectIO, err error) string {
 	var unknown *messenger.OutcomeUnknownError
 	switch {
-	case err == nil && e.Code == 0 && e.ReplyFlags&cephosd.FlagOnDisk != 0:
+	case err == nil && e.Code == 0:
+		if e.ReplyFlags&cephosd.FlagOnDisk == 0 || e.ReplyLength == nil || *e.ReplyLength != e.Length {
+			return cephfsWriteUncertain
+		}
 		return cephfsWriteCompleted
 	case errors.As(err, &unknown):
 		return cephfsWriteUncertain
@@ -121,30 +122,35 @@ func (l *cephfsWritebackLedger) mayResend(i int) error {
 	return nil
 }
 
+type writebackRange struct {
+	ino    uint64
+	layout cephfsStriping
+	offset uint64
+	data   []byte
+	snapc  osd.SnapContext
+	mtime  cephmds.Time
+	trunc  cephfsTrunc
+}
+
 // writeback issues the object extents of one file range with the given local
 // wait and records each outcome. It stops at the first write that did not
 // complete, as the consumer then knows its writeback is interrupted.
-func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc osd.SnapContext, mtime cephmds.Time, trunc cephfsTrunc, wait time.Duration) []string {
+func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, span writebackRange, wait time.Duration) []string {
 	d.wait = wait
 	defer func() { d.wait = 0 }()
 	var outcomes []string
-	for _, ext := range layout.fileToExtents(offset, uint64(len(data))) {
+	for _, ext := range span.layout.fileToExtents(span.offset, uint64(len(span.data))) {
 		buf := make([]byte, 0, ext.Length)
 		var spans [][2]uint64
 		for _, b := range ext.Buffers {
-			buf = append(buf, data[b.Offset:b.Offset+b.Length]...)
-			spans = append(spans, [2]uint64{offset + b.Offset, b.Length})
+			buf = append(buf, span.data[b.Offset:b.Offset+b.Length]...)
+			spans = append(spans, [2]uint64{span.offset + b.Offset, b.Length})
 		}
-		size, seq := trunc.wire(layout, ext.ObjectNo)
-		reply, e, err := d.request(cephfsObjectName(ino, ext.ObjectNo), ext.ObjectNo, "write", osd.Request{
-			ModificationTime: osd.Time{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds}, SnapContext: snapc,
+		size, seq := span.trunc.wire(span.layout, ext.ObjectNo)
+		_, e, err := d.request(cephfsObjectName(span.ino, ext.ObjectNo), ext.ObjectNo, "write", osd.Request{
+			ModificationTime: osd.Time{Seconds: span.mtime.Seconds, Nanoseconds: span.mtime.Nanoseconds}, SnapContext: span.snapc,
 			Operations: []osd.Operation{{Code: osd.Write, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}})
 		outcome := cephfsWriteOutcome(e, err)
-		if outcome == cephfsWriteCompleted && (len(reply.Operations) != 1 || reply.Operations[0].Length != ext.Length) {
-			// A trimmed extent is not the data the consumer wrote.
-			outcome = cephfsWriteRefused
-		}
 		l.Writes = append(l.Writes, cephfsWritebackWrite{Phase: phase, Spans: spans, Outcome: outcome, IO: e})
 		outcomes = append(outcomes, outcome)
 		if outcome != cephfsWriteCompleted {
@@ -326,10 +332,9 @@ func (a *cephfsCapAgent) latchedFiles() []uint64 {
 
 // bufferedWriteback returns a markDirty WriteBack that issues one file range
 // through the ledger and reports its per-extent outcomes when it stops.
-func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc osd.SnapContext, mtime cephmds.Time, trunc cephfsTrunc, wait time.Duration) func() error {
+func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string, span writebackRange, wait time.Duration) func() error {
 	return func() error {
-		out := l.writeback(d, phase, ino, layout, offset, data, snapc, mtime, trunc, wait)
+		out := l.writeback(d, phase, span, wait)
 		if len(out) == 0 || slices.ContainsFunc(out, func(o string) bool { return o != cephfsWriteCompleted }) {
 			return &cephfsWritebackStopped{Phase: phase, Outcomes: out}
 		}
@@ -356,27 +361,13 @@ type cephfsRevokeWriteback struct {
 // because the consumer carries no dirty metadata into the restart: the
 // writeback-fence recipe flushed only before the interruption, the
 // mixed-extent recipe only its completed prefix after it.
-func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, control *mdsCephFSDataControl, client *control.Client, dials *recoveryDials,
-	oldConnection *mds.Connection, oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]cephmds.SnapRealm,
-	metadata map[string]string, io *cephfsDataIO, ino uint64, facts map[string]any,
-) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target) {
+func (d dataRestart) restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, ino uint64) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target) {
 	t.Helper()
-	request := func(action string, args ...string) nativeMDSCephFSDataReceipt {
-		t.Helper()
-		r, err := control.request(ctx, action, args...)
-		if err != nil {
-			t.Fatal("writeback restart control", action, err)
-		}
-		return r
-	}
-	countIO := func() int {
-		io.mu.Lock()
-		defer io.mu.Unlock()
-		return len(io.log)
-	}
-	identity := client.Snapshot()
+	request := d.request(t, ctx)
+	oldSession, oldAgent, facts := d.session, d.agent, d.facts
+	identity := d.client.Snapshot()
 	armed := request("restart-arm").Restart
-	beforeIO := countIO()
+	beforeIO := d.countIO()
 	facts["armed"], facts["object_requests_before_restart"] = armed, beforeIO
 	request("restart-fire")
 	select {
@@ -402,73 +393,13 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 	if d, ok := oldAgent.dirtyState(ino); !ok || d.Dirty != 0 || d.Flushing != 0 || d.Buffered {
 		t.Fatal("the consumer carries dirty or flushing metadata into the restart", d)
 	}
-	var next *nativeMDSCephFSDaemon
-	var timeline []*nativeMDSCephFSRankStatus
-	deadline := time.Now().Add(60 * time.Second)
-	for next == nil {
-		s := request("restart-status").RankStatus
-		timeline = append(timeline, s)
-		if s.Rank0 != nil && s.Rank0.GID != armed.Armed.GID && s.Rank0.Name == armed.Armed.Name && s.Rank0.State != "up:replay" {
-			next = s.Rank0
-			break
-		}
-		if !pollAgain(deadline, 100*time.Millisecond) {
-			t.Fatal("owned MDS did not reach writeback reconnect", s)
-		}
-	}
-	facts["status_timeline"] = timeline
-	if next.State != "up:reconnect" || next.Nonce == 0 || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
-		t.Fatal("writeback reconnect target is not a new owned incarnation", next)
-	}
-	reconnecting := time.Now()
-	caps, realmState, err := oldAgent.reconnectState(realms)
-	if err != nil || !slices.ContainsFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == ino }) {
-		t.Fatal("writeback reconnect state", caps, err)
-	}
-	facts["reconnect_caps"], facts["reconnect_realms"] = caps, realmState
-	if err := oldConnection.Close(); err != nil {
-		t.Fatal(err)
-	}
-	dials.allowMDS(next.Endpoint)
-	target := mds.Target{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := mds.Open(ctx, client, target)
-	if err != nil {
-		t.Fatal("open writeback replacement MDS", err)
-	}
-	opening, stop := context.WithTimeout(ctx, 30*time.Second)
-	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.ReconnectState{Caps: caps, Realms: realmState},
-		mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
-	stop()
-	if err != nil || len(calls) != 0 || s.Status().ReconnectedFrom != lost.Generation || s.Status().GlobalID != identity.GlobalID {
-		t.Fatal("reconnect after interrupted writeback", err)
-	}
-	agent := startCephFSCapAgentFrom(ctx, s, oldAgent)
-	facts["reconnected"] = s.Status()
-	deadline = time.Now().Add(60 * time.Second)
-	for {
-		state := request("restart-status").RankStatus
-		if state.Rank0 != nil && state.Rank0.GID == next.GID && state.Rank0.State == "up:active" {
-			break
-		}
-		if !pollAgain(deadline, 100*time.Millisecond) {
-			t.Fatal("writeback replacement MDS did not become active", state)
-		}
-	}
-	facts["adopted"] = request("restart-adopt").Restart
-	var recorded nativeMDSCephFSTarget
-	if err := readMDSFreshJSON(filepath.Join(control.dir, "mds-cephfs-data-target.json"), &recorded); err != nil ||
-		!testcluster.FixtureSource(recorded.Source) || recorded.Token != control.oracle.Token || recorded.FSID != control.fresh.FSID || recorded.FSCID != control.fresh.FSCID ||
-		recorded.FSName != control.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
-		t.Fatal("recorded data target differs from adopted writeback incarnation", recorded, err)
-	}
-	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().AddressNonce != identity.AddressNonce {
-		t.Fatal("writeback reconnect repeated object I/O or changed client identity")
-	}
-	if tids := agent.dirtyFlushesSince(ino, reconnecting); len(tids) != 0 {
+	result := d.reconnect(t, ctx, armed, ino, identity, beforeIO, nil)
+	agent := result.agent
+	if tids := agent.dirtyFlushesSince(ino, result.started); len(tids) != 0 {
 		t.Fatal("reconnect chose a metadata flush without completed writeback", tids)
 	}
-	facts["object_requests_after_reconnect"] = countIO()
-	return connection, s, agent, target
+	facts["object_requests_after_reconnect"] = d.countIO()
+	return result.connection, result.session, agent, result.target
 }
 
 // dirtyFlushesSince returns the flush TIDs of cap updates that flushed dirty
@@ -488,15 +419,17 @@ func (a *cephfsCapAgent) dirtyFlushesSince(ino uint64, since time.Time) []uint64
 }
 
 func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
-	ondisk := cephfsDataObjectIO{ReplyFlags: cephosd.FlagOnDisk}
+	full, trimmed := uint64(8), uint64(4)
+	ondisk := cephfsDataObjectIO{ReplyFlags: cephosd.FlagOnDisk, Length: full, ReplyLength: &full}
 	for _, tc := range []struct {
 		e    cephfsDataObjectIO
 		err  error
 		want string
 	}{
 		{ondisk, nil, cephfsWriteCompleted},
-		// A success without ONDISK is not a completed mutation.
-		{cephfsDataObjectIO{}, nil, cephfsWriteRefused},
+		{cephfsDataObjectIO{Length: full, ReplyLength: &full}, nil, cephfsWriteUncertain},
+		{cephfsDataObjectIO{ReplyFlags: cephosd.FlagOnDisk, Length: full, ReplyLength: &trimmed}, nil, cephfsWriteUncertain},
+		{cephfsDataObjectIO{ReplyFlags: cephosd.FlagOnDisk, Length: full}, nil, cephfsWriteUncertain},
 		{cephfsDataObjectIO{}, fmt.Errorf("write: %w", &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain},
 		{cephfsDataObjectIO{OSDError: cephEBLOCKLISTED}, &osd.Error{Code: cephEBLOCKLISTED}, cephfsWriteFenced},
 		{cephfsDataObjectIO{OSDError: -28}, &osd.Error{Code: -28}, cephfsWriteRefused},

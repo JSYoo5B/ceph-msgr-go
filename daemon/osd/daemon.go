@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"net"
 	"slices"
 	"strconv"
@@ -15,30 +14,31 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ErrInboundOverflow ends an OSD-role session whose undelivered inbound
 // messages exceeded the session's byte bound.
 var ErrInboundOverflow = fmt.Errorf("ceph: OSD role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
 
-// ErrMonitorExpired refuses a send through an MonitorSession whose MON
+// ErrMonitorExpired refuses a send through a MonitorSession whose MON
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired")
 
@@ -46,6 +46,13 @@ var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired"
 // control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
+	// EnableOSDDefaultCrush offers default CRUSH features on OSD
+	// cluster, heartbeat and object sessions. Set it only when the consumer
+	// evaluates straw2, the retry and chooseleaf tunables and primary
+	// affinity. Otherwise a stock OSD requiring these features refuses
+	// identification with ceph.ErrFeatures. Placement stays with the caller.
+	// Negotiating chooseleaf_stable selects v8 replies to v6 requests.
+	EnableOSDDefaultCrush bool
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD
 	// ID; Key is its secret.
 	Identity       string
@@ -67,7 +74,8 @@ type Options struct {
 	PublicAddresses  []ceph.Address
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
-	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
+	// from MaxFrameSize to 1 GiB. Zero selects the larger of 64 MiB and
+	// MaxFrameSize. Each message counts
 	// 256 bytes plus twice its segments, for its raw and decoded copies.
 	// The bound refuses a message only behind others: one MaxFrameSize
 	// admitted is always queued when nothing is undelivered. See
@@ -86,7 +94,7 @@ type Options struct {
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
-// Identity is the identity an Daemon was admitted with.
+// Identity is the identity a Daemon was admitted with.
 type Identity struct {
 	Entity   string // The principal, osd.<id>.
 	ID       int32
@@ -116,6 +124,7 @@ type State struct {
 
 // presenceRole is the OSD role's part of a MON control channel.
 type presenceRole struct {
+	osdCrush        uint64
 	id              int32
 	public          []ceph.Address
 	compression     []messenger.Compression
@@ -187,7 +196,7 @@ func checkOSDAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an OSD address vector needs 1 to 16 addresses")
 	}
 	for _, a := range addresses {
-		if (a.Type != 1 && a.Type != 2) || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() {
+		if (a.Type != ceph.AddressLegacy && a.Type != ceph.AddressMsgr2) || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() {
 			return errors.New("ceph: an OSD address needs type 1 or 2 and a specific endpoint")
 		}
 	}
@@ -251,7 +260,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	role := &presenceRole{id: id, compression: slices.Clone(options.Compression), public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
+	role := &presenceRole{osdCrush: policy.DaemonOSDCrush(options.EnableOSDDefaultCrush), id: id, compression: slices.Clone(options.Compression), public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
@@ -344,11 +353,10 @@ type ControlMessage struct {
 }
 
 // rawOSDControl is m as delivered without decoding: selected header fields
-// and owned
-// copies of all three segments.
+// and ownership of all three segments.
 func rawOSDControl(m message.Message, peer uint8, generation uint64) ControlMessage {
 	return ControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
+		Front: m.Front, Middle: m.Middle, Data: m.Data}
 }
 
 func decodeOSDMapBatch(m message.Message, limit uint32) (*osdclient.MapBatch, error) {
@@ -363,12 +371,15 @@ func decodeOSDMapBatch(m message.Message, limit uint32) (*osdclient.MapBatch, er
 // decodeOSDControl builds the delivered form of m from peer. limit is the
 // session's frame limit.
 func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit uint32) (ControlMessage, error) {
+	// Control decoders may retain views of the wire bytes. Keep their
+	// storage independent of the raw result.
 	out := rawOSDControl(m, peer, generation)
+	out.Front, out.Middle, out.Data = bytes.Clone(m.Front), bytes.Clone(m.Middle), bytes.Clone(m.Data)
 	var err error
 	switch m.Type {
 	case ceph.OSDMapMessage:
-		if m.Version != 4 || m.CompatVersion != 3 {
-			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", message.ErrFrame, m.Version, m.CompatVersion)
+		if m.Version < 4 {
+			return out, fmt.Errorf("%w: %w: MOSDMap %d/%d, need 4/3 or a compatible extension", message.ErrFrame, wire.ErrVersion, m.Version, m.CompatVersion)
 		}
 		out.OSDMap, err = decodeOSDMapBatch(m, limit)
 	case ceph.MgrMapMessage:

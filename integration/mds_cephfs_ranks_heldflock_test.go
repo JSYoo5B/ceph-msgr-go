@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -74,6 +74,8 @@ type ranksHeldFlockRequest struct {
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_ranks=1 capabilities=mds-ranks-held-flock
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
+	sc := &rankLockScenario{}
+
 	if nativeProfile().MDSCephFSRanks != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 for owned held-lock standby takeover acceptance")
 	}
@@ -81,52 +83,47 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCephFSRanksReplay == "1" {
 		t.Fatal("held-lock standby takeover requires its owned legacy/no-HASHPSPOOL two-rank fixture")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	var cancel context.CancelFunc
+	sc.ctx, cancel = context.WithTimeout(context.Background(), 6*time.Minute)
 	t.Cleanup(cancel)
 	var oracle nativeMDSCephFSRanksOracle
-	var fresh nativeMDSFresh
+
 	if err := readMDSFreshJSON(filepath.Join(dir, "mds-cephfs-ranks-oracle.json"), &oracle); err != nil {
 		t.Fatal(err)
 	}
-	if err := readMDSFreshJSON(filepath.Join(dir, "mds-fresh-oracle.json"), &fresh); err != nil {
+	if err := readMDSFreshJSON(filepath.Join(dir, "mds-fresh-oracle.json"), &sc.fresh); err != nil {
 		t.Fatal(err)
 	}
-	identity, keyFile := os.Getenv("CEPH_MSGR_MDS_CEPHFS_RANKS_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_RANKS_KEY_FILE")
-	plan, topo := oracle.Plan, oracle.Topology
-	if !testcluster.FixtureSource(oracle.Source) || len(oracle.Token) != 32 || oracle.Token != fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != fresh.FSID ||
-		oracle.FSCID != fresh.FSCID || identity != "client.mds-cephfs-ranks-"+oracle.Token || oracle.ClientIdentity != identity ||
-		plan.Directory != "ceph-msgr-ranks-"+oracle.Token || plan.Migrate != "mig" || !slices.Equal(plan.MigrateFiles, []string{"file-0", "file-1", "file-2"}) || !topo.stable() ||
-		topo.Ranks[0].GID != fresh.MDS.GID || len(topo.Standbys) != 1 {
+	sc.identity, sc.keyFile = os.Getenv("CEPH_MSGR_MDS_CEPHFS_RANKS_IDENTITY"), os.Getenv("CEPH_MSGR_MDS_CEPHFS_RANKS_KEY_FILE")
+	sc.plan, sc.topo = oracle.Plan, oracle.Topology
+	if !sc.fresh.matchesSources(t, oracle.Source) || len(oracle.Token) != 32 || oracle.Token != sc.fresh.Token || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.FSID != sc.fresh.FSID ||
+		oracle.FSCID != sc.fresh.FSCID || sc.identity != "client.mds-cephfs-ranks-"+oracle.Token || oracle.ClientIdentity != sc.identity ||
+		sc.plan.Directory != "ceph-msgr-ranks-"+oracle.Token || sc.plan.Migrate != "mig" || !slices.Equal(sc.plan.MigrateFiles, []string{"file-0", "file-1", "file-2"}) || !sc.topo.stable() ||
+		sc.topo.Ranks[0].GID != sc.fresh.MDS.GID || len(sc.topo.Standbys) != 1 {
 		t.Fatal("owned two-rank CephFS oracle, plan, identity or topology differ")
 	}
-	nativeControl := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
-	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-heldflock", "root": "/"}
-	options := mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
-	dials := newRecoveryDials(false, topo.Ranks[0].Endpoint, topo.Standbys[0].Endpoint)
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
-	gid := client.Snapshot().GlobalID
-	nativeControl.goGID = gid
-	target := plan.Migrate + "/" + plan.MigrateFiles[0]
-	e := &ranksHeldFlockEvidence{GlobalID: gid, Directory: plan.Directory, File: target}
+	sc.nativeControl = &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: sc.topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
+	sc.metadata = map[string]string{"entity_id": strings.TrimPrefix(sc.identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-heldflock", "root": "/"}
+	sc.options = mds.SessionOptions{Metadata: sc.metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
+	sc.dials = newRecoveryDials(false, sc.topo.Ranks[0].Endpoint, sc.topo.Standbys[0].Endpoint)
+	sc.client = recoveryClient(t, sc.ctx, sc.identity, sc.keyFile, sc.dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+	sc.gid = sc.client.Snapshot().GlobalID
+	sc.nativeControl.goGID = sc.gid
+	sc.target = sc.plan.Migrate + "/" + sc.plan.MigrateFiles[0]
+	sc.e = &ranksHeldFlockEvidence{GlobalID: sc.gid, Directory: sc.plan.Directory, File: sc.target}
 	caseTimes := map[string]int64{}
-	var (
-		conn    *mds.Connection
-		session *mds.Session
-		agent   *cephfsCapAgent
-		epoch   uint32
-		dirIno  uint64
-		migIno  uint64
-		realms  = map[uint64]cephmds.SnapRealm{}
-		started = time.Now()
-	)
+
+	sc.realms = map[uint64]cephmds.SnapRealm{}
+	sc.started = time.Now()
+
 	t.Cleanup(func() {
 		var snapshot *cephfsAgentSnapshot
-		if agent != nil {
-			s := agent.snapshot()
+		if sc.agent != nil {
+			s := sc.agent.snapshot()
 			snapshot = &s
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": testcluster.FixtureRelease(t).Commit, "held_flock": e, "agent": snapshot, "native": nativeControl.receipts,
-			"mds_dials": dials.attempts(), "osd_dials": dials.OSD.Load(), "case_ms": caseTimes, "elapsed_ms": time.Since(started).Milliseconds()})
+		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "held_flock": sc.e, "agent": snapshot, "native": sc.nativeControl.receipts,
+			"mds_dials": sc.dials.attempts(), "osd_dials": sc.dials.OSD.Load(), "case_ms": caseTimes, "elapsed_ms": time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("held-lock standby takeover evidence exceeds bound")
 		}
@@ -138,103 +135,19 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		}
 	})
 	t.Cleanup(func() {
-		if session != nil {
+		if sc.session != nil {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			_ = session.Close(closing)
+			_ = sc.session.Close(closing)
 		}
 	})
-	native := func(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {
-		t.Helper()
-		r, err := nativeControl.request(ctx, action, args...)
-		if err != nil {
-			t.Fatal("native", action, args, err)
-		}
-		if r.Topology != nil {
-			epoch = r.Topology.MDSMapEpoch
-		}
-		return r
-	}
-	// submit sends one request on the rank-0 session, applies its first
-	// reply and waits for the safe one. accepted is called once Submit
-	// accepted the call.
-	submit := func(t *testing.T, name string, r mds.Request, accepted func(uint64)) (mds.Reply, cephmds.Trace) {
-		t.Helper()
-		r.MDSMapEpoch = epoch
-		rec := ranksHeldFlockRequest{Name: name, Op: r.Op}
-		call, err := session.Submit(ctx, r)
-		if err != nil {
-			rec.Error = err.Error()
-			e.Requests = append(e.Requests, rec)
-			t.Fatal("submit", name, err)
-		}
-		rec.TID = call.Transaction()
-		if accepted != nil {
-			accepted(call.Transaction())
-		}
-		wait, stop := context.WithTimeout(ctx, 30*time.Second)
-		defer stop()
-		first, err := call.Wait(wait)
-		if err == nil && !first.Safe {
-			if err = session.FlushJournal(wait); err == nil {
-				var safe mds.Reply
-				safe, err = call.WaitSafe(wait)
-				if err == nil && safe.Result != first.Result {
-					err = fmt.Errorf("safe result %d differs from %d", safe.Result, first.Result)
-				}
-			}
-		}
-		rec.Result, rec.Safe = first.Result, first.Safe
-		if err != nil {
-			rec.Error = err.Error()
-		}
-		e.Requests = append(e.Requests, rec)
-		if err != nil || first.Result != 0 {
-			t.Fatal("reply", name, first.Result, err)
-		}
-		trace, _, err := agent.applyReply(name, first)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rs, err := first.DecodeSnapTrace()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, realm := range rs {
-			realms[realm.Ino] = realm
-		}
-		return first, trace
-	}
-	setLock := func(t *testing.T, name string, kind byte) {
-		t.Helper()
-		submit(t, name, mds.Request{Op: cephmds.OpSetFileLock, Path: cephmds.FilePath{Ino: e.Ino}, Args: cephfsFlockArgs(kind, cephFlockGoOwner)}, func(tid uint64) {
-			e.Calls = append(e.Calls, heldFlockCall{Name: name, Rule: cephLockRuleFlock, Client: gid, Owner: cephFlockGoOwner, Type: kind, TID: tid, Outcome: "reply result 0"})
-		})
-	}
-	getLock := func(t *testing.T, name string) *cephfsFilelock {
-		t.Helper()
-		first, _ := submit(t, name, mds.Request{Op: cephmds.OpGetFileLock, Path: cephmds.FilePath{Ino: e.Ino}, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner+1)}, nil)
-		got, err := cephfsDecodeFilelock(first.Extra)
-		if err != nil || got != e.Lock {
-			t.Fatalf("GETFILELOCK (%s) does not identify the owned Go lock %+v: %+v %v", name, e.Lock, got, err)
-		}
-		return &got
-	}
-	var baseline *nativeMDSCephFSFlockState
-	probe := func(t *testing.T, wantErrno int, into *[]nativeMDSCephFSRanksReceipt) {
-		t.Helper()
-		r := native(t, "flock-ex-nb", target)
-		*into = append(*into, r)
-		if err := checkRanksHeldFlockProbe(r, gid, e.Ino, wantErrno, &baseline); err != nil {
-			t.Fatal(err)
-		}
-	}
+
 	leaf := func(name string, run func(*testing.T)) bool {
 		at := time.Now()
 		ok := t.Run(name, run)
 		caseTimes[name] = time.Since(at).Milliseconds()
-		if agent != nil {
-			if s := agent.snapshot(); len(s.Errors) != 0 {
+		if sc.agent != nil {
+			if s := sc.agent.snapshot(); len(s.Errors) != 0 {
 				t.Error("held-lock takeover cap agent", s.Errors)
 				ok = false
 			}
@@ -242,198 +155,233 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		return ok
 	}
 
-	if !leaf("hold_flock_on_rank0", func(t *testing.T) {
-		var err error
-		if conn, err = mds.Open(ctx, client, topo.Ranks[0].target(fresh.FSCID, 0)); err != nil {
-			t.Fatal(err)
-		}
-		if session, err = conn.OpenSession(ctx, options); err != nil {
-			t.Fatal(err)
-		}
-		agent = startCephFSCapAgent(ctx, session)
-		observed := native(t, "observe", strconv.FormatUint(gid, 10))
-		if err := checkNativeCephFSSession(observed.view(0).session(gid), identity, metadata); err != nil {
-			t.Fatal(err)
-		}
-		_, tr := submit(t, "mkdir dir", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
-		if tr.Target == nil {
-			t.Fatal("mkdir trace missing")
-		}
-		dirIno = tr.Target.Ino
-		_, tr = submit(t, "mkdir mig", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: dirIno, Path: plan.Migrate}}, nil)
-		if tr.Target == nil {
-			t.Fatal("mkdir trace missing")
-		}
-		migIno = tr.Target.Ino
-		first, tr := submit(t, "create lock file", mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: migIno, Path: plan.MigrateFiles[0]}}, nil)
-		if tr.Target == nil || !cephfsCreated(first.Extra, tr.Target.Ino) {
-			t.Fatal("lock file create differs")
-		}
-		e.Ino = tr.Target.Ino
-		agent.open(e.Ino, cephFileModeRDWR)
-		e.Lock = cephfsFilelock{Client: gid, Owner: cephFlockGoOwner, Type: cephFlockExclusive}
-		setLock(t, "flock-exclusive-acquire", cephFlockExclusive)
-		probe(t, 11, &e.ProbeBefore)
-		e.GetBefore = getLock(t, "flock get before takeover")
-	}) {
+	if !leaf("hold_flock_on_rank0", sc.holdFlockOnRank0) {
 		return
 	}
 
-	if !leaf("standby_takeover_restores_flock", func(t *testing.T) {
-		armed := native(t, "takeover-arm").Takeover
-		e.Armed, e.Standby = &armed.Armed, &armed.Standby
-		lost := session
-		if _, err := nativeControl.request(ctx, "takeover-fire"); err != nil {
-			t.Fatal("native MDS fail", err)
-		}
-		fired := time.Now()
-		select {
-		case <-lost.Done():
-		case <-time.After(45 * time.Second):
-			t.Fatal("the rank-0 session did not end after its daemon failed")
-		}
-		e.Rank0Lost = lost.Status()
-		if e.Rank0Lost.State != mds.SessionLost {
-			t.Fatalf("rank-0 session ended %d, not Lost: %v", e.Rank0Lost.State, lost.Err())
-		}
-		previous := agent
-		select {
-		case <-previous.done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("the rank-0 agent did not observe the lost session")
-		}
-		deadline := time.Now().Add(60 * time.Second)
-		for e.NewRank0 == nil {
-			r, err := nativeControl.request(ctx, "takeover-status")
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := r.Status
-			sample := ranksStatusSample{AfterFireMillis: time.Since(fired).Milliseconds(), FSMapEpoch: s.Topology.FSMapEpoch, Standbys: s.Topology.Standbys,
-				Failed: s.Topology.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist}
-			if len(s.Topology.Ranks) == 2 {
-				sample.Rank0, sample.Rank1 = s.Topology.Ranks[0], s.Topology.Ranks[1]
-			}
-			e.Timeline = append(e.Timeline, sample)
-			if r0 := sample.Rank0; r0 != nil && r0.GID == armed.Standby.GID && r0.Name == armed.Standby.Name && r0.State == "up:reconnect" {
-				e.NewRank0 = r0
-				break
-			}
-			if r0 := sample.Rank0; r0 != nil && r0.GID == armed.Standby.GID && r0.State != "up:replay" && r0.State != "up:resolve" && r0.State != "up:reconnect" {
-				t.Fatal("the standby left rank 0's reconnect phase before the Go client reconnected", r0)
-			}
-			if !pollAgain(deadline, 100*time.Millisecond) {
-				t.Fatal("the standby did not reach rank 0's reconnect phase", s)
-			}
-		}
-		if e.NewRank0.Name == armed.Armed.Name || e.NewRank0.Endpoint != armed.Standby.Endpoint || e.NewRank0.Incarnation == armed.Armed.Incarnation {
-			t.Fatal("rank 0 is not the standby daemon in a new incarnation", e.NewRank0, armed.Standby)
-		}
-		dials.allowMDS(e.NewRank0.Endpoint)
-		if err := conn.Close(); err != nil {
-			t.Fatal(err)
-		}
-		caps, realmState, err := previous.reconnectState(realms)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// The held lock travels only in this caller-built record; no
-		// SETFILELOCK is sent again.
-		at := slices.IndexFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == e.Ino })
-		if at < 0 || len(caps[at].Flock) != 0 {
-			t.Fatal("the lock file has no capability to reconnect, or it already carries a lock blob")
-		}
-		blob := cephfsFilelockBlob(nil, []cephfsFilelock{e.Lock})
-		caps[at].Flock, e.ReconnectBlobHex, e.ReconnectCaps = blob, hex.EncodeToString(blob), caps
-		if conn, err = mds.Open(ctx, client, e.NewRank0.target(fresh.FSCID, 0)); err != nil {
-			t.Fatal("open the new rank-0 daemon", err)
-		}
-		reconnecting, stop := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := conn.ReconnectSession(reconnecting, lost, mds.ReconnectState{Caps: caps, Realms: realmState}, options)
-		stop()
-		if err != nil || len(calls) != 0 {
-			t.Fatal("CephFS reconnect to the standby that took rank 0", err)
-		}
-		session = reopened
-		agent = startCephFSCapAgentFrom(ctx, reopened, previous)
-		e.Reconnected = reopened.Status()
-		if e.Reconnected.State != mds.SessionOpen || e.Reconnected.ReconnectedFrom != e.Rank0Lost.Generation || e.Reconnected.GlobalID != gid {
-			t.Fatalf("reconnected rank-0 session differs: %+v", e.Reconnected)
-		}
-		deadline = time.Now().Add(60 * time.Second)
-		for {
-			r, err := nativeControl.request(ctx, "takeover-status")
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := r.Status
-			if len(s.Topology.Ranks) == 2 && s.Topology.Ranks[0] != nil && s.Topology.Ranks[0].GID == e.NewRank0.GID && s.Topology.Ranks[0].State == "up:active" && len(s.Topology.Standbys) == 1 {
-				break
-			}
-			if !pollAgain(deadline, 250*time.Millisecond) {
-				t.Fatal("the new rank-0 daemon did not become active with a standby", s)
-			}
-		}
-		adopted := native(t, "takeover-adopt")
-		e.Adopted = adopted.Takeover.Adopted
-		after := native(t, "observe", strconv.FormatUint(gid, 10))
-		if err := checkNativeCephFSSession(after.view(0).session(gid), identity, metadata); err != nil {
-			t.Fatal("the reconnected session is not open on the new rank-0 daemon", err)
-		}
-		probe(t, 11, &e.ProbeAfter)
-		e.GetAfter = getLock(t, "flock get after takeover")
-		setLock(t, "flock-exclusive-unlock", cephFlockUnlock)
-		probe(t, 0, &e.ProbeAfter)
-		// Exactly one acquire before and one unlock after the takeover.
-		if err := heldFlockCallsMatch(e.Calls, []heldFlockCall{heldFlockWantCall(heldLock{Rule: cephLockRuleFlock, cephfsFilelock: e.Lock}, cephLockRuleFlock, cephFlockExclusive, 0),
-			heldFlockWantCall(heldLock{Rule: cephLockRuleFlock, cephfsFilelock: e.Lock}, cephLockRuleFlock, cephFlockUnlock, 0)}); err != nil {
-			t.Fatal(err)
-		}
-		var locks []uint64
-		for _, r := range e.Requests {
-			if r.Op == cephmds.OpSetFileLock {
-				locks = append(locks, r.TID)
-			}
-		}
-		if !slices.Equal(locks, []uint64{e.Calls[0].TID, e.Calls[1].TID}) {
-			t.Fatal("a SETFILELOCK was submitted outside the two lock calls", locks)
-		}
-	}) {
+	if !leaf("standby_takeover_restores_flock", sc.standbyTakeoverRestoresFlock) {
 		return
 	}
 
-	leaf("cleanup_unlink_release_close", func(t *testing.T) {
-		if _, _, err := agent.close(e.Ino, cephFileModeRDWR); err != nil {
-			t.Fatal(err)
-		}
-		submit(t, "unlink lock file", mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: migIno, Path: plan.MigrateFiles[0]}}, nil)
-		submit(t, "rmdir mig", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: dirIno, Path: plan.Migrate}}, nil)
-		submit(t, "rmdir dir", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
-		st := native(t, "stat", "dir").Native
-		if e.NamespaceRemoved = st != nil && st.Stat != nil && !st.Stat.Exists && st.Stat.Errno == 2; !e.NamespaceRemoved {
-			t.Fatal("native stat still finds the owned directory", st)
-		}
-		items, barrier := agent.releaseAll()
-		if len(items) != 0 {
-			if err := session.ReleaseCaps(ctx, items, barrier); err != nil {
-				t.Fatal(err)
-			}
-		}
-		closing, stop := context.WithTimeout(ctx, 15*time.Second)
-		err := session.Close(closing)
-		stop()
-		if err != nil || session.Status().State != mds.SessionClosed {
-			t.Fatal("Close was not confirmed", err)
-		}
-		after := native(t, "observe", strconv.FormatUint(gid, 10))
-		if e.SessionClosedNative = after.view(0).session(gid) == nil && after.view(1).session(gid) == nil; !e.SessionClosedNative {
-			t.Fatal("the closed session remains natively")
-		}
-		if dials.OSD.Load() != 0 {
-			t.Fatal("the held-lock takeover client dialed an OSD")
-		}
+	leaf("cleanup_unlink_release_close", sc.cleanupUnlinkReleaseClose)
+}
+
+type rankLockScenario struct {
+	ctx           context.Context
+	fresh         nativeMDSFresh
+	identity      string
+	keyFile       string
+	plan          nativeMDSCephFSRanksPlan
+	topo          nativeMDSCephFSRanksTopology
+	nativeControl *mdsCephFSRanksControl
+	metadata      map[string]string
+	options       mds.SessionOptions
+	dials         *recoveryDials
+	client        *control.Client
+	gid           uint64
+	target        string
+	e             *ranksHeldFlockEvidence
+	conn          *mds.Connection
+	session       *mds.Session
+	agent         *cephfsCapAgent
+	epoch         uint32
+	dirIno        uint64
+	migIno        uint64
+	realms        map[uint64]cephmds.SnapRealm
+	started       time.Time
+	baseline      *nativeMDSCephFSFlockState
+}
+
+func (sc *rankLockScenario) native(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {
+	t.Helper()
+	r, err := sc.nativeControl.request(sc.ctx, action, args...)
+	if err != nil {
+		t.Fatal("native", action, args, err)
+	}
+	if r.Topology != nil {
+		sc.epoch = r.Topology.MDSMapEpoch
+	}
+	return r
+}
+
+// submit sends one request on the rank-0 session, applies its first
+// reply and waits for the safe one. accepted is called once Submit
+// accepted the call.
+func (sc *rankLockScenario) submit(t *testing.T, name string, r mds.Request, accepted func(uint64)) (mds.Reply, cephmds.Trace) {
+	t.Helper()
+	r.MDSMapEpoch = sc.epoch
+	out, err := (cephfsConsumer{session: sc.session, agent: sc.agent, realms: sc.realms}).request(sc.ctx, name, r, accepted)
+	rec := ranksHeldFlockRequest{Name: name, Op: r.Op, TID: out.tid(), Result: out.first.Result, Safe: out.first.Safe}
+	if err != nil {
+		rec.Error = err.Error()
+	}
+	sc.e.Requests = append(sc.e.Requests, rec)
+	if err != nil || rec.Result != 0 {
+		t.Fatal("reply", name, rec.Result, err)
+	}
+	return out.first, out.trace
+}
+
+func (sc *rankLockScenario) setLock(t *testing.T, name string, kind byte) {
+	t.Helper()
+	sc.submit(t, name, mds.Request{Op: cephmds.OpSetFileLock, Path: cephmds.FilePath{Ino: sc.e.Ino}, Args: cephfsFlockArgs(kind, cephFlockGoOwner)}, func(tid uint64) {
+		sc.e.Calls = append(sc.e.Calls, heldFlockCall{Name: name, Rule: cephLockRuleFlock, Client: sc.gid, Owner: cephFlockGoOwner, Type: kind, TID: tid, Outcome: "reply result 0"})
 	})
+}
+
+func (sc *rankLockScenario) getLock(t *testing.T, name string) *cephfsFilelock {
+	t.Helper()
+	first, _ := sc.submit(t, name, mds.Request{Op: cephmds.OpGetFileLock, Path: cephmds.FilePath{Ino: sc.e.Ino}, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner+1)}, nil)
+	got, err := cephfsDecodeFilelock(first.Extra)
+	if err != nil || got != sc.e.Lock {
+		t.Fatalf("GETFILELOCK (%s) does not identify the owned Go lock %+v: %+v %v", name, sc.e.Lock, got, err)
+	}
+	return &got
+}
+
+func (sc *rankLockScenario) probe(t *testing.T, wantErrno int, into *[]nativeMDSCephFSRanksReceipt) {
+	t.Helper()
+	r := sc.native(t, "flock-ex-nb", sc.target)
+	*into = append(*into, r)
+	if err := checkRanksHeldFlockProbe(r, sc.gid, sc.e.Ino, wantErrno, &sc.baseline); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (sc *rankLockScenario) holdFlockOnRank0(t *testing.T) {
+	var err error
+	if sc.conn, err = mds.Open(sc.ctx, sc.client, sc.topo.Ranks[0].target(sc.fresh.FSCID, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if sc.session, err = sc.conn.OpenSession(sc.ctx, sc.options); err != nil {
+		t.Fatal(err)
+	}
+	sc.agent = startCephFSCapAgent(sc.ctx, sc.session)
+	observed := sc.native(t, "observe", strconv.FormatUint(sc.gid, 10))
+	if err := checkNativeCephFSSession(observed.view(0).session(sc.gid), sc.identity, sc.metadata); err != nil {
+		t.Fatal(err)
+	}
+	_, tr := sc.submit(t, "mkdir dir", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: sc.plan.Directory}}, nil)
+	if tr.Target == nil {
+		t.Fatal("mkdir trace missing")
+	}
+	sc.dirIno = tr.Target.Ino
+	_, tr = sc.submit(t, "mkdir mig", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: sc.dirIno, Path: sc.plan.Migrate}}, nil)
+	if tr.Target == nil {
+		t.Fatal("mkdir trace missing")
+	}
+	sc.migIno = tr.Target.Ino
+	first, tr := sc.submit(t, "create lock file", mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
+		Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: sc.migIno, Path: sc.plan.MigrateFiles[0]}}, nil)
+	if tr.Target == nil || !cephfsCreated(first.Extra, tr.Target.Ino) {
+		t.Fatal("lock file create differs")
+	}
+	sc.e.Ino = tr.Target.Ino
+	sc.agent.open(sc.e.Ino, cephFileModeRDWR)
+	sc.e.Lock = cephfsFilelock{Client: sc.gid, Owner: cephFlockGoOwner, Type: cephFlockExclusive}
+	sc.setLock(t, "flock-exclusive-acquire", cephFlockExclusive)
+	sc.probe(t, 11, &sc.e.ProbeBefore)
+	sc.e.GetBefore = sc.getLock(t, "flock get before takeover")
+}
+
+func (sc *rankLockScenario) standbyTakeoverRestoresFlock(t *testing.T) {
+	armed := sc.native(t, "takeover-arm").Takeover
+	sc.e.Armed, sc.e.Standby = &armed.Armed, &armed.Standby
+	lost := sc.session
+	if _, err := sc.nativeControl.request(sc.ctx, "takeover-fire"); err != nil {
+		t.Fatal("native MDS fail", err)
+	}
+	fired := time.Now()
+	select {
+	case <-lost.Done():
+	case <-time.After(45 * time.Second):
+		t.Fatal("the rank-0 session did not end after its daemon failed")
+	}
+	sc.e.Rank0Lost = lost.Status()
+	if sc.e.Rank0Lost.State != mds.SessionLost {
+		t.Fatalf("rank-0 session ended %d, not Lost: %v", sc.e.Rank0Lost.State, lost.Err())
+	}
+	previous := sc.agent
+	select {
+	case <-previous.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the rank-0 agent did not observe the lost session")
+	}
+	transition := rankTakeover{native: sc.nativeControl, armed: armed, record: rankTimeline(fired, &sc.e.Timeline)}
+	sc.e.NewRank0 = transition.awaitReconnect(t, sc.ctx)
+	sc.dials.allowMDS(sc.e.NewRank0.Endpoint)
+	state := takeoverState(t, sc.conn, previous, sc.realms)
+	caps := state.Caps
+	// The held lock travels only in this caller-built record; no
+	// SETFILELOCK is sent again.
+	at := slices.IndexFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == sc.e.Ino })
+	if at < 0 || len(caps[at].Flock) != 0 {
+		t.Fatal("the lock file has no capability to reconnect, or it already carries a lock blob")
+	}
+	blob := cephfsFilelockBlob(nil, []cephfsFilelock{sc.e.Lock})
+	caps[at].Flock, sc.e.ReconnectBlobHex, sc.e.ReconnectCaps = blob, hex.EncodeToString(blob), caps
+	reconnect := cephfsReconnect{client: sc.client, target: sc.e.NewRank0.target(sc.fresh.FSCID, 0), lost: lost, state: state, options: sc.options}
+	reopened, calls, err := reconnect.open(sc.ctx, &sc.conn)
+	if err != nil || len(calls) != 0 {
+		t.Fatal("CephFS reconnect to the standby that took rank 0", err)
+	}
+	sc.session = reopened
+	sc.agent = startCephFSCapAgentFrom(sc.ctx, reopened, previous)
+	sc.e.Reconnected = reopened.Status()
+	if sc.e.Reconnected.State != mds.SessionOpen || sc.e.Reconnected.ReconnectedFrom != sc.e.Rank0Lost.Generation || sc.e.Reconnected.GlobalID != sc.gid {
+		t.Fatalf("reconnected rank-0 session differs: %+v", sc.e.Reconnected)
+	}
+	adopted, _ := transition.adopt(t, sc.ctx)
+	sc.e.Adopted = adopted.Adopted
+	after := sc.native(t, "observe", strconv.FormatUint(sc.gid, 10))
+	if err := checkNativeCephFSSession(after.view(0).session(sc.gid), sc.identity, sc.metadata); err != nil {
+		t.Fatal("the reconnected session is not open on the new rank-0 daemon", err)
+	}
+	sc.probe(t, 11, &sc.e.ProbeAfter)
+	sc.e.GetAfter = sc.getLock(t, "flock get after takeover")
+	sc.setLock(t, "flock-exclusive-unlock", cephFlockUnlock)
+	sc.probe(t, 0, &sc.e.ProbeAfter)
+	// Exactly one acquire before and one unlock after the takeover.
+	if err := heldFlockCallsMatch(sc.e.Calls, []heldFlockCall{heldFlockWantCall(heldLock{Rule: cephLockRuleFlock, cephfsFilelock: sc.e.Lock}, cephLockRuleFlock, cephFlockExclusive, 0),
+		heldFlockWantCall(heldLock{Rule: cephLockRuleFlock, cephfsFilelock: sc.e.Lock}, cephLockRuleFlock, cephFlockUnlock, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	var locks []uint64
+	for _, r := range sc.e.Requests {
+		if r.Op == cephmds.OpSetFileLock {
+			locks = append(locks, r.TID)
+		}
+	}
+	if !slices.Equal(locks, []uint64{sc.e.Calls[0].TID, sc.e.Calls[1].TID}) {
+		t.Fatal("a SETFILELOCK was submitted outside the two lock calls", locks)
+	}
+}
+
+func (sc *rankLockScenario) cleanupUnlinkReleaseClose(t *testing.T) {
+	if _, _, err := sc.agent.close(sc.e.Ino, cephFileModeRDWR); err != nil {
+		t.Fatal(err)
+	}
+	sc.submit(t, "unlink lock file", mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: sc.migIno, Path: sc.plan.MigrateFiles[0]}}, nil)
+	sc.submit(t, "rmdir mig", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: sc.dirIno, Path: sc.plan.Migrate}}, nil)
+	sc.submit(t, "rmdir dir", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: 1, Path: sc.plan.Directory}}, nil)
+	st := sc.native(t, "stat", "dir").Native
+	if sc.e.NamespaceRemoved = st != nil && st.Stat != nil && !st.Stat.Exists && st.Stat.Errno == 2; !sc.e.NamespaceRemoved {
+		t.Fatal("native stat still finds the owned directory", st)
+	}
+	items, barrier := sc.agent.releaseAll()
+	if len(items) != 0 {
+		if err := sc.session.ReleaseCaps(sc.ctx, items, barrier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cephfsConsumer{session: sc.session, agent: sc.agent}.close(t, sc.ctx)
+	after := sc.native(t, "observe", strconv.FormatUint(sc.gid, 10))
+	if sc.e.SessionClosedNative = after.view(0).session(sc.gid) == nil && after.view(1).session(sc.gid) == nil; !sc.e.SessionClosedNative {
+		t.Fatal("the closed session remains natively")
+	}
+	if sc.dials.OSD.Load() != 0 {
+		t.Fatal("the held-lock takeover client dialed an OSD")
+	}
 }
 
 // checkRanksHeldFlockProbe checks one lock probe receipt of the two-rank

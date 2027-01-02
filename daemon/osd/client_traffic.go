@@ -12,11 +12,10 @@ import (
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

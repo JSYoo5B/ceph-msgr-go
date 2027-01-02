@@ -4,17 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type epochFixture struct {
@@ -26,6 +26,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 	t.Helper()
 	fixture := &epochFixture{started: make(chan struct{})}
 	options := mockOptions(t, 20, [16]byte{1})
+	options.ConnectTimeout = 10 * time.Second
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, FSID: [16]byte{1}, MonMap: clienttest.EpochMonMap(1, initialEpoch)}
 		switch {
@@ -158,7 +159,11 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 					t.Fatal("cold MGR did not wait locally for renewed service ticket", err, fixture.mgrDials.Load())
 				}
 			}
-			release <- struct{}{}
+			select {
+			case release <- struct{}{}:
+			case <-ctx.Done():
+				t.Fatal("held dial ended before release", ctx.Err())
+			}
 			waitEpochTickets(t, c, ctx)
 			// One renewal handshake plus one barrier handshake to the same MON:
 			// the first MonMap reply proves that MON applied the new keys only

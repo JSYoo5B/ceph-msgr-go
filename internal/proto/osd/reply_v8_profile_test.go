@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -37,6 +37,27 @@ func TestReplyV8CapabilityChangesOnlyRequestFeatureTail(t *testing.T) {
 		}
 		assertReplyV8RequestTail(t, got, "pg-list-v8-native-request-v8-list", features)
 	})
+}
+
+// Only the negotiated feature trailer changes in the daemon v6 request.
+// The client v6 profile still rejects the same combination.
+func TestDaemonObjecterReplyV8(t *testing.T) {
+	features := oracleFeatures | featureNewOSDReply
+	m, err := EncodeObjecterRequest(oracleRequest(), features, wire.DefaultLimit)
+	want := oracleBytes(t, "request-v6.front")
+	// A v6 request includes the 2/2 reqid after the negotiated mask.
+	const reqID = 6 + 21
+	mask := want[len(want)-reqID-8 : len(want)-reqID]
+	if binary.LittleEndian.Uint64(mask) != oracleFeatures {
+		t.Fatal("unexpected native feature field")
+	}
+	binary.LittleEndian.PutUint64(mask, features)
+	if err != nil || m.Version != 6 || m.CompatVersion != 3 || !bytes.Equal(m.Front, want) {
+		t.Fatal("daemon request changed", err)
+	}
+	if _, err := EncodeObjecterRequest(oracleRequest(), features|featureNewOSDOp, wire.DefaultLimit); !errors.Is(err, ErrFeatures) {
+		t.Fatal("accepted a newer request format", err)
+	}
 }
 
 func assertReplyV8RequestTail(t *testing.T, got message.Message, name string, features uint64) {

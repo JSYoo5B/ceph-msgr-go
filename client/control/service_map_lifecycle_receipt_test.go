@@ -1,8 +1,9 @@
 package control_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 // Native and Go maps may be sampled at different epochs. An entry's start

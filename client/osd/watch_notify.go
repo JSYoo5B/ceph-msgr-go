@@ -1,8 +1,6 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-
 	"context"
 	"encoding/binary"
 	"errors"
@@ -10,9 +8,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -123,7 +121,8 @@ func (o *Connection) reserveWatchLocked(w *WatchStream) error {
 	if o.watchState == nil {
 		o.watchState = &osdWatchState{streams: make(map[uint64]*WatchStream)}
 	}
-	if len(o.watchState.streams) >= 64 {
+	const maxWatchStreams = 64
+	if len(o.watchState.streams) >= maxWatchStreams {
 		return ErrWatchLimit
 	}
 	if o.watchState.streams[w.cookie] != nil {
@@ -138,13 +137,19 @@ func (o *Connection) prepareWatchStream(request Request, options WatchOptions) (
 		return request, options, err
 	}
 	request.Placement = cloneOSDPlacement(request.Placement)
-	if len(request.Operations) != 0 || request.ReadSnapshot != 0 && request.ReadSnapshot != cephosd.NoSnap || request.SnapContext.Sequence != 0 || len(request.SnapContext.Snapshots) != 0 || request.OrderSnapshots || request.EnforceSnapContext {
+	if len(request.Operations) != 0 ||
+		request.ReadSnapshot != 0 && request.ReadSnapshot != cephosd.NoSnap ||
+		request.SnapContext.Sequence != 0 ||
+		len(request.SnapContext.Snapshots) != 0 ||
+		request.OrderSnapshots ||
+		request.EnforceSnapContext {
 		return request, options, osdproto.ErrRequest
 	}
 	if options.MaxBufferedBytes == 0 {
 		options.MaxBufferedBytes = o.client.options.MaxFrameSize
 	}
-	if options.MaxBufferedBytes < 64 || options.MaxBufferedBytes > o.client.options.MaxFrameSize {
+	const minWatchBytes = 64
+	if options.MaxBufferedBytes < minWatchBytes || options.MaxBufferedBytes > o.client.options.MaxFrameSize {
 		return request, options, osdproto.ErrRequest
 	}
 	return request, options, nil
@@ -168,7 +173,10 @@ func (o *Connection) WatchObject(ctx context.Context, request Request, options W
 	if err != nil {
 		return nil, Reply{}, err
 	}
-	reply, err := w.performWatchOperation(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
+	reply, err := w.performWatchOperation(ctx, request.MapEpoch, Operation{
+		Code:  WatchOperation,
+		Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds},
+	})
 	if err != nil {
 		w.finish(err)
 	} else {
@@ -244,7 +252,7 @@ func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
-// successful server reply, which confirms the removal. An messenger.OutcomeUnknownError
+// successful server reply, which confirms the removal. A messenger.OutcomeUnknownError
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
 func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {
@@ -332,7 +340,22 @@ func (o *Connection) handleWatch(source *messenger.Session, m message.Message) e
 
 func (o *Connection) publishWatchEvent(source *messenger.Session, e osdproto.WatchEvent) error {
 	c := o.client
-	event := WatchEvent{Opcode: e.Opcode, Cookie: e.Cookie, Version: e.Version, NotifyID: e.NotifyID, NotifierGlobalID: e.NotifierGlobalID, ReturnCode: e.ReturnCode, Payload: e.Payload, RawFront: e.RawFront, RawData: e.RawData, Source: o.target, GlobalID: o.globalID, SessionGeneration: o.generation, Replies: e.Replies, Missed: e.Missed}
+	event := WatchEvent{
+		Opcode:            e.Opcode,
+		Cookie:            e.Cookie,
+		Version:           e.Version,
+		NotifyID:          e.NotifyID,
+		NotifierGlobalID:  e.NotifierGlobalID,
+		ReturnCode:        e.ReturnCode,
+		Payload:           e.Payload,
+		RawFront:          e.RawFront,
+		RawData:           e.RawData,
+		Source:            o.target,
+		GlobalID:          o.globalID,
+		SessionGeneration: o.generation,
+		Replies:           e.Replies,
+		Missed:            e.Missed,
+	}
 	size := uint64(len(e.RawFront)) + uint64(len(e.RawData)) + 256 + uint64(len(e.Replies))*48 + uint64(len(e.Missed))*16
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()

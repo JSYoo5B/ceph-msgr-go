@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -47,21 +46,12 @@ type AuthReply struct {
 // DecodeAuthReply decodes a front-only MAuthReply within limit, which
 // includes the 41-byte Messenger header. Failure returns no partial reply.
 func DecodeAuthReply(m message.Message, limit uint32) (decoded AuthReply, decodeErr error) {
-	defer codec.WrapDecode("AuthReply", &decodeErr)
+	defer codec.AbortDecode("AuthReply", &decoded, &decodeErr)
 	limit = codec.Limit(limit)
-	if m.Type != ceph.AuthReplyMessage {
-		return AuthReply{}, message.ErrFrame
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.AuthReplyMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return AuthReply{}, err
 	}
-	if m.CompatVersion > 1 {
-		return AuthReply{}, fmt.Errorf("%w: auth reply compatibility version %d: %w", message.ErrFrame, m.CompatVersion, wire.ErrVersion)
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return AuthReply{}, wire.ErrLimit
-	}
-	if len(m.Middle) != 0 || len(m.Data) != 0 {
-		return AuthReply{}, message.ErrFrame
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	r := AuthReply{Protocol: d.U32(), Result: int32(d.U32()), GlobalID: d.U64()}
 	r.ResultBL = bytes.Clone(d.Bytes())
 	r.Message = d.String()

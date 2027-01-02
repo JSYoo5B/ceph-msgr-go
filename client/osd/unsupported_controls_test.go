@@ -10,7 +10,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -67,7 +66,7 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				if err != nil {
 					t.Fatal(err)
 				}
-				peer := <-peers
+				peer := nextOSDPeer(t, peers)
 				input := osdTestRequest()
 				input.ClientIncarnation = 9
 				input.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
@@ -89,7 +88,7 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				}
 				// A complete peer write can race with receiver-triggered Close.
 				// The resulting error is checked at the operation, not here.
-				_ = osdMapsWrite(peer, controlMessage)
+				_ = peer.writeMessage(controlMessage)
 				var got response
 				select {
 				case got = <-finished:

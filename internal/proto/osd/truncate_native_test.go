@@ -3,10 +3,10 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -46,8 +46,8 @@ func truncateNativeRequests() map[string]Request {
 // src/osdc/Objecter.h read_trunc, write_trunc and trunc). Fresh native encoders
 // built them and separate native decoders checked them; headers use offline
 // sequence/ACK inputs. The same requests without truncate fields must differ.
-// No v8 vector exists, so EncodeRequestV8's copy of the field order is not
-// covered.
+// The v6, v8 and v9 encoders share encodeOperations. These vectors do
+// not include a v8 request with truncate fields.
 func TestTruncateFieldRequestsMatchFreshNativeEncoder(t *testing.T) {
 	requests := truncateNativeRequests()
 	for _, tc := range []struct {
@@ -68,7 +68,7 @@ func TestTruncateFieldRequestsMatchFreshNativeEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-			native := xattrNativeMessage(t, tc.name)
+			native := nativeV6Message(t, tc.name)
 			if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 212 || string(native.Data) != tc.data ||
 				!bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 				t.Fatalf("Go truncate-field request differs from fresh native encoding\nGo     front %x\nnative front %x", m.Front, native.Front)
@@ -80,7 +80,7 @@ func TestTruncateFieldRequestsMatchFreshNativeEncoder(t *testing.T) {
 			// truncate_size, truncate_seq) and payload_len.
 			op := binary.LittleEndian.AppendUint16(nil, tc.opcode)
 			op = append(op, 0, 0, 0, 0)
-			op = append(op, xattrLiteral(t, tc.union)...)
+			op = append(op, wireLiteral(t, tc.union)...)
 			op = binary.LittleEndian.AppendUint32(op, uint32(len(tc.data)))
 			if !bytes.Contains(native.Front, op) {
 				t.Fatalf("native extent union with truncate fields differs: %x", native.Front)
@@ -119,7 +119,7 @@ func TestDecodeFreshNativeTruncateFieldReplies(t *testing.T) {
 		{"truncate-native-reply-v6-trunc-noop", truncateNativeTrunc, FlagWrite | cephosd.FlagAck | cephosd.FlagOnDisk | FlagReturnVec, 0, "", Version{Epoch: 11, Version: 23}, 23},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

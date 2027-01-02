@@ -3,11 +3,12 @@ package mds
 import (
 	"bytes"
 	"errors"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -23,7 +24,7 @@ func testBeacon(state int32) cephmds.Beacon {
 			ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}},
 			Incompatible:       cephmds.FeatureSet{Mask: 0x6, Names: []cephmds.NamedFeature{{ID: 1, Name: "base v0.20"}, {ID: 2, Name: "client writeable ranges"}}},
 		},
-		Health:      []cephmds.HealthMetric{{Type: 3, Severity: cephmds.HealthWarn, Message: "slow", Metadata: map[string]string{"b": "2", "a": "1"}}},
+		Health:      []cephmds.HealthMetric{{Type: 3, Severity: ceph.HealthWarn, Message: "slow", Metadata: map[string]string{"b": "2", "a": "1"}}},
 		MDSFeatures: 0x3fff, FS: "cephfs",
 	}
 	b.FSID[0], b.FSID[15] = 0xaa, 0x55
@@ -51,8 +52,14 @@ func TestBeaconRoundTripsWithAndWithoutSysInfo(t *testing.T) {
 			t.Fatalf("state %d: %+v != %+v", state, got, b)
 		}
 		// The boot beacon carries a sys_info map the standby one has not.
-		other := testBeacon(cephmds.StateBoot + cephmds.StateStandby - state)
-		om, _ := EncodeBeacon(other, 0)
+		other := cephmds.StateBoot
+		if state == cephmds.StateBoot {
+			other = cephmds.StateStandby
+		}
+		om, err := EncodeBeacon(testBeacon(other), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if (state == cephmds.StateBoot) != (len(m.Front) > len(om.Front)) {
 			t.Fatalf("sys_info presence in state %d", state)
 		}
@@ -98,7 +105,9 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 	}
 	// Offsets in the standby beacon front: Paxos prefix 18, fsid 16,
 	// global_id 8, state 4, seq 8, name 4+5, then standby_for_rank.
-	rank := 18 + 16 + 8 + 4 + 8 + 9
+	const sessionMon = 8
+	const epochHigh = 4
+	const rank = 18 + 16 + 8 + 4 + 8 + 9
 	mutate := func(f func([]byte)) message.Message {
 		c := m
 		c.Front = bytes.Clone(m.Front)
@@ -106,20 +115,27 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 		return c
 	}
 	for name, bad := range map[string]message.Message{
-		"session mon":      mutate(func(p []byte) { p[8] = 0 }),
+		"session mon":      mutate(func(p []byte) { p[sessionMon] = 0 }),
 		"standby for rank": mutate(func(p []byte) { p[rank] = 0 }),
-		"epoch over u32":   mutate(func(p []byte) { p[4] = 1 }),
-		"trailing byte":    {Type: 100, Version: 8, CompatVersion: 6, Front: append(bytes.Clone(m.Front), 0)},
-		"other header":     {Type: 100, Version: 7, CompatVersion: 6, Front: m.Front},
-		"data segment":     {Type: 100, Version: 8, CompatVersion: 6, Front: m.Front, Data: []byte{1}},
+		"epoch over u32":   mutate(func(p []byte) { p[epochHigh] = 1 }),
+		"trailing byte":    {Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: append(bytes.Clone(m.Front), 0)},
+		"other header":     {Type: ceph.MDSBeaconMessage, Version: 7, CompatVersion: 6, Front: m.Front},
+		"data segment":     {Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: m.Front, Data: []byte{1}},
 	} {
-		if _, err := DecodeBeacon(bad, 0); err == nil {
-			t.Errorf("%s accepted", name)
+		want := ErrMap
+		switch name {
+		case "other header":
+			want = wire.ErrVersion
+		case "data segment", "trailing byte":
+			want = message.ErrFrame
+		}
+		if _, err := DecodeBeacon(bad, 0); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", name, err, want)
 		}
 	}
 	for n := range len(m.Front) {
-		if _, err := DecodeBeacon(message.Message{Type: 100, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); err == nil {
-			t.Fatalf("truncation at %d accepted", n)
+		if _, err := DecodeBeacon(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); !errors.Is(err, message.ErrFrame) {
+			t.Fatalf("truncation at %d: want frame error, got %v", n, err)
 		}
 	}
 	if _, err := DecodeBeacon(m, 64); !errors.Is(err, wire.ErrLimit) {

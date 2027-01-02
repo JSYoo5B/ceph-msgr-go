@@ -4,15 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-	"io"
-	"testing"
 )
 
-// validCRCFrame returns a two-segment rev1 CRC frame and the offsets of its
-// preamble fields, for tests that corrupt one field and re-sign the preamble.
+// validCRCFrame returns a two-segment rev1 CRC frame for preamble corruption tests.
 func validCRCFrame(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -145,9 +145,7 @@ func TestAbortedSecureFramePreservesStream(t *testing.T) {
 	}
 }
 
-// Only a msgr2 banner of exactly 16 payload bytes is accepted. A msgr1 banner,
-// a different prefix or another payload length is refused without reading on,
-// so there is no msgr1 or msgr2.0 fallback.
+// Refuse other prefixes and out-of-range lengths before reading the payload.
 func TestBannerRefusesMsgr1AndMalformedBanners(t *testing.T) {
 	local := Banner{Supported: Revision1 | Compression, Required: Revision1}
 	good := Banner{Supported: Revision1, Required: Revision1}.Encode()
@@ -162,8 +160,8 @@ func TestBannerRefusesMsgr1AndMalformedBanners(t *testing.T) {
 	}{
 		{"msgr1", []byte("ceph v027\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")},
 		{"other prefix", append([]byte("ceph v3\n"), good[8:]...)},
-		{"short payload length", withLength(8)},
-		{"long payload length", withLength(24)},
+		{"short payload length", withLength(15)},
+		{"long payload length", withLength(4097)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ReadBanner(bytes.NewReader(tc.in), local)
@@ -180,5 +178,22 @@ func TestBannerRefusesMsgr1AndMalformedBanners(t *testing.T) {
 	// A peer without REVISION_1 is msgr2.0 and is refused by feature check.
 	if _, err := ReadBanner(bytes.NewReader(Banner{Supported: Compression}.Encode()), local); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("msgr2.0 peer: %v", err)
+	}
+}
+
+func TestExtendedBannerTranscript(t *testing.T) {
+	local := Banner{Supported: Revision1 | Compression, Required: Revision1}
+	for _, n := range []uint16{16, 17, 4096} {
+		p := append(local.Encode(), make([]byte, n-16)...)
+		binary.LittleEndian.PutUint16(p[len(BannerPrefix):], n)
+		var transcript bytes.Buffer
+		input := bytes.NewReader(append(bytes.Clone(p), 0xaa))
+		got, err := ReadBanner(io.TeeReader(input, &transcript), local)
+		if err != nil || got != local || !bytes.Equal(p, transcript.Bytes()) || input.Len() != 1 {
+			t.Fatalf("length %d: banner %v, recorded %d, remaining %d, err %v", n, got, transcript.Len(), input.Len(), err)
+		}
+		if _, err := ReadBanner(bytes.NewReader(p[:len(p)-1]), local); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("length %d truncated: %v", n, err)
+		}
 	}
 }

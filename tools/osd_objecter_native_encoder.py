@@ -7,11 +7,9 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (TID, operation codes)
 SHAPES = {"get": (1, [0x121e]), "continue": (2, [0x1208, 0x121e]),
           "snaps": (3, [0x120a]), "call": (4, [0x1401]),

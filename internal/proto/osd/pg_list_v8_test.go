@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"io"
 	"math"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -23,8 +24,12 @@ func TestPGListV8RejectsUnsupportedFeaturesAndInput(t *testing.T) {
 	for _, edit := range []func(*PGListRequest){func(r *PGListRequest) { r.Count = 0 }, func(r *PGListRequest) { r.MapEpoch = 0 }, func(r *PGListRequest) { r.PG.Pool = 1 << 63 }, func(r *PGListRequest) { r.Cursor = []byte{0} }, func(r *PGListRequest) { r.MaxOutputBytes = 48 }, func(r *PGListRequest) { r.MaxOutputBytes = 1025 }} {
 		bad := r
 		edit(&bad)
-		if _, err := EncodePGListRequestV8(bad, v8OracleFeatures, 1024); err == nil {
-			t.Fatal("invalid v8 PG list admitted", bad)
+		want := ErrRequest
+		if len(bad.Cursor) != 0 {
+			want = io.ErrUnexpectedEOF
+		}
+		if _, err := EncodePGListRequestV8(bad, v8OracleFeatures, 1024); !errors.Is(err, want) {
+			t.Fatalf("bad request %+v: got %v, want %v", bad, err, want)
 		}
 	}
 	r.MaxOutputBytes = MinPGListBytes
@@ -135,7 +140,7 @@ func TestDecodeFreshNativePGListV8OriginV6Replies(t *testing.T) {
 		n    int
 	}{{"populated", 0, 2}, {"empty-end", 1, 0}, {"einval", -22, 0}, {"eacces", -13, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "pg-list-v8-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "pg-list-v8-native-reply-v6-"+tc.name)
 			reply, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

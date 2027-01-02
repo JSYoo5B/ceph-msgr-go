@@ -4,28 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// The authenticator can be wrapped independently of the MON profile.
-// The transcript is synthetic and does not establish native MON admission.
-type mdsMapHandshakeAuth struct {
-	MonAuth
-	fixture fixtureAuth
-}
-
-func (a mdsMapHandshakeAuth) Initial() ([]byte, error)      { return a.fixture.Initial() }
-func (a mdsMapHandshakeAuth) More(p []byte) ([]byte, error) { return a.fixture.More(p) }
-func (a mdsMapHandshakeAuth) Done(id uint64, p []byte, secret bool) (messenger.SessionKey, []byte, error) {
-	return a.fixture.Done(id, p, secret)
-}
 
 func TestMDSMapFeaturePolicyAddsOnlyMDSENCOnOptInMON(t *testing.T) {
 	const mdsENC = uint64(1 << 29) // Pinned ceph_features.h MDSENC.
@@ -33,7 +21,7 @@ func TestMDSMapFeaturePolicyAddsOnlyMDSENCOnOptInMON(t *testing.T) {
 		for _, enabled := range []bool{false, true} {
 			selection := Profile{MonMaps: enabled}
 			mon := MonAuth{}
-			embedded := mdsMapHandshakeAuth{}
+			embedded := monHandshakeAuth{}
 			for _, auth := range []messenger.Authenticator{mon, &mon, embedded, &embedded} {
 				cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: selection})
 				gotSupported, gotRequired := cfg.Supported, cfg.Required
@@ -69,7 +57,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := mdsMapHandshakeAuth{fixture: fixture}
+				auth := monHandshakeAuth{fixture: fixture}
 				peerSupported, peerRequired := featuresForRole(1), messenger.RequiredFeatures
 				if tc.peerSupports {
 					peerSupported |= mdsENC

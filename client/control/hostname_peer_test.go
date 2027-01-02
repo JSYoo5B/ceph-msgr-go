@@ -2,19 +2,19 @@ package control
 
 import (
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -75,7 +75,7 @@ func (p *hostnameTestPeer) serve(t testing.TB) {
 		front.U32(0)
 		front.String("log-side status")
 		front.U32(0)
-		if p.send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
+		if p.send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
 			return
 		}
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -187,4 +188,26 @@ func (c *countedReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
 	return n, err
+}
+
+// Keep process numbering and event limits with each parser. All three
+// readers reject a partial log even when the last line fits the scanner.
+type logScanner struct {
+	*bufio.Scanner
+	counted *countedReader
+	limit   int64
+}
+
+func newLogScanner(r io.Reader, limit int) *logScanner {
+	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
+	scanner := bufio.NewScanner(counted)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	return &logScanner{scanner, counted, int64(limit)}
+}
+
+func (s *logScanner) Err() error {
+	if s.counted.n > s.limit {
+		return errContainerLogExceedsBound
+	}
+	return s.Scanner.Err()
 }

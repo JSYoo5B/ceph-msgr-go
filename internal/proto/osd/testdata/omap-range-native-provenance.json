@@ -378,5 +378,26 @@
     "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
     "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
     "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
-  }
+  },
+  "suite": "osd_omap_range",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "omap-range-native-reply-v6-enoent.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-range-native-reply-v6-enoent.front": "15a6feaa3a39e6b15cf9aeb5b828d8992cdcf65b35cb1c9e7519fba690574be0",
+    "omap-range-native-reply-v6-enoent.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-range-native-reply-v6-eopnotsupp.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-range-native-reply-v6-eopnotsupp.front": "222bea1f3445e8c965209c398a38469a2243fb6e9fb643520f8074bae9d43b64",
+    "omap-range-native-reply-v6-eopnotsupp.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-range-native-reply-v6-failok.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-range-native-reply-v6-failok.front": "349609571cdae17f4c0a7b03541a77427cfbd011ef29577122985cacba57b5db",
+    "omap-range-native-reply-v6-failok.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-range-native-reply-v6-success.header": "1c6f2b7ff75b7b68b0c2f6d8f462e454e5353c9053b5d1cb9db565a6e5505322",
+    "omap-range-native-reply-v6-success.front": "3902a9e58ec126c740c82379e6260edd6eed99fe1c41b9dcad63fd850c915b6e",
+    "omap-range-native-reply-v6-success.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "omap-range-native-request-v6-all.header": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e",
+    "omap-range-native-request-v6-all.front": "fe9c7a9ce45302ad124b3713796d7e93026277cbd43bbd255e5135f2815297ed",
+    "omap-range-native-request-v6-all.data": "d9830d5147f61ce99f494f0708cef5f9888aed7ef39239088281b3929aaed07f"
+  },
+  "receipt_sha256": "1db2d570d3e9dc3b9a3c924c7b318b94e287fb96d99ebe87e921c0cfa6d13080"
 }

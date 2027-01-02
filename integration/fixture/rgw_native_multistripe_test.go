@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,16 +44,7 @@ func TestRGWNativeMultiStripeIntegration(t *testing.T) {
 }
 
 func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
-	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") == "" {
-		t.Skip("set CEPH_MSGR_TEST_RGW_NATIVE=1 on an authorized Linux Docker runner")
-	}
-	if os.Getenv("CEPH_MSGR_TEST_RGW_NATIVE") != "1" {
-		t.Fatal("CEPH_MSGR_TEST_RGW_NATIVE must be 1")
-	}
-	if runtime.GOOS != "linux" {
-		t.Fatal("RGW native checkpoint requires an authorized Linux Docker runner")
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	ctx, cancel := rgwNativeContext(t, 15*time.Minute)
 	defer cancel()
 	managers := 1
 	if faults {
@@ -285,8 +274,9 @@ func rgwNativeMultiStripeScenario(t *testing.T, faults bool) {
 		t.Fatal("explicit GC process:", err)
 	}
 	stopGC()
-	if err := rgwNativeWaitFor(ctx, 30*time.Second, 500*time.Millisecond, "GC removal of queued tails", func(ctx context.Context) (bool, error) {
+	if err := rgwNativeWaitFor(ctx, 30*time.Second, 500*time.Millisecond, "GC removal of queued tails", func(ctx context.Context, last *pollEvidence) (bool, error) {
 		remaining := rgwNativeLines(rgwNativeExec(t, ctx, control, "rados", "-p", dataPool, "ls"))
+		last.record(remaining, nil)
 		gone := true
 		for _, tail := range tails {
 			gone = gone && !slices.Contains(remaining, tail)

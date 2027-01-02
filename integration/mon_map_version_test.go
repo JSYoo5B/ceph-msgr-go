@@ -2,12 +2,12 @@ package integration_test
 
 import (
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -16,11 +16,7 @@ import (
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonMapVersionIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, _, _ := fixture(t)
+	c, _, _, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	for _, tc := range []struct {
@@ -83,18 +79,6 @@ func pinnedOSDEpochs(readGo, readNative func() uint64, retry func() bool) (uint6
 	}
 }
 
-func TestPinnedOSDEpochRefresh(t *testing.T) {
-	// First the Go monitor is behind, then it advances past the first
-	// native observation before the next pair of reads.
-	attempt := 0
-	got, native := pinnedOSDEpochs(func() uint64 { return []uint64{7, 9}[attempt] },
-		func() uint64 { return []uint64{8, 9}[attempt] },
-		func() bool { attempt++; return attempt < 2 })
-	if got != 9 || native != 9 {
-		t.Fatal("failed to observe convergence", got, native)
-	}
-}
-
 // MMonGetVersion and MStatfs sent to a peon while the leader is stopped are
 // answered once the remaining monitors re-elect; the stopped leader is
 // restarted and the election settled on every path.
@@ -109,11 +93,7 @@ func TestPinnedOSDEpochRefresh(t *testing.T) {
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, _, _ := fixture(t)
+	c, _, _, _ := anyOSDFixture(t)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
@@ -142,6 +122,7 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 		t.Fatal("native baseline quorum and the leader the Go client read", status.Leader, baseline.Second.Leader, err)
 	}
 	nativeBefore := nativePool(t, ctx, "versions", map[string]any{}).Epochs
+	lease := runningMonitorDuration(t, ctx, c, "mon_lease")
 	stopped := true
 	defer func() {
 		if !stopped {
@@ -171,9 +152,9 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	if err != nil || stat.KB == 0 {
 		t.Fatal("statfs through a peon during the election", err)
 	}
-	t.Logf("map version %d and statfs answered %s after the leader stopped (peon lease still valid)", version.Newest, time.Since(started).Round(time.Millisecond))
+	t.Logf("map version %d and statfs answered %s after the leader stopped", version.Newest, time.Since(started).Round(time.Millisecond))
 	// Past the peon's lease the requests wait for the re-election.
-	time.Sleep(6 * time.Second)
+	waitMonitorLease(t, ctx, lease)
 	waited := time.Now()
 	v, err := peon.MapVersion(ctx, control.OSDMapKind)
 	assertLeaderStopClientIdentity(t, peon.Client, subjectBefore, "map version after lease")

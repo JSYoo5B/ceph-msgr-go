@@ -2,14 +2,14 @@ package mds
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func (s *Session) pushEventLocked(event SessionEvent) error {
@@ -46,8 +46,6 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 			// The first OPEN may cross REQUEST_CLOSE. Keep the reply
 			// without reopening a closing session.
 			s.open, s.opened = info, true
-			// Only Quincy writes version 5 (src/messages/MClientSession.h of v17.2.8).
-			s.noFscrypt = update.Version == 5
 		} else {
 			// Native clients refresh MDS features from a later OPEN.
 			s.open.SupportedFeatures, s.open.MetricFlags = info.SupportedFeatures, info.MetricFlags
@@ -66,9 +64,9 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 		if s.reconnectFrom != 0 && s.state == SessionOpening {
 			cause = fmt.Errorf("%w: %w", ErrSessionReconnectDenied, ErrSessionClosed)
 		}
-	case mdsproto.SessionReject:
+	case cephmds.SessionReject:
 		reason := update.Metadata["error_string"]
-		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mdsproto.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
+		terminal, cause = SessionRejected, &SessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&cephmds.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
 	case cephmds.SessionRenewCaps:
 		if s.state == SessionOpening {
 			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", message.ErrFrame)
@@ -111,7 +109,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 	}
 	if err == nil && terminal == 0 {
 		// Wake Next/Renew/WaitOpen waiters for queued events or renewals.
-		s.setStateLocked(s.state)
+		s.notifyLocked()
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -199,9 +197,6 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 	if msg.Type == ceph.ClientReplyMessage || msg.Type == ceph.ClientRequestForwardMessage {
 		s.mu.Lock()
 		err := s.dispatchReplyLocked(msg, received)
-		if err == nil {
-			s.setStateLocked(s.state)
-		}
 		s.mu.Unlock()
 		return err
 	}
@@ -230,7 +225,7 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 	closing := s.state == SessionClosing
 	err = s.pushEventLocked(event)
 	if err == nil {
-		s.setStateLocked(s.state)
+		s.notifyLocked()
 	}
 	s.mu.Unlock()
 	if err != nil {

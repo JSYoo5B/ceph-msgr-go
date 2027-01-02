@@ -13,10 +13,11 @@ import (
 // maxTaken items, so holding never delays a frame for work that has yet to
 // arrive or for an endless supply of it.
 type outbound struct {
-	session   *Session
-	transport *Transport
-	holding   bool
-	taken     int // items the loop took since the last flush
+	session      *Session
+	transport    *Transport
+	holding      bool
+	acknowledged uint64 // highest inbound sequence carried on this transport
+	taken        int    // items the loop took since the last flush
 	// owed lists the held frames whose request or lease needs the outcome of
 	// the shared write.
 	owed []owedWrite
@@ -119,4 +120,14 @@ func (o *outbound) flush() error {
 		o.owed = nil // Do not keep a burst's list on an idle connection.
 	}
 	return err
+}
+
+// request flushes before starting a message that does not fit. If the
+// flush fails the unstarted request belongs to the next transport.
+func (o *outbound) request(r *request) error {
+	if err := o.makeRoom(r); err != nil {
+		o.session.deferred = r
+		return err
+	}
+	return o.session.writeRequest(o, r)
 }

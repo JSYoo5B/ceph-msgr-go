@@ -17,15 +17,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -517,10 +516,8 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	if st := stateAfterHandshakes(t, daemontest.Bounded(t), p.a.messenger); st.Accepted != 1 || st.Continued != 1 || st.Peers != 1 {
 		t.Fatalf("mds.a state %+v", st)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := p.a.messenger.AcceptPeer(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatal("a continued peer was published", err)
+	if n := p.a.messenger.State().PendingPeers; n != 0 {
+		t.Fatal("a continued peer was published", n)
 	}
 }
 

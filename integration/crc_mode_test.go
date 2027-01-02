@@ -6,12 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -19,6 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -194,7 +194,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_crc_command__"}`)})
 		var server *ceph.CommandError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
+		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -cephEINVAL || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 			t.Fatal(target.name, "CRC raw server rejection", result.Code, err)
 		}
 	}

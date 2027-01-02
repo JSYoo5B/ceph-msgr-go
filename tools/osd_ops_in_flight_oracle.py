@@ -80,11 +80,13 @@ def parse_ops(raw):
     if not isinstance(ops, list) or type(count) is not int or count != len(ops) or count > MAX_OPS:
         raise OpsError("num_ops does not count the ops array within the bound")
     # Squid is the first to print whether an op is continuous (src/common/TrackedOp.cc).
-    keys = OP_KEYS if native_env.ORACLE_RELEASE["number"] >= 19 else OP_KEYS - {"continuous"}
+    release = native_env.observed_release("osd")
+    keys = OP_KEYS if release["number"] >= 19 else OP_KEYS - {"continuous"}
     parsed = []
     for index, op in enumerate(ops):
         if not isinstance(op, dict) or set(op) != keys or not isinstance(op["description"], str):
-            raise OpsError("op %d has an unexpected shape" % index)
+            raise OpsError("Ceph %s op %d has an unexpected shape: fields %s" % (
+                release["version"], index, sorted(op) if isinstance(op, dict) else type(op).__name__))
         data = op["type_data"]
         if not isinstance(data, dict) or not {"flag_point", "events"} <= set(data) or set(data) - {"flag_point", "events", "client_info"}:
             raise OpsError("op %d type_data has an unexpected shape" % index)

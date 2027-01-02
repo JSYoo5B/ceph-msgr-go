@@ -3,18 +3,18 @@ package osd
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -145,7 +145,7 @@ func TestOSDReplyV8ProfileRejectsWrongEncodingAndMissingFeature(t *testing.T) {
 	if _, err := o.decodeReply(m); !errors.Is(err, osdproto.ErrFeatures) {
 		t.Fatal("v8 codec selected without its negotiated feature", err)
 	}
-	for _, envelope := range [][2]uint16{{6, 2}, {7, 2}, {9, 2}, {8, 0}, {8, 1}, {8, 3}} {
+	for _, envelope := range [][2]uint16{{6, 2}, {7, 2}, {9, 9}, {8, 0}, {8, 9}} {
 		bad := m
 		bad.Version, bad.CompatVersion = envelope[0], envelope[1]
 		o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)

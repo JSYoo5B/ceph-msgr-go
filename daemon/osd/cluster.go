@@ -13,11 +13,10 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -192,7 +191,8 @@ type ClusterState struct {
 // error wrapping messenger.ErrLimitExceeded. A message refused by its decoder
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
-// message.ErrFrame. Next delivers decoded MOSDMap 4/3 batches in the same FIFO.
+// message.ErrFrame. Next delivers MOSDMap 4/3 batches and compatible
+// extensions in the same FIFO.
 // Older map envelopes and unknown messages remain raw.
 //
 // The library applies no stock dispatch guard (epoch, PG reset, caps,
@@ -240,7 +240,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	if err := checkOSDAddresses(options.Addresses); err != nil {
 		return fail(err)
 	}
-	if !slices.ContainsFunc(options.Addresses, func(a ceph.Address) bool { return a.Type == 2 }) {
+	if !slices.ContainsFunc(options.Addresses, func(a ceph.Address) bool { return a.Type == ceph.AddressMsgr2 }) {
 		return fail(errors.New("ceph: an OSD cluster address vector needs a msgr2 address"))
 	}
 	options.Addresses = slices.Clone(options.Addresses)
@@ -258,7 +258,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	addresses := options.Addresses
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: uint64(o.id), Addresses: addresses,
-		Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures, Mode: mode,
+		Supported: policy.OSDClusterFeatures | o.role.osdCrush, Required: policy.OSDClusterRequiredFeatures, Mode: mode,
 		Compression:    o.role.compression,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: o.clusterAuthenticator, Dial: c.dialAddress,
@@ -274,11 +274,11 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
-		Peers:       map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures}},
+		Peers:       map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDClusterFeatures | o.role.osdCrush, Required: policy.OSDClusterRequiredFeatures}},
 		Compression: o.osdPeerCompression(),
 		Mode:        mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Lossless: lossless,
+		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Lossless: []*messenger.Lossless{lossless},
 	}
 	c.acceptor = daemoncore.Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
 	if !d.Publish(&c.acceptor) {
@@ -542,7 +542,7 @@ func (c *Cluster) Dial(ctx context.Context, addresses []ceph.Address) (*ClusterP
 	}
 	// A new peer takes a slot under MaxPeers while it is established.
 	key := messenger.LinkKey(addresses)
-	if key.Type != 2 {
+	if key.Type != ceph.AddressMsgr2 {
 		return nil, errors.New("ceph: an OSD cluster peer needs a msgr2 address")
 	}
 	reserved := false

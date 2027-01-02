@@ -3,31 +3,14 @@ package mds
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-type mdsPeerVector struct {
-	Type     uint16          `json:"type"`
-	Version  uint16          `json:"version"`
-	Compat   uint16          `json:"compat"`
-	Priority uint16          `json:"priority"`
-	TID      uint64          `json:"tid"`
-	Header   string          `json:"header_hex"`
-	Front    string          `json:"front_hex"`
-	Middle   string          `json:"middle_hex"`
-	Data     string          `json:"data_hex"`
-	Decoded  json.RawMessage `json:"decoded"`
-}
 
 // mdsPeerVectors loads testdata/mds-peer-native-provenance.json: every
 // message of the MDS daemon role's MDCache and Migrator ports, and the
@@ -36,66 +19,26 @@ type mdsPeerVector struct {
 // canonical Message::encode with the MDS-peer session's features and
 // decoded again by a fresh native decoder, whose fields are the vector's
 // decoded JSON (Go field names; bufferlists and raw collections as base64).
-// Regenerate on a Linux amd64 Docker host with copies of
-// tools/mds_peer_native_encoder.{py,cc} and
-// tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} in a writable directory mounted at /tools and an empty
-// /work:
+// Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  /tools/mds_peer_native_encoder.py --work /work --wrapper /tools/mds_peer_native_encoder.cc
+//	python3 tools/native_vectors.py compare mds_peer 20.2.4
 //
-// The last JSON line of its output is the provenance file. Headers are an
+// Headers are an
 // offline MessageFrame projection (sequence 1, ACK 3), not a ProtocolV2
 // capture.
-func mdsPeerVectors(t *testing.T) map[string]mdsPeerVector {
+func mdsPeerVectors(t *testing.T) map[string]mdsVector {
 	t.Helper()
-	var proof struct {
-		Commit       string                   `json:"ceph_commit"`
-		Image        string                   `json:"image"`
-		Architecture string                   `json:"build_architecture"`
-		Wrapper      string                   `json:"wrapper_sha256"`
-		Driver       string                   `json:"build_driver_sha256"`
-		Bootstrap    map[string]string        `json:"bootstrap_sources_sha256"`
-		Canonical    bool                     `json:"canonical_message_encode_verified"`
-		Decoder      bool                     `json:"native_payload_decoder_verified"`
-		Loader       bool                     `json:"matching_native_loader_verified"`
-		Fixtures     map[string]mdsPeerVector `json:"fixtures"`
-	}
-	raw, err := os.ReadFile("testdata/mds-peer-native-provenance.json")
-	if err != nil || json.Unmarshal(raw, &proof) != nil {
-		t.Fatal("native provenance", err)
-	}
-	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
-		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 31 {
-		t.Fatal("pinned native provenance missing")
-	}
-	producers := map[string]string{"mds_peer_native_encoder.cc": proof.Wrapper, "mds_peer_native_encoder.py": proof.Driver}
-	for _, path := range prototest.EncoderInputs {
-		producers[path] = proof.Bootstrap[path]
-	}
-	for path, want := range producers {
-		if prototest.MultiReleaseEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
-			t.Fatal("producer differs from retained proof", path)
-		}
-	}
-	return proof.Fixtures
+	return daemonVectors(t, "tentacle", "peer", 31)
 }
 
 // nativePeerMessage checks a vector's envelope: the header's type, version,
 // compat, priority and TID, and empty middle and data segments.
-func nativePeerMessage(t *testing.T, name string, v mdsPeerVector) (message.Message, []byte) {
+func nativePeerMessage(t *testing.T, name string, v mdsVector) (message.Message, []byte) {
 	t.Helper()
-	header := mdsRoleHex(t, v.Header)
-	m, err := message.Decode([][]byte{header, mdsRoleHex(t, v.Front), nil, nil})
-	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat || m.Priority != v.Priority ||
-		m.Transaction != v.TID || m.Sequence != 1 || m.AckSequence != 3 || v.Middle != "" || v.Data != "" ||
-		!bytes.Equal(header, m.Segments()[0]) {
-		t.Fatal("native envelope", name, m, err)
+	if v.Middle != "" || v.Data != "" {
+		t.Fatal("unexpected peer segments", name)
 	}
-	return m, header
+	return v.frame(t, name)
 }
 
 // sameNativeFrame requires a Go encoding to frame exactly as the native
@@ -204,38 +147,13 @@ func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 
 // Regenerate with the matching image and CEPH_MSGR_NATIVE_CEPH as described
 // in tools/mds_rank_native_encoder.py. Keep the final JSON line only.
-func rankVectors(t *testing.T, family string) map[string]mdsPeerVector {
+func rankVectors(t *testing.T, family string) map[string]mdsVector {
 	t.Helper()
-	dir := "testdata"
-	commit := "7f793731f1b39eb4f465e960113d2363c311b964"
-	image := "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
-	if family == "umbrella" {
-		dir = filepath.Join(dir, family)
-		commit = "8d786039e2c281d4fabce0ca5097a5873a169fc7"
-		image = "quay.io/ceph/ceph:v21.2.2@sha256:f2b9ba5d37f385a605906d879ff33f680efcd7293f32739305e589a5a3cfdefb"
-	}
-	var proof struct {
-		Family    string                   `json:"ceph_release"`
-		Commit    string                   `json:"ceph_commit"`
-		Image     string                   `json:"image"`
-		Canonical bool                     `json:"canonical_message_encode_verified"`
-		Decoder   bool                     `json:"native_payload_decoder_verified"`
-		Loader    bool                     `json:"matching_native_loader_verified"`
-		Fixtures  map[string]mdsPeerVector `json:"fixtures"`
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "mds-rank-native-provenance.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
-	if proof.Family != family || proof.Commit != commit || proof.Image != image ||
-		!proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 11 ||
-		proof.Fixtures["metrics"].Type != ceph.MDSMetricsMessage || proof.Fixtures["scrub"].Type != ceph.MDSScrubMessage {
+	vectors := daemonVectors(t, family, "rank", 11)
+	if vectors["metrics"].Type != ceph.MDSMetricsMessage || vectors["scrub"].Type != ceph.MDSScrubMessage {
 		t.Fatal(family, "rank service provenance")
 	}
-	return proof.Fixtures
+	return vectors
 }
 
 // Both SDKs encode the same client. Only the 3/1 body appends subvolume
@@ -292,10 +210,13 @@ func checkRankVectors(t *testing.T, types map[uint16]bool) {
 			types[v.Type] = true
 			other, known, err := DecodePeerMessage(newer, 0)
 			if name == "scrub" {
-				if newer.Version != 2 || newer.CompatVersion != 2 || !known || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
-					t.Fatal("Umbrella scrub admission", err)
+				want := &cephmds.Scrub{Op: 1, Ino: 22, Tag: "tag", Origin: 19, Flags: 1}
+				if native.Version != 1 || native.CompatVersion != 1 || newer.Version != 2 || newer.CompatVersion != 2 ||
+					!reflect.DeepEqual(p.Scrub, want) || !bytes.Equal(native.Front, newer.Front) {
+					t.Fatalf("scrub headers or fields differ: %+v", p.Scrub)
 				}
-				return
+				// This operation needs only the Tentacle header, even after a 2/2 receive.
+				newHeader = header
 			}
 			if !known || err != nil || !reflect.DeepEqual(other, p) {
 				t.Fatalf("Umbrella %s fields differ: %v", name, err)

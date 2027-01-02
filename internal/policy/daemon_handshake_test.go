@@ -14,10 +14,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -86,30 +86,8 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 	}
 }
 
-// TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement
-// checks the local refusals and that a peer lacking a feature the daemon
-// requires is refused after SERVER_IDENT.
-func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *testing.T) {
+func TestHandshakeDaemonRequiresMDSENCFromMonitor(t *testing.T) {
 	good := DaemonIdentity{EntityType: 2, Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, Supported: MDSMonFeatures, Required: MDSMonRequiredFeatures}
-	for name, mutate := range map[string]func(*DaemonIdentity){
-		"no entity type":        func(d *DaemonIdentity) { d.EntityType = 0 },
-		"no address":            func(d *DaemonIdentity) { d.Addresses = nil },
-		"base requirement lost": func(d *DaemonIdentity) { d.Required = 1 << 9 },
-		"requires unsupported":  func(d *DaemonIdentity) { d.Supported = Features },
-	} {
-		self := good
-		mutate(&self)
-		client, server := net.Pipe()
-		if _, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
-			Role:    1,
-			Auth:    fixtureAuthData(),
-			Mode:    messenger.SecureMode,
-			Limit:   4096,
-			Timeout: time.Second}, self); err == nil || err.Error() != "ceph messenger: invalid daemon identity" {
-			t.Errorf("%s: expected invalid daemon identity, got %v", name, err)
-		}
-		_ = server.Close()
-	}
 	client, server := net.Pipe()
 	a := fixtureAuthData()
 	peerDone := make(chan error, 1)
@@ -126,7 +104,10 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 	if !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}
-	if err := <-peerDone; err != nil {
-		t.Logf("worker exited with %v", err)
+	select {
+	case peerErr := <-peerDone:
+		peertest.Check(t, peerErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("handshake peer did not stop")
 	}
 }

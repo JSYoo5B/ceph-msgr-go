@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.6 headers
-// and ceph-common, commit 93037348b1a1afd7601232d52dd4748e7f9c75f5.
+// Development-only wrapper for the retained Tentacle v20.2.4 vectors
+// and the v20.2.6 reference SDK. See native_builder.py for source pins.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
@@ -28,6 +28,7 @@
 //   sealed with another rotating secret, an expired ticket, empty caps and
 //   a caps bufferlist that is not one encoded string.
 // All keys are synthetic constants; none belongs to a cluster.
+#include "native_bytes.h"
 #include "native_features.h"
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
@@ -74,17 +75,8 @@ const uint64_t all_features = CEPH_FEATURES_ALL;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -118,9 +110,9 @@ std::string emit(const std::filesystem::path& root, const std::string& name, Mes
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << "\n";
   return message->get_payload().to_str();
@@ -146,8 +138,8 @@ void refused(const std::filesystem::path& root, const std::string& name, const M
     threw = true;
   }
   require(threw, "native decoder accepted a malformed front");
-  write(root / (name + ".front.bin"), front);
-  write(root / (name + ".refused"), "");
+  native_vector::write_segment(root / (name + ".front.bin"), front);
+  native_vector::write_segment(root / (name + ".refused"), "");
   std::cout << name << " refused natively\n";
 }
 
@@ -172,7 +164,7 @@ void mon_messages(const std::filesystem::path& root) {
             d->metadata.size() == 3 && d->osd_features == all_features, "boot redecode");
     ceph::buffer::list sbl;
     encode(sb, sbl);
-    write(root / "boot.superblock.bin", sbl.to_str());
+    native_vector::write_segment(root / "boot.superblock.bin", sbl.to_str());
   }
   {
     auto m = ceph::make_message<MOSDAlive>(42, 43);
@@ -292,8 +284,8 @@ void received_messages(const std::filesystem::path& root) {
     ceph::buffer::list hbl, pbl;
     encode(history, hbl);
     encode(PastIntervals(), pbl);
-    write(root / "pg-create2.history.bin", hbl.to_str());
-    write(root / "pg-create2.past_intervals.bin", pbl.to_str());
+    native_vector::write_segment(root / "pg-create2.history.bin", hbl.to_str());
+    native_vector::write_segment(root / "pg-create2.past_intervals.bin", pbl.to_str());
   }
   for (auto [name, repair, deep] : std::vector<std::tuple<std::string, bool, bool>>{
            {"scrub2", true, false}, {"scrub2-plain", false, false}, {"scrub2-deep", false, true}}) {
@@ -442,7 +434,11 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
   using ceph::decode;
   OneServiceKey keys;
   keys.service = key(type, 0x31, length);
+#ifdef MSGR_RETAINED_TENTACLE
+  CryptoKey session = key(type, 0x52, length);
+#else
   CryptoKey session = key(type, 0x52, length, utime_t(1700000000, 5));
+#endif
   const utime_t expires(1700003600, 6);
   const std::string blob = sealed(ticket_info(session, string_caps("allow profile osd"), expires), keys.service);
   CephXTicketHandler handler(context, CEPH_ENTITY_TYPE_OSD);
@@ -498,7 +494,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     comma = true;
   }
   fields += "}";
-  // The verifier now rejects inverted lifetimes and malformed caps.
+  // Only v20.2.4 admitted all three. Replay its verifier for the retained suite.
   ceph::buffer::list junk;
   junk.append(std::string("\x05\x00\x00\x00ab", 6));
   fields += ",\"admitted\":{";
@@ -510,6 +506,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     CephXTicketHandler h(context, CEPH_ENTITY_TYPE_OSD);
     auto a = authorizer_for(h, session, sealed(ticket_info(session, caps, when), keys.service));
     CephXServiceTicketInfo info;
+#ifndef MSGR_RETAINED_TENTACLE
     if (case_name != "empty_caps") {
       std::unique_ptr<AuthAuthorizerChallenge> challenge;
       std::string secret;
@@ -518,6 +515,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
               "expected refusal before challenge");
       continue;
     }
+#endif
     bool accepted = complete(keys, h, *a, &info);
     require(accepted, "native verifier refused an admitted case");
     bool caps_decode = false;
@@ -536,7 +534,7 @@ void exchange(const std::filesystem::path& root, const std::string& name, int ty
     comma = true;
   }
   fields += "}";
-  write(root / (name + ".json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".json"), "{" + fields + "}\n");
   std::cout << name << " exchange verified\n";
 }
 }  // namespace

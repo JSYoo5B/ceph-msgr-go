@@ -3,6 +3,7 @@ package integration_test
 import (
 	"reflect"
 	"testing"
+	"testing/synctest"
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 )
@@ -11,6 +12,10 @@ import (
 // buffered data, markDirty must leave the inode, dirty state, latch and events
 // exactly as they were. The same holds for data still buffered or writing.
 func TestCephFSMarkDirtyRejectionLeavesLatchedStateUnchanged(t *testing.T) {
+	synctest.Test(t, testCephFSMarkDirtyRejectionLeavesLatchedStateUnchanged)
+}
+
+func testCephFSMarkDirtyRejectionLeavesLatchedStateUnchanged(t *testing.T) {
 	h := newCephFSLatchHarness(t)
 	h.buffer(&cephfsWritebackStopped{Phase: "b", Outcomes: []string{cephfsWriteUncertain}})
 	all := cephCapsForMode(cephFileModeRDWR) | cephCapPin

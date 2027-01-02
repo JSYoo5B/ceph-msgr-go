@@ -10,10 +10,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
 
 func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
@@ -35,7 +34,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 			if mode == "transport" {
 				_ = first.conn.Close()
 			} else {
-				// Only the supervisor reconnects after bootstrap (see be968a3):
+				// Only the supervisor reconnects after bootstrap:
 				// make every ticket due and wake it, instead of racing it with a
 				// direct connectMonitor call that it can retire.
 				c.core.Mu.Lock()
@@ -50,7 +49,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 			}
 			second := configTestNextPeer(t, ctx, peers)
 			digestTestRegistration(t, ctx, second)
-			if err := c.handleDigest(previous, message.Message{Type: 0x705, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
+			if err := c.handleDigest(previous, message.Message{Type: ceph.MgrDigestMessage, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
 				t.Fatal("previous source was decoded after recovery", err)
 			}
 			second.send(t, ctx, digestTestMessage("after", "fresh health"))

@@ -14,6 +14,7 @@
 // values, one empty), each with its MON statfs projection
 // (PGMapDigest::get_statfs without a pool) and its native dump; and the
 // encoded ServiceMap. Two cut digests record native refusals.
+#include "native_bytes.h"
 #include "common/Formatter.h"
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
@@ -36,19 +37,10 @@ CephContext* context = nullptr;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 void decoded(const std::filesystem::path& root, const std::string& name, const std::string& fields) {
-  write(root / (name + ".decoded.json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".decoded.json"), "{" + fields + "}\n");
 }
 std::string num(int64_t v) { return std::to_string(v); }
 std::string unum(uint64_t v) { return std::to_string(v); }
@@ -202,7 +194,7 @@ std::string emit_digest(const std::filesystem::path& root, const std::string& na
           again.pg_sum.stats.sum.num_objects == d.pg_sum.stats.sum.num_objects &&
           again.purged_snaps.size() == d.purged_snaps.size() && again.osd_sum_by_class.size() == d.osd_sum_by_class.size() &&
           again.pool_pg_unavailable_map.size() == d.pool_pg_unavailable_map.size(), "native digest decode differs");
-  write(root / (name + ".digest.bin"), bytes);
+  native_vector::write_segment(root / (name + ".digest.bin"), bytes);
   decoded(root, name, digest_json(again));
   std::cout << name << " digest=" << bytes.size() << "\n";
   return bytes;
@@ -216,7 +208,7 @@ void refused_digest(const std::filesystem::path& root, const std::string& name, 
     threw = true;
   }
   require(threw, "native decoder accepted a cut digest");
-  write(root / (name + ".digest.bin"), bytes);
+  native_vector::write_segment(root / (name + ".digest.bin"), bytes);
   decoded(root, name, "\"native_refused\":true");
 }
 
@@ -238,7 +230,7 @@ std::string service_map(const std::filesystem::path& root) {
   auto p = bl.cbegin();
   decode(again, p);
   require(p.end() && again.epoch == 7 && again.services.at("gotest").daemons.at("reporter").gid == 4242, "native service map decode differs");
-  write(root / "service-map.servicemap.bin", bl.to_str());
+  native_vector::write_segment(root / "service-map.servicemap.bin", bl.to_str());
   decoded(root, "service-map", "\"epoch\":7,\"services\":1");
   return bl.to_str();
 }
@@ -260,11 +252,11 @@ std::string emit(const std::filesystem::path& root, const std::string& name, Mes
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " front=" << uint32_t(h.front_len) << " data=" << uint32_t(h.data_len) << "\n";
   return message->get_payload().to_str();
 }

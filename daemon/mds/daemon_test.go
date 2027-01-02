@@ -6,15 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"fmt"
 	"math"
 	"net/netip"
 	"os"
@@ -25,8 +17,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -108,7 +109,7 @@ func testMonCommandReply(transaction uint64, result int32, status string, output
 	e.U32(uint32(result))
 	e.String(status)
 	e.U32(0)
-	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
+	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: transaction, Front: e.Data, Data: output}
 }
 
 func nextMDS(t *testing.T, next func(context.Context) (ControlMessage, error)) ControlMessage {
@@ -379,7 +380,7 @@ func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 	d := dialTestMDS(t, f, nil)
 	c := f.Next(t)
 	for _, refused := range []uint64{math.MaxInt32 + 1, 1 << 40} {
-		if err := d.SetMessengerName(refused); err == nil {
+		if err := d.SetMessengerName(refused); err == nil || !strings.Contains(err.Error(), "neither RankNone, a rank nor the daemon") {
 			t.Fatal("messenger name accepted", refused)
 		}
 	}
@@ -438,29 +439,39 @@ func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 
 func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 	f := newFakeMDSMon(t)
-	for name, edit := range map[string]func(*Options){
-		"no addresses": func(o *Options) { o.Addresses = nil },
-		"legacy address": func(o *Options) {
-			o.Addresses = []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
-		},
-		"unspecified IP": func(o *Options) {
-			o.Addresses = []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}
-		},
-		"no port": func(o *Options) {
-			o.Addresses = []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}}
-		},
-		"MGR identity":       func(o *Options) { o.Identity = "mgr.a" },
-		"numeric name":       func(o *Options) { o.Identity = "mds.0" },
-		"inbound below":      func(o *Options) { o.MaxFrameSize, o.MaxInboundBytes = 8192, 4096 },
-		"inbound above 1GiB": func(o *Options) { o.MaxInboundBytes = 1<<30 + 1 },
-		"in-flight negative": func(o *Options) { o.MaxInFlight = -1 },
-		"in-flight above":    func(o *Options) { o.MaxInFlight = 1025 },
+	const (
+		endpoint = "an MDS address needs type 2, a specific IP and a nonzero port"
+		identity = "identity must be mds.<name>"
+		inbound  = "MaxInboundBytes must be between MaxFrameSize and 1 GiB"
+		inFlight = "MaxInFlight must be between 1 and 1024"
+	)
+	address := func(kind uint32, addr string) func(*Options) {
+		return func(o *Options) { o.Addresses = []ceph.Address{{Type: kind, Endpoint: netip.MustParseAddrPort(addr)}} }
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*Options)
+		want string
+	}{
+		{"no addresses", func(o *Options) { o.Addresses = nil }, "address vector needs 1 to 16 addresses"},
+		{"legacy address", address(1, "192.0.2.7:6800"), endpoint},
+		{"unspecified IP", address(2, "0.0.0.0:6800"), endpoint},
+		{"no port", address(2, "192.0.2.7:0"), endpoint},
+		{"MGR identity", func(o *Options) { o.Identity = "mgr.a" }, identity},
+		{"numeric name", func(o *Options) { o.Identity = "mds.0" }, identity},
+		{"inbound below", func(o *Options) { o.MaxFrameSize, o.MaxInboundBytes = 8192, 4096 }, inbound},
+		{"inbound above 1GiB", func(o *Options) { o.MaxInboundBytes = 1<<30 + 1 }, inbound},
+		{"in-flight negative", func(o *Options) { o.MaxInFlight = -1 }, inFlight},
+		{"in-flight above", func(o *Options) { o.MaxInFlight = 1025 }, inFlight},
 	} {
 		options := mdsTestOptions(f)
-		edit(&options)
-		if d, err := Dial(context.Background(), options); err == nil {
+		tc.edit(&options)
+		d, err := Dial(daemontest.Bounded(t), options)
+		if d != nil {
 			_ = d.Close()
-			t.Fatal(name, "accepted")
+		}
+		if d != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %s", tc.name, err, tc.want)
 		}
 	}
 	f.Mu.Lock()
@@ -521,4 +532,26 @@ func TestMonitorStateDuringReplacement(t *testing.T) {
 		m := d.State().Monitor
 		return m.Generation, m.Features, m.Ready
 	})
+}
+
+func TestDaemonMinimumRelease(t *testing.T) {
+	for _, major := range []byte{19, 20, 21} {
+		t.Run(fmt.Sprint(major), func(t *testing.T) {
+			f := newFakeMDSMon(t)
+			f.SetRelease(major)
+			d, err := Dial(daemontest.Bounded(t), mdsTestOptions(f))
+			if d != nil {
+				defer func() { _ = d.Close() }()
+			}
+			if major < 20 {
+				if !errors.Is(err, ceph.ErrRelease) || d != nil {
+					t.Fatal("unsupported MON minimum", err)
+				}
+				return
+			}
+			if err != nil || d.Identity().GlobalID != f.Gids[0] {
+				t.Fatal("daemon admission", err)
+			}
+		})
+	}
 }

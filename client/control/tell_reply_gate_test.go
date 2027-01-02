@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func gateTellReply(t *testing.T, kind uint16, transaction, sequence uint64) []byte {
@@ -35,6 +36,11 @@ func bindGate(t *testing.T, conn *tellReplyGateConn, peer net.Conn, command mess
 	t.Helper()
 	command.Transaction, command.Sequence = transaction, sequence
 	frame := tellFrame(t, command)
+	writeTellBytes(t, conn, peer, frame)
+}
+
+func writeTellBytes(t *testing.T, conn, peer net.Conn, frame []byte) {
+	t.Helper()
 	received := make(chan []byte, 1)
 	go func() {
 		data := make([]byte, len(frame))
@@ -75,7 +81,9 @@ func TestTellReplyGateWithholdsOnlyTheBoundTransactionReply(t *testing.T) {
 	if _, _, _, bound := gate.binding(); bound {
 		t.Fatal("a different command bound the gate")
 	}
-	bindGate(t, conn, peer, selected, 2, 2)
+	selected.Transaction, selected.Sequence = 2, 2
+	prefix := gateTellReply(t, ceph.MgrMapMessage, 0, 1)
+	writeTellBytes(t, conn, peer, append(prefix, tellFrame(t, selected)...))
 	connection, transaction, sequence, bound := gate.binding()
 	if !bound || connection != 2 || transaction != 2 || sequence != 2 {
 		t.Fatal("the gate is not bound to the selected command's own identity", connection, transaction, sequence, bound)
@@ -578,5 +586,24 @@ func TestRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
 	reads := awaitMonOutcomeWrites(t, ctx, probe, read.Front, read.Data, 2)
 	if len(reads) != 2 || reads[0].Connection != 1 || reads[1].Connection != 2 || !reads[1].Complete || reads[1].Transaction != 2 {
 		t.Fatal("records after the second write returned", reads)
+	}
+}
+
+func TestTellReplyGateSplitRequest(t *testing.T) {
+	gate := newTellReplyGate()
+	conn, peer := gatedPipe(t, gate, 1)
+	cmd := command.TellCommand([16]byte{1}, []string{"status"}, []byte("payload"))
+	cmd.Transaction, cmd.Sequence = 7, 3
+	gate.arm(cmd.Front, cmd.Data)
+	raw := tellFrame(t, cmd)
+	banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode()
+	writeTellBytes(t, conn, peer, banner[:1])
+	writeTellBytes(t, conn, peer, append(banner[1:], raw[:len(raw)-1]...))
+	if _, _, _, bound := gate.binding(); bound {
+		t.Fatal("partial command bound")
+	}
+	writeTellBytes(t, conn, peer, raw[len(raw)-1:])
+	if _, tid, seq, bound := gate.binding(); !bound || tid != 7 || seq != 3 {
+		t.Fatal("split command missed", tid, seq)
 	}
 }

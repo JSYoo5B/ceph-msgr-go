@@ -4,27 +4,17 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These layouts do not prove
 // server execution, checksum values, EOF, or a terminal prefix/suffix outcome.
-var checksumCompoundNativeFeatures = map[uint16]uint64{
-	6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038,
-}
-
 var checksumCompoundNativeShapes = []string{
 	"mixed", "compare-boundary", "eof-layout", "assert-boundary", "checksum-boundary",
 }
@@ -69,29 +59,16 @@ type checksumCompoundNativeDecoded struct {
 }
 
 type checksumCompoundNativeFixture struct {
-	ignoreCacheNativeFixture
+	nativeRequestFixture
 	Shape   string                        `json:"shape"`
 	Decoded checksumCompoundNativeDecoded `json:"decoded"`
 }
 
 type checksumCompoundNativeProof struct {
-	ignoreCacheNativeProof
+	nativeRequestReceipt
 
 	Loader   string                                   `json:"loader_audit"`
 	Fixtures map[string]checksumCompoundNativeFixture `json:"fixtures"`
-}
-
-func loadChecksumCompoundNativeProof(t *testing.T) checksumCompoundNativeProof {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "checksum-compound-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native 15-request evidence; no skip or Go-generated substitute", err)
-	}
-	var proof checksumCompoundNativeProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
-	return proof
 }
 
 func checksumCompoundNativeRequest(shape string) Request {
@@ -123,8 +100,8 @@ func checksumCompoundNativePacked(op Operation) (union, input []byte) {
 	switch op.Code {
 	case ceph.OSDOpChecksum:
 		binary.LittleEndian.PutUint64(union, op.Offset)
-		binary.LittleEndian.PutUint64(union[8:], op.Length)
-		binary.LittleEndian.PutUint32(union[16:], op.Checksum.ChunkSize)
+		binary.LittleEndian.PutUint64(union[extentLengthOffset:], op.Length)
+		binary.LittleEndian.PutUint32(union[checksumChunkOffset:], op.Checksum.ChunkSize)
 		union[20] = op.Checksum.Type
 		input = make([]byte, 4)
 		if op.Checksum.Type == cephosd.ChecksumXXHash64 {
@@ -134,10 +111,10 @@ func checksumCompoundNativePacked(op Operation) (union, input []byte) {
 			binary.LittleEndian.PutUint32(input, uint32(op.Checksum.Seed))
 		}
 	case ceph.OSDOpAssertVersion:
-		binary.LittleEndian.PutUint64(union[8:], op.Version)
+		binary.LittleEndian.PutUint64(union[extentLengthOffset:], op.Version)
 	case ceph.OSDOpCompareExtent, ceph.OSDOpRead:
 		binary.LittleEndian.PutUint64(union, op.Offset)
-		binary.LittleEndian.PutUint64(union[8:], op.Length)
+		binary.LittleEndian.PutUint64(union[extentLengthOffset:], op.Length)
 		input = bytes.Clone(op.Data)
 	case ceph.OSDOpStat:
 	default:
@@ -155,11 +132,11 @@ func checksumCompoundNativePacked(op Operation) (union, input []byte) {
 // an unused u64 before the version u64. The requests establish no checksum
 // value, object content or execution outcome.
 func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
-	proof := loadChecksumCompoundNativeProof(t)
+	proof := loadRequestProof[checksumCompoundNativeProof](t, "checksum-compound")
 	if len(proof.Fixtures) != 15 {
 		t.Fatal("requires exactly 3 versions x 5 compound request layouts")
 	}
-	for version, features := range checksumCompoundNativeFeatures {
+	for version, features := range nativeRequestFeatures {
 		for _, shape := range checksumCompoundNativeShapes {
 			name := fmt.Sprintf("checksum-compound-native-v%d-%s", version, shape)
 			t.Run(name, func(t *testing.T) {
@@ -168,23 +145,11 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 					t.Fatal("native compound request inventory/identity differs")
 				}
 				r := checksumCompoundNativeRequest(shape)
-				var got message.Message
-				var err error
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
-				}
+				got, err := encodeNativeRequest(version, r, features, -1)
 				if err != nil {
 					t.Fatal(err)
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
+				header, front, middle, data := f.segments(t)
 				native, err := message.Decode([][]byte{header, front, middle, data})
 				if err != nil {
 					t.Fatal(err)
@@ -207,7 +172,7 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 				for i, op := range r.Operations {
 					u, input := checksumCompoundNativePacked(op)
 					n := d.Operations[i]
-					if n.Code != op.Code || n.Flags != 0 || n.Offset != binary.LittleEndian.Uint64(u) || n.Length != binary.LittleEndian.Uint64(u[8:]) || n.PayloadLen != uint32(len(input)) || n.Union != hex.EncodeToString(u) || n.Input != hex.EncodeToString(input) || n.Output != "" || n.Result != 0 {
+					if n.Code != op.Code || n.Flags != 0 || n.Offset != binary.LittleEndian.Uint64(u) || n.Length != binary.LittleEndian.Uint64(u[extentLengthOffset:]) || n.PayloadLen != uint32(len(input)) || n.Union != hex.EncodeToString(u) || n.Input != hex.EncodeToString(input) || n.Output != "" || n.Result != 0 {
 						t.Fatalf("native op %d packed union/seed/input differs: %+v", i, n)
 					}
 					expectedData = append(expectedData, input...)
@@ -219,16 +184,15 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 				if !bytes.Equal(data, expectedData) || bytes.Count(front, packedOps) != 1 {
 					t.Fatal("native wire op order/union/payload lengths or seed/CMPEXT concatenation differs")
 				}
-				offset := 32
-				if version == 6 {
-					offset = 8
-				}
+				offset := nativeFlagsOffset(version)
 				if len(front) < offset+4 || binary.LittleEndian.Uint32(front[offset:]) != uint32(flags) {
 					t.Fatal("native flag bytes disagree with fresh decoder")
 				}
 				if version >= 8 {
-					if len(front) < 94 || !bytes.Equal(front[63:87], make([]byte, 24)) || binary.LittleEndian.Uint64(front[len(front)-8:]) != features || version == 9 && !bytes.Equal(front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {
-						t.Fatal("native default features/empty legacy or OTEL trace differ")
+					checkNativeTrace(t, front, version)
+					const featureSize = 8
+					if binary.LittleEndian.Uint64(front[len(front)-featureSize:]) != features {
+						t.Fatal("native feature mask differs")
 					}
 					var target RequestAdmissionTarget
 					if version == 8 {
@@ -246,45 +210,6 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 }
 
 func TestChecksumCompoundNativeProofSourceAndSDKClosure(t *testing.T) {
-	p := loadChecksumCompoundNativeProof(t)
-	if p.Archive != "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d" || p.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || p.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" || p.Architecture != "x86_64" || !p.Canonical || !p.Decoder || !p.Header || p.SDK.Option != "WITH_JAEGER=OFF" || p.SDK.HaveJaeger || len(p.Fixtures) != 15 {
-		t.Fatal("native source/SDK/canonical proof is incomplete")
-	}
-	if !strings.Contains(p.Loader, "libceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2") {
-		t.Fatal("native loader does not bind the owned amd64 ceph-common")
-	}
-	start, startErr := time.Parse(time.RFC3339Nano, p.Execution.Start)
-	end, endErr := time.Parse(time.RFC3339Nano, p.Execution.End)
-	if startErr != nil || endErr != nil || !end.After(start) || strings.TrimSpace(p.Execution.Name) == "" || p.Execution.Profile != "fresh-amd64-native-offline-pinned-20.2.4" || p.Execution.ExitCode == nil || *p.Execution.ExitCode != 0 || p.Execution.ContainerExists == nil || *p.Execution.ContainerExists {
-		t.Fatal("native execution/owned-container cleanup proof is incomplete")
-	}
-	for _, hash := range []string{p.Archive, p.Config, p.Cache, p.Binary, p.Library, p.Compiler, p.BuildLog} {
-		raw, err := hex.DecodeString(hash)
-		if err != nil || len(raw) != 32 {
-			t.Fatal("missing actual native build digest")
-		}
-	}
-	checkOSDBootstrap(t, p.Bootstrap)
-	for file, want := range map[string]string{"osd_checksum_compound_native_encoder.cc": p.Wrapper, "osd_checksum_compound_native_encoder.py": p.Driver} {
-		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
-			t.Fatal("native producer/shared build source differs from proof", file)
-		}
-	}
-	paths := []string{"src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h", "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc", "src/msg/async/frames_v2.h", "src/common/tracer.h"}
-	if len(p.Sources) != len(paths) || len(p.Submodules) < 8 {
-		t.Fatal("native source/submodule provenance closure is incomplete")
-	}
-	for _, path := range paths {
-		raw, err := hex.DecodeString(p.Sources[path])
-		if err != nil || len(raw) != 32 {
-			t.Fatal("missing native codec digest", path)
-		}
-	}
-	for path, module := range p.Submodules {
-		commit, err := hex.DecodeString(module.Commit)
-		archive, archiveErr := hex.DecodeString(module.Archive)
-		if err != nil || archiveErr != nil || len(commit) != 20 || len(archive) != 32 {
-			t.Fatal("missing pinned submodule evidence", path)
-		}
-	}
+	p := loadRequestProof[checksumCompoundNativeProof](t, "checksum-compound")
+	checkCompoundSource(t, p, 15, "osd_checksum_compound_native_encoder")
 }

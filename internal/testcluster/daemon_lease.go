@@ -12,14 +12,12 @@ import (
 )
 
 // DaemonLease is the test side of one fixture-owned daemon pause.
-// The lease has its ID before anything is published, so its end can name it whatever
-// happened to the pause: the pause request carries the lease ID, the daemon
-// and the absolute Deadline, and the fixture ends the lease by the deadline
-// itself, so no process of the test has to publish a resume in time. An
-// end that the fixture claims before the pause leaves the lease ended, and
-// the fixture then refuses the pause instead of executing it, so a pause
-// published late, after its lease ended, never freezes the daemon. The
-// lease is settled only by the fixture's ended acknowledgement.
+// The test assigns the lease ID before publishing the pause so it can always
+// request an end by ID. The pause names the daemon, lease ID and absolute
+// Deadline. The fixture ends the lease by that deadline even if the test
+// never requests a resume. If the end arrives first, the fixture refuses a
+// late pause with that ID. Only the fixture's ended acknowledgement settles
+// the lease.
 //
 // The deadline is wall-clock time: the test and the fixture run on one host
 // and read one clock.

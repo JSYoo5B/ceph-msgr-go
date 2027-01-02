@@ -87,6 +87,7 @@ func managerPeerEvents(t *testing.T, ctx context.Context, l presence.Listener) <
 // against native maps, an MDS metric report after configuration and the
 // binary response to a command routed by the stock MON.
 //
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
 //ceph:cluster osd=1 capabilities=mgr-daemon-control,mgr-peer-mds
 //scenario:covers Daemon-to-daemon
 //scenario:covers CLIENT to MON/MGR
@@ -199,7 +200,7 @@ func TestCephMgrDaemonPeersIntegration(t *testing.T) {
 	go func() {
 		r, err := run.admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"service dump"}`)})
 		var server *ceph.CommandError
-		if !errors.As(err, &server) || r.Code != -61 || r.Message != "proxy receipt" || string(r.Data) != "mgr\x00reply" {
+		if !errors.As(err, &server) || r.Code != -cephENODATA || r.Message != "proxy receipt" || string(r.Data) != "mgr\x00reply" {
 			result <- errors.New("MON proxy response differs")
 			return
 		}
@@ -225,7 +226,7 @@ func TestCephMgrDaemonPeersIntegration(t *testing.T) {
 			if e.id.EntityType != ceph.EntityTypeMon || c.Family != presence.MgrCommandFamily || len(c.Command) != 1 || !strings.Contains(c.Command[0], "service dump") {
 				t.Fatal("unexpected proxy request", c)
 			}
-			if err := c.Reply(ctx, -61, "proxy receipt", []byte("mgr\x00reply")); err != nil {
+			if err := c.Reply(ctx, -cephENODATA, "proxy receipt", []byte("mgr\x00reply")); err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("MON rank %d proxied service dump tid %d", e.id.PeerID, c.Transaction)

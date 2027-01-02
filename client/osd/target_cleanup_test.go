@@ -3,11 +3,12 @@ package osd
 import (
 	"context"
 	"errors"
+	"net"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"testing"
 )
 
 func TestFailedSetupHoldsOSDSlotDuringCleanup(t *testing.T) {

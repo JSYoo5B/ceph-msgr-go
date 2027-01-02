@@ -3,17 +3,18 @@ package mgrservice
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func serviceAutomaticReports(peerMGR *serviceMGR) int {
@@ -29,7 +30,7 @@ func serviceAutomaticReports(peerMGR *serviceMGR) int {
 
 // The peer processes requests and sends pushes on one goroutine. Triggering
 // through a nonempty test report avoids concurrently writing its frame codec.
-func pushServiceConfigure(t *testing.T, ctx context.Context, peerMGR *serviceMGR, svc *Service, pushes ...message.Message) {
+func sendServicePush(t *testing.T, ctx context.Context, peerMGR *serviceMGR, svc *Service, pushes ...message.Message) {
 	t.Helper()
 	status := map[string]string{"configure": fmt.Sprint(len(peerMGR.messages(ceph.MgrReportMessage)))}
 	request, _ := mgr.MgrReport("svc", "reconfigure", status, nil)
@@ -42,6 +43,11 @@ func pushServiceConfigure(t *testing.T, ctx context.Context, peerMGR *serviceMGR
 	if err := svc.Report(ctx, Report{Status: status}); err != nil {
 		t.Fatal("request synthetic configure push", err)
 	}
+}
+
+func pushServiceConfigure(t *testing.T, ctx context.Context, peerMGR *serviceMGR, svc *Service, pushes ...message.Message) {
+	t.Helper()
+	sendServicePush(t, ctx, peerMGR, svc, pushes...)
 	last, err := mgr.DecodeMgrConfigure(pushes[len(pushes)-1], 1<<20)
 	if err != nil {
 		t.Fatal(err)
@@ -145,4 +151,29 @@ func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
 			return false
 		})
 	})
+}
+
+func TestMalformedServicePushEndsRegistration(t *testing.T) {
+	for name, push := range map[string]message.Message{
+		"configure": {Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 1},
+		"close":     {Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			peer := &serviceMGR{ack: true}
+			c, ctx := dialClient(t, peer)
+			svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure", DisableBeacon: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sendServicePush(t, ctx, peer, svc, push)
+			select {
+			case <-svc.Done():
+				if !errors.Is(svc.Err(), message.ErrFrame) {
+					t.Fatal(svc.Err())
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		})
+	}
 }

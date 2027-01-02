@@ -3,10 +3,6 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -15,7 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T) {
@@ -32,7 +32,7 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 			close(started)
 			select {
 			case <-release:
-				return nil, &ceph.AuthenticationError{Method: 2, Code: -13}
+				return nil, &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -191,7 +191,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 						_ = peer.Close()
 						return client, nil
 					case "old authorizer":
-						return nil, &ceph.AuthenticationError{Method: 2, Code: -13}
+						return nil, &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 					default:
 						return nil, io.EOF
 					}
@@ -245,7 +245,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 func TestManagerCurrentSetupFailureIsRetriedWithinContext(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
-	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 	var attempts atomic.Int32
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") {
@@ -254,7 +254,9 @@ func TestManagerCurrentSetupFailureIsRetriedWithinContext(t *testing.T) {
 		}
 		return dial(ctx, network, endpoint)
 	}
-	c, err := Dial(context.Background(), options)
+	setup, stopSetup := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stopSetup()
+	c, err := Dial(setup, options)
 	if err != nil {
 		t.Fatal(err)
 	}

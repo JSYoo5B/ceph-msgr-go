@@ -88,6 +88,9 @@ func validateSessionVersion(name string, fixture map[string]any, segments map[st
 			return fmt.Errorf("native proof has inconsistent %s %s digest", name, segment)
 		}
 	}
+	if err := checkDecoderClass(name, fixture, "decoded_session"); err != nil {
+		return err
+	}
 	receipt, ok := fixture["decoded_session"].(map[string]any)
 	if !ok {
 		return fmt.Errorf("native proof lacks %s independent session decoder receipt", name)

@@ -3,14 +3,16 @@ package messenger
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 func TestAuthenticatedHandshakeAndContextLifetime(t *testing.T) {
@@ -53,7 +55,7 @@ func TestHandshakeRejectsTamperingAndDowngrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := <-done; err != nil {
-			t.Logf("worker exited with %v", err)
+			peertest.Check(t, err)
 		}
 	}
 }
@@ -101,7 +103,7 @@ func TestHandshakeRejectsUnsupportedSessionFlags(t *testing.T) {
 			_ = peerTransport.Conn.Close()
 		}
 		if err := <-done; err != nil {
-			t.Logf("worker exited with %v", err)
+			peertest.Check(t, err)
 		}
 		if !errors.Is(err, ErrSessionPolicy) {
 			t.Fatalf("unimplemented session flags %#x were not rejected: %v", flags, err)
@@ -143,7 +145,7 @@ func TestHandshakeValidatesServerAddressIdentity(t *testing.T) {
 				_ = peerTransport.Conn.Close()
 			}
 			if err := <-done; err != nil {
-				t.Logf("worker exited with %v", err)
+				peertest.Check(t, err)
 			}
 			if tc.accepted {
 				if err != nil {

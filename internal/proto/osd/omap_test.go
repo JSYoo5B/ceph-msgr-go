@@ -11,7 +11,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -39,11 +38,11 @@ func TestOmapSourceLiteralEncodingAndCallerKeyOwnership(t *testing.T) {
 		"1212 02000000 0000000000000000 1400000000000000 " + reserved + " 14000000",
 		"1412 00000000 0000000000000000 1700000000000000 " + reserved + " 17000000",
 	} {
-		if !bytes.Equal(m.Front[113+i*38:113+(i+1)*38], xattrLiteral(t, literal)) {
+		if !bytes.Equal(m.Front[113+i*38:113+(i+1)*38], wireLiteral(t, literal)) {
 			t.Fatal("native-source envelope length/union differs", i)
 		}
 	}
-	want := xattrLiteral(t, "02000000 00ff ffffffffffffffff 02000000 6100 0200000000000000 02000000 62ff 04000000 00000000 01000000 00 01000000 7a 01000000 ff")
+	want := wireLiteral(t, "02000000 00ff ffffffffffffffff 02000000 6100 0200000000000000 02000000 62ff 04000000 00000000 01000000 00 01000000 7a 01000000 ff")
 	if !bytes.Equal(m.Data, want) || !reflect.DeepEqual(keys, original) {
 		t.Fatal("input bytes/order changed or caller keys sorted in place")
 	}
@@ -152,7 +151,7 @@ func TestOmapSyntheticSuccessfulCollectionValidation(t *testing.T) {
 		{"empty bykeys", Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{MaxOutputBytes: 4}}, "00000000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := xattrLiteral(t, tc.hex)
+			data := wireLiteral(t, tc.hex)
 			op := syntheticOmapReply(t, tc.op, data)
 			before := bytes.Clone(data)
 			if err := validateOmapReply(tc.op, op, outputPolicy{success: true}); err != nil {
@@ -175,23 +174,23 @@ func TestOmapSyntheticMalformedOutputAndNegativeReply(t *testing.T) {
 		"01000000 00000000 00",                            // empty key excluded by empty cursor
 		"03000000 01000000 61 01000000 62 01000000 63 00", // exceeds requested count
 	} {
-		if err := validateOmapReply(request, syntheticOmapReply(t, request, xattrLiteral(t, literal)), outputPolicy{success: true}); err == nil {
+		if err := validateOmapReply(request, syntheticOmapReply(t, request, wireLiteral(t, literal)), outputPolicy{success: true}); err == nil {
 			t.Fatal("malformed keys output admitted", literal)
 		}
 	}
 	values := Operation{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{StartAfter: "a", Prefix: "b", MaxEntries: 1, MaxOutputBytes: 64}}
 	for _, literal := range []string{"01000000 01000000 61 00000000 00", "01000000 01000000 63 00000000 00", "01000000 01000000 62 ffffffff 00", "01000000 01000000 62 00000000"} {
-		if err := validateOmapReply(values, syntheticOmapReply(t, values, xattrLiteral(t, literal)), outputPolicy{success: true}); err == nil {
+		if err := validateOmapReply(values, syntheticOmapReply(t, values, wireLiteral(t, literal)), outputPolicy{success: true}); err == nil {
 			t.Fatal("malformed filtered map admitted", literal)
 		}
 	}
 	bykeys := Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"a"}, MaxOutputBytes: 64}}
 	for _, literal := range []string{"00000000 00", "01000000 01000000 62 00000000", "02000000 01000000 61 00000000 01000000 61 00000000"} {
-		if err := validateOmapReply(bykeys, syntheticOmapReply(t, bykeys, xattrLiteral(t, literal)), outputPolicy{success: true}); err == nil {
+		if err := validateOmapReply(bykeys, syntheticOmapReply(t, bykeys, wireLiteral(t, literal)), outputPolicy{success: true}); err == nil {
 			t.Fatal("malformed bykeys map admitted", literal)
 		}
 	}
-	valid := syntheticOmapReply(t, request, xattrLiteral(t, "00000000 00"))
+	valid := syntheticOmapReply(t, request, wireLiteral(t, "00000000 00"))
 	for _, edit := range []func(*OperationResult){func(r *OperationResult) { r.Offset = 1 }, func(r *OperationResult) { r.Length++ }, func(r *OperationResult) { r.TruncateSize = 1 }, func(r *OperationResult) { r.TruncateSequence = 1 }, func(r *OperationResult) { r.Xattr.NameLength = 1 }, func(r *OperationResult) { r.Code = ceph.OSDOpOmapGetValues }, func(r *OperationResult) { r.PayloadLength++ }} {
 		result := valid
 		edit(&result)
@@ -210,7 +209,7 @@ func TestOmapSyntheticMalformedOutputAndNegativeReply(t *testing.T) {
 	}
 	budget := request
 	budget.Omap.MaxOutputBytes = 5
-	if err := validateOmapReply(budget, syntheticOmapReply(t, budget, xattrLiteral(t, "01000000 01000000 61 00")), outputPolicy{success: true}); !errors.Is(err, wire.ErrLimit) {
+	if err := validateOmapReply(budget, syntheticOmapReply(t, budget, wireLiteral(t, "01000000 01000000 61 00")), outputPolicy{success: true}); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("local output cap was ignored", err)
 	}
 }

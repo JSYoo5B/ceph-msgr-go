@@ -2,11 +2,11 @@ package osd
 
 import (
 	"math"
+	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -35,11 +35,19 @@ func fadviseFlags(code uint16) uint32 { return operationRules[code].flags & OpFa
 
 // ValidateOperations checks field ownership before any family-specific validation.
 func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
+	return prepareOperations(&ops, limit)
+}
+
+// prepareOperations leaves the caller's vector untouched. Only unsorted
+// OMAP inputs need a new vector for encoding and reply validation.
+func prepareOperations(vector *[]Operation, limit uint32) (uint64, uint64, error) {
+	ops := *vector
 	limit = codec.Limit(limit)
 	if len(ops) == 0 || len(ops) > MaxOperations {
 		return 0, 0, ErrRequest
 	}
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		rule, ok := operationRules[op.Code]
 		if !ok {
 			return 0, 0, cephosd.ErrOperation
@@ -61,8 +69,23 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		return 0, 0, err
 	}
 	var flags, total, logical uint64
-	for _, op := range ops {
-		size, err := operationSize(op, ops, limit, &logical)
+	var orderedOps []Operation
+	for i := range ops {
+		op := &ops[i]
+		var size uint64
+		var err error
+		if isOmapOperation(op.Code) {
+			var ordered *cephosd.OmapInput
+			size, ordered, err = prepareOmap(*op, limit)
+			if ordered != nil {
+				if orderedOps == nil {
+					orderedOps = slices.Clone(ops)
+				}
+				orderedOps[i].Omap = *ordered
+			}
+		} else {
+			size, err = operationSize(op, ops, limit, &logical)
+		}
 		if err != nil {
 			return 0, 0, err
 		}
@@ -75,13 +98,17 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 	if err := validateStaging(ops); err != nil {
 		return 0, 0, err
 	}
+	if orderedOps != nil {
+		*vector = orderedOps
+	}
 	return flags, total, nil
 }
 
 func validateStaging(ops []Operation) error {
 	var stagedDigestSize uint64
 	var stagedXattr, stagedOmap, stagedAny, afterCall bool
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		mode := operationRules[op.Code].requestMode(op)
 		if op.Code == ceph.OSDOpCall {
 			if stagedAny {
@@ -138,35 +165,35 @@ func validateStaging(ops []Operation) error {
 	return nil
 }
 
-func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64) (uint64, error) {
+func operationSize(op *Operation, ops []Operation, limit uint32, logical *uint64) (uint64, error) {
 	if uint64(len(op.Data)) > math.MaxUint32 {
 		return 0, wire.ErrLimit
 	}
 	switch {
 	case IsWatchOperation(op.Code):
-		_, n, err := validateWatchOperation(op, limit)
+		_, n, err := validateWatchOperation(*op, limit)
 		return n, err
 	case op.Code == ceph.OSDOpSparseRead:
 		if len(ops) != 1 && !SparseReadCompound(ops) {
 			return 0, cephosd.ErrOperation
 		}
-		return 0, validateSparseReadOperation(op, limit)
+		return 0, validateSparseReadOperation(*op, limit)
 	case op.Code == OpCopyGet:
 		if op.CopyGet.MaxBytes == 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || len(ops) > 2 || len(ops) == 2 && ops[0].Code != ceph.OSDOpAssertVersion {
 			return 0, cephosd.ErrOperation
 		}
 		return copyGetBytes(op.CopyGet), nil
 	case op.Code == ceph.OSDOpMapExt:
-		return 0, validateMapExtOperation(op, limit)
+		return 0, validateMapExtOperation(*op, limit)
 	case op.Code == ceph.OSDOpChecksum:
-		return checksumWidth(op.Checksum.Type), validateChecksumOperation(op, limit)
+		return checksumWidth(op.Checksum.Type), validateChecksumOperation(*op, limit)
 	case op.Code == ceph.OSDOpListWatchers:
-		return 0, validateListWatchersOperation(op, limit)
+		return 0, validateListWatchersOperation(*op, limit)
 	case op.Code == ceph.OSDOpRollback || op.Code == ceph.OSDOpListSnaps:
-		_, err := validateSnapOperation(op, limit)
+		_, err := validateSnapOperation(*op, limit)
 		return 0, err
 	case op.Code == ceph.OSDOpSetChunk:
-		_, n, err := validateSetChunkOperation(op, limit)
+		_, n, err := validateSetChunkOperation(*op, limit)
 		return n, err
 	case usesCopyFromUnion(op.Code):
 		if !copyFromVectorAllowed(ops) {
@@ -176,18 +203,15 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 		if op.Code == ceph.OSDOpSetRedirect {
 			validate = validateRedirectOperation
 		}
-		_, n, err := validate(op, limit)
+		_, n, err := validate(*op, limit)
 		return n, err
 	case op.Code == ceph.OSDOpCall:
-		_, n, err := validateClassOperation(op, limit)
+		_, n, err := validateClassOperation(*op, limit)
 		return n, err
 	case op.Code == ceph.OSDOpSetAllocHint:
-		return 0, validateAllocHintOperation(op)
-	case isOmapOperation(op.Code):
-		_, n, err := validateOmapOperation(op, limit)
-		return n, err
+		return 0, validateAllocHintOperation(*op)
 	case isXattrOperation(op.Code):
-		_, n, err := validateXattrOperation(op, limit)
+		_, n, err := validateXattrOperation(*op, limit)
 		return n, err
 	}
 	switch op.Code {
@@ -252,7 +276,7 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 // the (1, all-ones) pair the OSD silently rewrites to (0, 0)
 // (PrimaryLogPG.cc:6088-6093). A sequenced TRUNCATE must name its own
 // offset: the OSD asserts offset == truncate_size (PrimaryLogPG.cc:6987).
-func validateTruncateFields(op Operation) error {
+func validateTruncateFields(op *Operation) error {
 	if op.TruncateSize == 0 && op.TruncateSequence == 0 {
 		return nil
 	}

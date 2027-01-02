@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -240,6 +241,9 @@ func TestRBDLockOwnerLossPendingSequenceIsExclusive(t *testing.T) {
 // advance-map toggles one flag of the owned pool until the epoch is far
 // enough and the flag is clear again, and reports what the OSDs held.
 func TestRBDLockAdvanceMap(t *testing.T) {
+	synctest.Test(t, testRBDLockAdvanceMap)
+}
+func testRBDLockAdvanceMap(t *testing.T) {
 	type state struct {
 		epoch         uint32
 		flag          bool
@@ -883,11 +887,8 @@ func TestRBDLockJournalCarriesThePlan(t *testing.T) {
 // The embedded lock driver must at least be valid Python where an interpreter
 // is available; the live acceptance runs it against native librbd.
 func TestRBDLockNativeDriverParses(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import ast, sys; ast.parse(sys.stdin.read())")
 	cmd.Stdin = strings.NewReader(rbdLockNativePython)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD lock driver is not valid Python", err, string(output))

@@ -30,7 +30,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			var cause error = &streamCloseCause{client: f.client, cause: message.ErrFrame}
 			failed := make(chan struct{})
 			if mode == "auth rejection" {
-				cause = &ceph.AuthenticationError{Method: 2, Code: -13}
+				cause = &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 				go func() { f.client.core.RejectAuthentication(cause); close(failed) }()
 			} else {
 				go func() { f.source.Fail(cause); close(failed) }()
@@ -54,7 +54,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			select {
 			case err := <-closed:
 				if err != nil {
-					t.Logf("worker exited with %v", err)
+					t.Logf("Close returned %v", err)
 				}
 				t.Fatal("Close returned before the digest worker joined")
 			default:

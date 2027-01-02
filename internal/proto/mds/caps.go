@@ -2,11 +2,11 @@ package mds
 
 import (
 	"bytes"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -20,7 +20,7 @@ import (
 const (
 
 	// capsVersion is MClientCaps HEAD_VERSION, emitted when the connection
-	// negotiated FLOCK and EXPORT_PEER (older versions are not decoded).
+	// negotiated FLOCK and EXPORT_PEER.
 	capsVersion         = 12
 	capsHeadBytes       = 92
 	capsBodyBytes       = 84
@@ -60,16 +60,33 @@ func capsHeader(c cephmds.Caps) uint16 {
 	return capsVersion
 }
 
+var (
+	capsBase         = EncodeCaps(cephmds.Caps{}, 0).FrameSize()
+	capsBaseExtended = EncodeCaps(cephmds.Caps{SubvolumeID: new(uint64)}, 0).FrameSize()
+)
+
+// CapsFrameBytes counts the complete client capability frame before allocating
+// the front and copying the xattr middle. The encoder defines both fixed sizes.
+func CapsFrameBytes(c cephmds.Caps) uint64 {
+	base := capsBase
+	if c.SubvolumeID != nil {
+		base = capsBaseExtended
+	}
+	return base + uint64(len(c.SnapTrace)) + uint64(len(c.Xattrs)) + uint64(len(c.Flock)) + uint64(len(c.InlineData)) +
+		uint64(len(c.Layout.PoolNamespace)) + uint64(len(c.FscryptAuth)) + uint64(len(c.FscryptFile))
+}
+
 // EncodeCaps builds the v12 or v13 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
 func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {
-	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: capsHeader(c), CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+	version := capsHeader(c)
+	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: version, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c, version), Middle: bytes.Clone(c.Xattrs)}
 }
 
-// encodeCapsFront writes the v12 or v13 MClientCaps front: the head, the export or
+// encodeCapsFront writes the v11, v12 or v13 MClientCaps front: the head, the export or
 // non-export body, the snap trace, the v2-v12 trailer fields and, for v13,
 // the subvolume ID.
-func encodeCapsFront(c cephmds.Caps) []byte {
+func encodeCapsFront(c cephmds.Caps, version uint16) []byte {
 	e := wire.Encoder{}
 	e.U32(c.Op)
 	e.U64(c.Ino)
@@ -120,32 +137,29 @@ func encodeCapsFront(c cephmds.Caps) []byte {
 	e.U32(c.Flags)
 	e.U64(uint64(c.Files))
 	e.U64(uint64(c.Subdirs))
-	e.Bytes(c.FscryptAuth)
-	e.Bytes(c.FscryptFile)
+	if version >= capsVersion {
+		e.Bytes(c.FscryptAuth)
+		e.Bytes(c.FscryptFile)
+	}
 	if c.SubvolumeID != nil {
 		e.U64(*c.SubvolumeID)
 	}
 	return e.Data
 }
 
-// DecodeCaps decodes a v11, v12 or v13 MClientCaps; the xattr blob must exactly fill
-// the middle segment. Version 11 (messages/MClientCaps.h of v17.2.8) ends before
-// the fscrypt fields and leaves them nil. Older versions (connections without FLOCK/EXPORT_PEER) are
-// refused rather than silently missing fields such as the OSD epoch barrier.
+// DecodeCaps reads MClientCaps v11 through v13 and compatible extensions.
+// The xattr blob must exactly fill the middle segment. Version 11 ends
+// before the fscrypt fields and leaves them nil. Older versions lack
+// required fields such as the OSD epoch barrier.
 func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeErr error) {
 	defer codec.WrapDecode("Caps", &decodeErr)
 	var c cephmds.Caps
-	if limit == 0 {
-		limit = wire.DefaultLimit
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.ClientCapsMessage, Middle: true}, limit); err != nil {
+		return c, err
 	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return c, wire.ErrLimit
-	}
-	if m.Type != ceph.ClientCapsMessage || len(m.Data) != 0 {
-		return c, message.ErrFrame
-	}
-	if (m.Version < 11 || m.Version > 13) || m.CompatVersion != 1 {
-		return c, wire.ErrVersion
+	if err := codec.Compatible(m, 11, 13); err != nil {
+		return c, err
 	}
 	front := bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(front, uint32(len(front)))
@@ -184,11 +198,11 @@ func DecodeCaps(m message.Message, limit uint32) (decoded cephmds.Caps, decodeEr
 	if m.Version >= 12 {
 		c.FscryptAuth, c.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
 	}
-	if m.Version == 13 {
+	if m.Version >= 13 {
 		id := d.U64()
 		c.SubvolumeID = &id
 	}
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 13); err != nil {
 		return cephmds.Caps{}, err
 	}
 	return c, nil
@@ -292,9 +306,9 @@ func DecodeQuota(m message.Message, limit uint32) (decoded cephmds.Quota, decode
 	}
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	q := cephmds.Quota{Ino: d.U64(), RCTime: decodeTime(d), RBytes: int64(d.U64()), RFiles: int64(d.U64()), RSubdirs: int64(d.U64())}
-	b := currentStruct(d, 1, 1)
+	bVersion, b := clientStruct(d, 1, 1, 1)
 	q.MaxBytes, q.MaxFiles = int64(b.U64()), int64(b.U64())
-	d.Fail(b.Done())
+	codec.End(d, bVersion, 1, b)
 	if err := d.Done(); err != nil {
 		return cephmds.Quota{}, err
 	}

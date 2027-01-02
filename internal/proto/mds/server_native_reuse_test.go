@@ -2,11 +2,12 @@ package mds
 
 import (
 	"bytes"
+	"reflect"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"reflect"
-	"testing"
 )
 
 // The CLIENT-side native vectors (mds-session-, mds-request-,
@@ -122,7 +123,7 @@ func TestEncodeClientOutboundExistingNativeVectors(t *testing.T) {
 		if o.Session != nil {
 			o.Session.Version = 0
 		}
-		got, err := EncodeClientOutbound(o, serverTestFeatures, 0)
+		got, err := currentFormats.EncodeClientOutbound(o, serverTestFeatures, 0)
 		if err != nil {
 			t.Fatal(name, err)
 		}

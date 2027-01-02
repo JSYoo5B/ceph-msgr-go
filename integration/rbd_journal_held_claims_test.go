@@ -103,17 +103,17 @@ func rbdJournalHeldClaims(r *rbdJournalLostAppendRecord, stage string) []string 
 	if rbdJournalHeldMode(h.Mode) == rbdJournalVariantFencedHold {
 		return rbdJournalFencedHoldClaims(r, stage)
 	}
-	if mode := rbdJournalHeldMode(h.Mode); h.Fenced != nil && mode != rbdJournalVariantFencedPendingHold && mode != rbdJournalVariantFencedBetween && mode != rbdJournalVariantFencedSpread &&
-		!rbdJournalMultiPGFencedMode(mode) {
+	spec := rbdJournalHeldScenario(h.Mode)
+	if h.Fenced != nil && !spec.fenced {
 		return []string{"record: a held record of another mode carries a fence"}
 	}
-	if rbdJournalHeldPendingMode(h.Mode) {
+	if len(spec.holds) > 0 {
 		return rbdJournalHeldPendingClaims(r, stage)
 	}
 	if h.Pending != nil {
 		return []string{"record: a single-append held record carries pending appends"}
 	}
-	stages, order := rbdJournalHeldPlan(h.Mode)
+	stages, order := spec.stages, spec.order
 	reached := slices.Index(stages, stage)
 	if reached < 0 {
 		return []string{"unknown stage " + stage}

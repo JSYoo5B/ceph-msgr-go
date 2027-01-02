@@ -3,12 +3,14 @@ package policy
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
@@ -29,7 +31,7 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 				done <- handshakePeer(peer, auth, messengertest.PeerConfig{Mode: 2, PeerRole: 4, ServerFlags: 1,
 					ServerSupported: Features | 1<<8 | 1<<9, ServerRequired: test.required,
 					IdentFeatures: func(bits uint64) error {
-						if bits != Features|1<<8|1<<9|1<<11|1<<13|crushV2AdmissionFeature || bits&(monAdmissionFeatures&^crushV2AdmissionFeature) != 0 {
+						if bits != Features|1<<8|1<<9|1<<11|1<<13|1<<31|crushV2AdmissionFeature || bits&(monAdmissionFeatures&^crushV2AdmissionFeature) != 0 {
 							return errors.New("OSD advertised unsupported admission or object features")
 						}
 						return nil
@@ -52,12 +54,18 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 				}
 				_ = tr.Conn.Close()
 			}
+			if test.name == "different-id" && !errors.Is(err, messenger.ErrPeerIdentity) {
+				t.Fatal(err)
+			}
 			if test.name == "unsupported-crush" && !errors.Is(err, ceph.ErrFeatures) {
 				t.Fatal("unsupported feature error classification", err)
 			}
 			// The peer waits for the next frame; connection cleanup ends its wait.
-			if err := <-done; err != nil {
-				t.Logf("worker exited with %v", err)
+			select {
+			case peerErr := <-done:
+				peertest.Check(t, peerErr)
+			case <-time.After(5 * time.Second):
+				t.Fatal("handshake peer did not stop")
 			}
 		})
 	}

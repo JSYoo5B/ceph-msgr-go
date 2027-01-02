@@ -1,8 +1,9 @@
 package policy
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
-
-import "github.com/JSYoo5B/ceph-msgr-go/messenger"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // Feature masks of the MGR acceptor (presence.Listener), per admitted
 // peer type.

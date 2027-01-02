@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
 	"path/filepath"
@@ -24,7 +17,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Test-only RBD group encodings, restating the pinned
@@ -172,12 +172,7 @@ func rbdGroupImageSnapName(pool int64, groupID, snapID string) string {
 // rbdGroupPattern restates the native driver's deterministic contents of one
 // member image's write.
 func rbdGroupPattern(token, image, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-group:%s:%s:%s:%d:%d", token, image, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("group:"+token+":"+image+":"+phase, offset, length)
 }
 
 func TestRBDGroupTestOnlyEncodings(t *testing.T) {
@@ -574,27 +569,9 @@ type nativeRBDGroup struct {
 }
 
 type nativeRBDGroupResult struct {
-	Source    string             `json:"source_commit"`
-	Token     string             `json:"token"`
-	RequestID int64              `json:"request_id"`
-	Action    string             `json:"action"`
-	Plan      nativeRBDGroupPlan `json:"plan"`
-	Native    *nativeRBDGroup    `json:"native"`
-	Process   *struct {
-		Stdout, Stderr []byte
-		ExitCode       int
-		TimedOut       bool
-	} `json:"native_process"`
-	Mutation *struct {
-		Kind      string `json:"kind"`
-		RequestID int64  `json:"request_id"`
-		Target    string `json:"target"`
-		ReadOnly  bool   `json:"read_only"`
-		State     string `json:"state"`
-	} `json:"mutation"`
-	Complete  bool   `json:"complete"`
-	Error     string `json:"error"`
-	ElapsedMS int64  `json:"elapsed_ms"`
+	rbdReceipt
+	Plan   nativeRBDGroupPlan `json:"plan"`
+	Native *nativeRBDGroup    `json:"native"`
 }
 
 // nativeRBDGroupOracle is the group acceptance's part of the RBD base
@@ -1082,99 +1059,122 @@ func TestRBDGroupCreationSettlement(t *testing.T) {
 		expect              []rbdGroupExpectedAnswer // nil: expectOf(steps)
 		locked, compensated bool
 		lockRequest         []byte
-		ok                  bool
+		wantError           string
 	}{
-		{name: "accepted recorded before return", steps: accepted(), locked: true, ok: true},
-		{name: "accepted unquiesce and release recorded after return", steps: late(accepted(), 3, false), locked: true, ok: true},
+		{name: "accepted recorded before return", steps: accepted(), locked: true},
+		{name: "accepted unquiesce and release recorded after return", steps: late(accepted(), 3, false), locked: true},
 		// The unquiesce key holds the verdict until it is received; the
 		// release librbd waited for is already in flight.
-		{name: "accepted unquiesce received after return", steps: with(late(accepted(), 3, false), func(s []step) []step { s[3].unseen = true; return s }), locked: true, ok: true},
-		{name: "refused unquiesce recorded after return", steps: late(refused(), 1, false), ok: true},
-		{name: "refused unquiesce received after return", steps: late(refused(), 1, true), ok: true},
-		{name: "timed out", steps: timedOut(), ok: true},
-		{name: "timed out attempts recorded after return", steps: late(timedOut(), 1, false), ok: true},
-		{name: "retried", steps: retried(), locked: true, ok: true},
-		{name: "retried unanswered unquiesce recorded after return", steps: late(retried(), 4, false), locked: true, ok: true},
-		{name: "over limit", steps: overLimit(), locked: true, compensated: true, ok: true},
-		{name: "unquiesce never recorded", steps: with(refused(), func(s []step) []step { s[1].never = true; return s })},
-		{name: "unquiesce never received", steps: refused()[:1], expect: expectOf(refused())},
-		{name: "lock notification never recorded", steps: with(accepted(), func(s []step) []step { s[4].never = true; return s }), locked: true},
-		{name: "unexpected quiesce attempt", steps: append([]step{{id: 10, op: rbdNotifyQuiesce, ack: rbdResponseMessage(rbdGroupQuiesceRefusal)}}, refused()...), expect: expectOf(refused())},
-		{name: "duplicate notify ID", steps: append(accepted(), step{id: 15, op: rbdNotifyReleasedLock}), locked: true},
-		{name: "quiesce answered otherwise", steps: with(accepted(), func(s []step) []step { s[0].ack = rbdResponseMessage(-95); return s }), expect: expectOf(accepted()), locked: true},
-		{name: "unquiesce answered with a response", steps: with(refused(), func(s []step) []step { s[1].ack = rbdResponseMessage(0); return s }), expect: expectOf(refused())},
-		{name: "accepted without its release", steps: accepted()[:4], locked: true},
-		{name: "accepted with a second acquire", steps: append(accepted(), step{id: 16, op: rbdNotifyAcquiredLock}), locked: true},
-		{name: "release before the unquiesce", steps: with(accepted(), func(s []step) []step { s[3], s[4] = s[4], s[3]; return s }), locked: true},
-		{name: "refused with a lock notification", steps: append(refused(), step{id: 15, op: rbdNotifyReleasedLock})},
-		{name: "lock notification from another client", steps: with(accepted(), func(s []step) []step { s[1].notifier = native + 1; return s }), locked: true},
-		{name: "timed out with an answered attempt", steps: with(timedOut(), func(s []step) []step { s[0].omit, s[0].ack = false, rbdResponseMessage(0); return s }), expect: expectOf(timedOut())},
-		{name: "timed out without the retry", steps: timedOut()[1:], expect: expectOf(timedOut())},
-		{name: "timed out unquiesce unanswered", steps: with(timedOut(), func(s []step) []step { s[2].omit = true; return s }), expect: expectOf(timedOut())},
-		{name: "retried lock before the retry", steps: with(retried(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), locked: true},
-		{name: "retried unquiesce acknowledged", steps: with(retried(), func(s []step) []step { s[4].omit = false; return s }), expect: expectOf(retried()), locked: true},
-		{name: "over limit without the removal's header update", steps: with(overLimit(), func(s []step) []step { return append(s[:4], s[5]) }), locked: true, compensated: true},
-		{name: "held list without its unquiesce", steps: refused(), expect: expectOf(refused())[:1]},
-		{name: "lock refused", steps: lockRefused(), lockRequest: lockRefusal, ok: true},
-		{name: "lock refused recorded after return", steps: late(lockRefused(), 1, false), lockRequest: lockRefusal, ok: true},
-		{name: "lock request acknowledged empty", steps: with(lockRefused(), func(s []step) []step { s[1].ack = nil; return s }), lockRequest: lockRefusal},
-		{name: "lock request without a refusal expected", steps: lockRefused()},
-		{name: "lock refused without its request", steps: append(lockRefused()[:1], lockRefused()[2]), lockRequest: lockRefusal},
-		{name: "lock requested twice", steps: append(lockRefused(), step{id: 15, op: rbdNotifyRequestLock, ack: lockRefusal}), lockRequest: lockRefusal},
-		{name: "lock requested after the unquiesce", steps: with(lockRefused(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), lockRequest: lockRefusal},
-		{name: "lock refused and locked", steps: append(lockRefused(), step{id: 15, op: rbdNotifyAcquiredLock}), lockRequest: lockRefusal},
-		{name: "locked creation with a lock request", steps: append(accepted(), step{id: 16, op: rbdNotifyRequestLock}), locked: true},
+		{name: "accepted unquiesce received after return", steps: with(late(accepted(), 3, false), func(s []step) []step { s[3].unseen = true; return s }), locked: true},
+		{name: "refused unquiesce recorded after return", steps: late(refused(), 1, false)},
+		{name: "refused unquiesce received after return", steps: late(refused(), 1, true)},
+		{name: "timed out", steps: timedOut()},
+		{name: "timed out attempts recorded after return", steps: late(timedOut(), 1, false)},
+		{name: "retried", steps: retried(), locked: true},
+		{name: "retried unanswered unquiesce recorded after return", steps: late(retried(), 4, false), locked: true},
+		{name: "over limit", steps: overLimit(), locked: true, compensated: true},
+		{name: "unquiesce never recorded", wantError: "unrecorded notify IDs [14], 1 in flight", steps: with(refused(), func(s []step) []step { s[1].never = true; return s })},
+		{name: "unquiesce never received", wantError: "unrecorded notify IDs [14], 0 in flight", steps: refused()[:1], expect: expectOf(refused())},
+		{name: "lock notification never recorded", wantError: "unrecorded notify IDs [], 1 in flight", steps: with(accepted(), func(s []step) []step { s[4].never = true; return s }), locked: true},
+		{name: "unexpected quiesce attempt", wantError: "quiesce requests differ", steps: append([]step{{id: 10, op: rbdNotifyQuiesce, ack: rbdResponseMessage(rbdGroupQuiesceRefusal)}}, refused()...), expect: expectOf(refused())},
+		{name: "duplicate notify ID", wantError: "notification 15 recorded twice", steps: append(accepted(), step{id: 15, op: rbdNotifyReleasedLock}), locked: true},
+		{name: "quiesce answered otherwise", wantError: "quiesce request 0 differs", steps: with(accepted(), func(s []step) []step { s[0].ack = rbdResponseMessage(-95); return s }), expect: expectOf(accepted()), locked: true},
+		{name: "unquiesce answered with a response", wantError: "quiesce request 1 differs", steps: with(refused(), func(s []step) []step { s[1].ack = rbdResponseMessage(0); return s }), expect: expectOf(refused())},
+		{name: "accepted without its release", wantError: "lock notifications differ", steps: accepted()[:4], locked: true},
+		{name: "accepted with a second acquire", wantError: "lock notifications differ", steps: append(accepted(), step{id: 16, op: rbdNotifyAcquiredLock}), locked: true},
+		{name: "release before the unquiesce", wantError: "lock notifications differ", steps: with(accepted(), func(s []step) []step { s[3], s[4] = s[4], s[3]; return s }), locked: true},
+		{name: "refused with a lock notification", wantError: "creation without member locks", steps: append(refused(), step{id: 15, op: rbdNotifyReleasedLock})},
+		{name: "lock notification from another client", wantError: "member header notification differs", steps: with(accepted(), func(s []step) []step { s[1].notifier = native + 1; return s }), locked: true},
+		{name: "timed out with an answered attempt", wantError: "quiesce request 0 differs", steps: with(timedOut(), func(s []step) []step { s[0].omit, s[0].ack = false, rbdResponseMessage(0); return s }), expect: expectOf(timedOut())},
+		{name: "timed out without the retry", wantError: "unrecorded notify IDs [10], 0 in flight", steps: timedOut()[1:], expect: expectOf(timedOut())},
+		{name: "timed out unquiesce unanswered", wantError: "quiesce request 2 differs", steps: with(timedOut(), func(s []step) []step { s[2].omit = true; return s }), expect: expectOf(timedOut())},
+		{name: "retried lock before the retry", wantError: "lock notifications differ", steps: with(retried(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), locked: true},
+		{name: "retried unquiesce acknowledged", wantError: "quiesce request 2 differs", steps: with(retried(), func(s []step) []step { s[4].omit = false; return s }), expect: expectOf(retried()), locked: true},
+		{name: "over limit without the removal's header update", wantError: "no header update followed", steps: with(overLimit(), func(s []step) []step { return append(s[:4], s[5]) }), locked: true, compensated: true},
+		{name: "held list without its unquiesce", wantError: "held requests are not quiesce attempts", steps: refused(), expect: expectOf(refused())[:1]},
+		{name: "lock refused", steps: lockRefused(), lockRequest: lockRefusal},
+		{name: "lock refused recorded after return", steps: late(lockRefused(), 1, false), lockRequest: lockRefusal},
+		{name: "lock request acknowledged empty", wantError: "member header notification differs", steps: with(lockRefused(), func(s []step) []step { s[1].ack = nil; return s }), lockRequest: lockRefusal},
+		{name: "lock request without a refusal expected", wantError: "member header notification differs", steps: lockRefused()},
+		{name: "lock refused without its request", wantError: "a refused member lock was not requested once", steps: append(lockRefused()[:1], lockRefused()[2]), lockRequest: lockRefusal},
+		{name: "lock requested twice", wantError: "a refused member lock was not requested once", steps: append(lockRefused(), step{id: 15, op: rbdNotifyRequestLock, ack: lockRefusal}), lockRequest: lockRefusal},
+		{name: "lock requested after the unquiesce", wantError: "a refused member lock was not requested once", steps: with(lockRefused(), func(s []step) []step { s[1], s[2] = s[2], s[1]; return s }), lockRequest: lockRefusal},
+		{name: "lock refused and locked", wantError: "creation without member locks", steps: append(lockRefused(), step{id: 15, op: rbdNotifyAcquiredLock}), lockRequest: lockRefusal},
+		{name: "locked creation with a lock request", wantError: "creation that locked its members requested a lock", steps: append(accepted(), step{id: 16, op: rbdNotifyRequestLock}), locked: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newRBDGroupResponder()
-			r.begin("cell", rbdNotifyQuiesce, rbdNotifyUnquiesce, rbdNotifyAcquiredLock, rbdNotifyReleasedLock, rbdNotifyHeaderUpdate, rbdNotifyRequestLock)
-			started := time.Now()
-			deliver := func(s step) rbdGroupNotification {
-				notifier := s.notifier
-				if notifier == 0 {
-					notifier = native
+			synctest.Test(t, func(t *testing.T) {
+				r := newRBDGroupResponder()
+				r.begin("cell", rbdNotifyQuiesce, rbdNotifyUnquiesce, rbdNotifyAcquiredLock, rbdNotifyReleasedLock, rbdNotifyHeaderUpdate, rbdNotifyRequestLock)
+				started := time.Now()
+				deliver := func(s step) rbdGroupNotification {
+					notifier := s.notifier
+					if notifier == 0 {
+						notifier = native
+					}
+					n := r.receive(time.Now(), started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
+					n.Op, n.AckHex, n.AckDisposition = s.op, hex.EncodeToString(s.ack), rbdAckDispositionOf(s.omit, s.ack, nil)
+					return n
 				}
-				n := r.receive(time.Now(), started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
-				n.Op, n.AckHex, n.AckDisposition = s.op, hex.EncodeToString(s.ack), rbdAckDispositionOf(s.omit, s.ack, nil)
-				return n
-			}
-			// later holds, in delivery order, what the watcher records
-			// after the native creation returned.
-			var later []func()
-			for _, s := range tc.steps {
-				switch {
-				case s.unseen:
-					later = append(later, func() { r.record(deliver(s)) })
-				case s.never:
-					deliver(s)
-				case s.late:
-					n := deliver(s)
-					later = append(later, func() { r.record(n) })
-				default:
-					r.record(deliver(s))
+				// later holds, in delivery order, what the watcher records
+				// after the native creation returned.
+				var later []func()
+				for _, s := range tc.steps {
+					switch {
+					case s.unseen:
+						later = append(later, func() { r.record(deliver(s)) })
+					case s.never:
+						deliver(s)
+					case s.late:
+						n := deliver(s)
+						later = append(later, func() { r.record(n) })
+					default:
+						r.record(deliver(s))
+					}
 				}
-			}
-			// The native creation has returned here.
-			go func() {
-				time.Sleep(50 * time.Millisecond)
-				for _, f := range later {
-					f()
+				expect := tc.expect
+				if expect == nil {
+					expect = expectOf(tc.steps)
 				}
-			}()
-			expect := tc.expect
-			if expect == nil {
-				expect = expectOf(tc.steps)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			defer cancel()
-			events, err := settleRBDGroupCreation(ctx, r, "cell", expect, native, tc.locked, tc.compensated, tc.lockRequest)
-			if tc.ok && (err != nil || len(events) != len(tc.steps)) {
-				t.Fatal("settled creation refused", err, events)
-			}
-			if !tc.ok && err == nil {
-				t.Fatalf("creation verdict admitted %+v", events)
-			}
+				// The native creation has returned. Start the verdict before recording
+				// the remaining notifications, so a premature return is observable.
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				var events []rbdGroupNotification
+				var err error
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					events, err = settleRBDGroupCreation(ctx, r, "cell", expect, native, tc.locked, tc.compensated, tc.lockRequest)
+				}()
+				if len(later) > 0 {
+					synctest.Wait()
+					select {
+					case <-done:
+						t.Fatalf("settled before the late notifications: %v", err)
+					default:
+					}
+					for _, record := range later {
+						record()
+					}
+				}
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Fatal("settlement ignored its deadline")
+				}
+				if tc.wantError == "" {
+					if err != nil || len(events) != len(tc.steps) {
+						t.Fatal("settled creation refused", err, events)
+					}
+					return
+				}
+				wantDeadline := strings.HasPrefix(tc.wantError, "unrecorded notify IDs")
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || errors.Is(err, context.DeadlineExceeded) != wantDeadline {
+					t.Fatalf("settlement error %v, want %q", err, tc.wantError)
+				}
+			})
 		})
 	}
 }
@@ -1343,36 +1343,9 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	var groupOracle nativeRBDGroupOracle
-	if err := errors.Join(readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle), readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &groupOracle)); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	second := groupOracle.SecondPool
-	if second == nil || second.Name != "ceph-msgr-rbd2-"+token || second.ID == oracle.Pool.ID || second.Flags&1 != 0 {
-		t.Fatal("native RBD oracle lacks the second owned pool", second)
-	}
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" ||
-		oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool+", profile rbd pool="+second.Name {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity, oracle.Caps)
-	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	oracle := readRBDOracle(t, dir, true)
+	token, identity, second := oracle.Token, oracle.ClientIdentity, oracle.SecondPool
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -1414,9 +1387,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-group-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly || result.Mutation.RequestID != result.RequestID ||
-			result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil || n.Action != action || n.RequestID != result.RequestID ||
+		if !result.matches("group", token, action, false, 0) || n == nil || n.Action != action || n.RequestID != result.RequestID ||
 			n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != poolID || n.SecondPoolID != secondID || plan.Pool != "" && !reflect.DeepEqual(result.Plan, plan) {
 			t.Fatal("native RBD group receipt differs", action, result.Error)
 		}
@@ -1426,8 +1397,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 		if plan.Pool == "" {
 			plan = result.Plan
 		}
-		evidence.NativeActions = append(evidence.NativeActions, rbdGroupNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID,
-			ElapsedMS: result.ElapsedMS, StderrLines: strings.Count(string(result.Process.Stderr), "\n")})
+		evidence.NativeActions = append(evidence.NativeActions, result.groupEvidence(n.NativeGlobalID))
 		return n
 	}
 	request := func(t *testing.T, action string) {
@@ -1522,118 +1492,42 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 		t.Fatal("native RBD group membership differs (want both images attached, b in the second pool)", group.Members)
 	}
 
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	// route places one object of an owned pool; pool is the ID the caller
-	// read for this object (a member tuple's pool), which must be owned.
-	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		name, owned := poolNames[pool]
-		if !owned {
-			t.Fatal("RBD group object is outside the owned pools", pool, object)
-		}
-		p, err := recoveryObjectPlacement(ctx, c, name, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != pool || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
-	osdRequest := func(r rbdRoute, ops ...osd.Operation) osd.Request {
-		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
-	}
-	var evidenceMu sync.Mutex
+	router := newRBDRouter(t, ctx, c, poolNames)
+	defer router.close()
+	route := router.route
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		if len(req.Operations) == 1 && req.Operations[0].Code == osd.Call {
-			e.InputHex = hex.EncodeToString(req.Operations[0].Data)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:])}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
-		evidenceMu.Lock()
+		e := rbdGroupRequestRecord(label, r, req, reply, err)
 		evidence.Requests = append(evidence.Requests, e)
-		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
-		t.Helper()
-		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
-			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 {
-			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch)
-		}
-	}
-	// call sends one read-mode CALL alone in its request and requires the
-	// given result; it returns the class output of a success.
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// write sends one write-mode CALL alone in its request, which must
 	// succeed on disk: the Go client's own lock and group-record mutations.
 	write := func(t *testing.T, label string, pool int64, object, class, method string, input []byte) {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := osdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallWrite, MaxOutputBytes: 8192}})
-		now := time.Now()
-		req.ModificationTime = osd.Time{Seconds: uint32(now.Unix()), Nanoseconds: uint32(now.Nanosecond())}
+		req := rbdRequest(r, rbdClassOp(class, method, osd.CallWrite, input, 8192))
+		req.ModificationTime = rbdNow()
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err != nil {
 			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
 		}
-		checkReply(t, r, reply, 0)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		if reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatalf("Go CALL %s.%s (%s) was not applied on disk", class, method, label)
 		}
 	}
+	// call sends one read-mode CALL alone in its request and requires the
+	// given result; it returns the class output of a success.
 	call := func(t *testing.T, label string, pool int64, object, class, method string, input []byte, code int32) []byte {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := osdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
+		reply := consumer.call(t, label, r, o, rbdClassOp(class, method, osd.CallRead, input, 8192), code)
 		if code != 0 {
-			var server *osd.Error
-			if !errors.As(err, &server) || server.Code != code {
-				t.Fatalf("Go CALL %s.%s (%s): want server result %d, got %v", class, method, label, code, err)
-			}
-			checkReply(t, r, reply, code)
 			return nil
 		}
-		if err != nil {
-			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
-		}
-		checkReply(t, r, reply, 0)
 		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != uint8(len(class)) || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) || got.Class.OutputLength != uint64(len(got.Data)) {
-			t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", class, method, got.Class)
-		}
-		evidenceMu.Lock()
 		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
-		evidenceMu.Unlock()
 		return got.Data
 	}
 	sameCall := func(t *testing.T, label string, n nativeRBDGroupCall, object, class, method string, input, output []byte) {
@@ -1833,7 +1727,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 				for j, object := range view.Objects {
 					objectName := fmt.Sprintf("%s.%016x", image.Stat.Prefix, j)
 					r, o := route(t, image.PoolID, objectName)
-					req := osdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
+					req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
 					req.ReadSnapshot = view.SnapID
 					reply, err := o.Request(ctx, req)
 					record(fmt.Sprintf("%s_read_%s_%s_%d", phase, image.Key, view.Label, j), r, req, reply, err)
@@ -1846,7 +1740,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 						if !errors.As(err, &server) || server.Code != -2 {
 							t.Fatalf("%s %s object %d: native librados reports ENOENT, Go %v", image.Key, view.Label, j, err)
 						}
-						checkReply(t, r, reply, -2)
+						checkRBDReply(t, gid, r, reply, -2, false)
 						if !bytes.Equal(extent, make([]byte, objectSize)) {
 							t.Fatalf("%s %s object %d is absent but native librbd reads non-zero bytes", image.Key, view.Label, j)
 						}
@@ -1855,7 +1749,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s %s object %d: %v", image.Key, view.Label, j, err)
 					}
-					checkReply(t, r, reply, 0)
+					checkRBDReply(t, gid, r, reply, 0, false)
 					stat, data := reply.Operations[0], reply.Operations[1].Data
 					if stat.Result != 0 || len(stat.Data) != 16 || binary.LittleEndian.Uint64(stat.Data) != object.Size || uint64(len(data)) != object.Size || reply.Operations[1].Result != 0 {
 						t.Fatalf("%s %s object %d stat/read size differs from native librados: native %d", image.Key, view.Label, j, object.Size)
@@ -1907,7 +1801,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	// The Go watch on member b's header, in the second pool, for both
 	// creations.
 	wr, wo := route(t, secondID, memberHeader("b"))
-	watchRequest := osdRequest(wr)
+	watchRequest := rbdRequest(wr)
 	watchRequest.Operations = nil
 	w, reply, err := wo.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 	record("member_watch_register", wr, watchRequest, reply, err)
@@ -1993,7 +1887,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 		}
 		if watching {
 			watching = false
-			req := osdRequest(wr)
+			req := rbdRequest(wr)
 			req.Operations = nil
 			reply, err := w.Unwatch(ctx, wr.Epoch)
 			record("member_watch_unwatch", wr, req, reply, err)

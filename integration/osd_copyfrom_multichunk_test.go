@@ -5,11 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,11 +12,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const multiChunkLimit = 32 << 10
 
 type copyStagingObservation struct {
+	Source     string   `json:"source_commit"`
 	Collection string   `json:"collection"`
 	Objects    int      `json:"objects"`
 	Max        int      `json:"max"`
@@ -36,6 +38,7 @@ type copyHistoryOp struct {
 
 // The fixture retains every description; this receipt keeps only copy-gets.
 type copyGetHistory struct {
+	Source   string          `json:"source_commit"`
 	Size     int             `json:"history_size"`
 	Ops      int             `json:"ops"`
 	CopyGets []copyHistoryOp `json:"copy_gets"`
@@ -186,7 +189,9 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	}
 	receipt.Option = raw
 	// The admin-socket receipt is independent of Messenger command output.
+	osdCommit := testcluster.ReleaseOf(t, "osd").Commit
 	var setting struct {
+		Source       string `json:"source_commit"`
 		OSD          int32  `json:"osd"`
 		MaxChunk     uint64 `json:"max_chunk"`
 		ChunkApplied uint64 `json:"chunk_applied"`
@@ -196,7 +201,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if err = json.Unmarshal(raw, &setting); err != nil {
 		t.Fatal(err)
 	}
-	if setting.OSD != target.ID || setting.Before != "false" || setting.Applied != "true" || setting.ChunkApplied != multiChunkLimit ||
+	if setting.Source != osdCommit || setting.OSD != target.ID || setting.Before != "false" || setting.Applied != "true" || setting.ChunkApplied != multiChunkLimit ||
 		setting.MaxChunk <= uint64(len(data)) || uint64(len(data)) <= setting.ChunkApplied {
 		t.Fatal("effective injector/multi-chunk boundary differs", setting)
 	}
@@ -210,7 +215,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 		if err == nil {
 			err = json.Unmarshal(raw, &list)
 		}
-		if err != nil || list.Collection != target.PGID+"_head" || !list.Complete || list.Objects < 2 {
+		if err != nil || list.Source != osdCommit || list.Collection != target.PGID+"_head" || !list.Complete || list.Objects < 2 {
 			t.Fatal("complete native PG enumeration differs", err, list)
 		}
 		return list
@@ -226,7 +231,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 		}
 		// OpHistory trims its shortest ops first only when full. A history
 		// below its enlarged capacity has not discarded fast copy-gets.
-		if err != nil || h.Size != 1024 || h.Ops >= h.Size {
+		if err != nil || h.Source != osdCommit || h.Size != 1024 || h.Ops >= h.Size {
 			t.Fatal("native op history receipt is not complete", err, h.Size, h.Ops)
 		}
 		return h

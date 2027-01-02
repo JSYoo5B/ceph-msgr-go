@@ -10,5 +10,5 @@ import (
 func TestOSDMonitorSubscriptions(t *testing.T) {
 	f := newFakeOSDMon(t, "3", "3")
 	dialTestOSDDaemon(t, f, "3")
-	f.CheckSubscription(t, 1, cephmon.MonSubscription{Topic: "monmap"})
+	f.CheckSubscription(t, 1, cephmon.SubscribeItem{What: "monmap"})
 }

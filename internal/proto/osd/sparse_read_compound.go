@@ -3,7 +3,6 @@ package osd
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -58,7 +57,8 @@ func SparseReadCompound(ops []Operation) bool {
 	if len(ops) < 2 {
 		return false
 	}
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		if op.Code == ceph.OSDOpSparseRead {
 			return true
 		}
@@ -67,7 +67,8 @@ func SparseReadCompound(ops []Operation) bool {
 }
 
 func validateSparseReadCompoundShape(ops []Operation) error {
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		switch op.Code {
 		case ceph.OSDOpSparseRead, ceph.OSDOpRead:
 		default:
@@ -97,7 +98,8 @@ func validateSparseReadCompoundWork(ops []Operation, limit uint32) error {
 	// The logical extents bound server work; the output budgets bound what
 	// this client accepts. Neither may multiply the per-request frame limit.
 	var work, output uint64
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		bytes := op.Length
 		if op.Code == ceph.OSDOpSparseRead {
 			bytes = uint64(op.SparseRead.MaxOutputBytes)

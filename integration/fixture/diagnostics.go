@@ -97,21 +97,18 @@ func collectDiagnostics(c *fixtureCluster, out, diagnostics string) error {
 	crashCtx, stop := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stop()
 	crashes, crashErr := ctdiagnostics.CollectCrashMetadata(crashCtx, c.cluster, ctdiagnostics.CrashMetadataConfig{AdditionalContainers: additional})
-	var writeErrs []error
-	for _, entry := range []struct {
-		name  string
-		value any
-	}{{"provider-diagnostics.json", report}, {"crash-metadata.json", crashes}} {
-		if entry.value == nil {
-			continue
-		}
-		data, err := json.MarshalIndent(entry.value, "", "  ")
-		if err == nil {
-			err = os.WriteFile(filepath.Join(diagnostics, entry.name), data, 0600)
-		}
-		writeErrs = append(writeErrs, err)
+	return errors.Join(metadataErr, diagnosticErr, crashErr, writeReport(diagnostics, "provider-diagnostics.json", report), writeReport(diagnostics, "crash-metadata.json", crashes))
+}
+
+func writeReport[T any](dir, name string, report *T) error {
+	if report == nil {
+		return nil
 	}
-	return errors.Join(metadataErr, diagnosticErr, crashErr, errors.Join(writeErrs...))
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, name), data, 0600)
 }
 
 func saveBounded(source io.Reader, path string) error {

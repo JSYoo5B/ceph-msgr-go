@@ -6,11 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -19,7 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -74,26 +74,8 @@ func (p *monPingPeer) serve() {
 		return
 	}
 	p.initial <- [2]uint64{initial, clientID}
-	type incoming struct {
-		frame transport.Frame
-		err   error
-	}
-	frames, abort, drained := make(chan incoming), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(drained)
-		for {
-			frame, err := r.Read()
-			select {
-			case frames <- incoming{frame, err}:
-			case <-abort:
-				return
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
+	frames, stopReading := readPeerFrames(p.conn, r)
+	defer stopReading()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -121,13 +103,13 @@ func (p *monPingPeer) serve() {
 				return
 			}
 			p.requests <- m
-			if m.Type == 5 {
+			if m.Type == ceph.MonGetMapMessage {
 				if send(p.mapReply) != nil {
 					return
 				}
 				continue
 			}
-			if m.Type != 2 {
+			if m.Type != ceph.PingMessage {
 				p.errors <- fmt.Errorf("private ping connection sent type %d", m.Type)
 				return
 			}
@@ -280,7 +262,7 @@ func monPingWaitDone(t *testing.T, ctx context.Context, done <-chan struct{}) {
 
 func monPingReplyBytes(raw []byte) message.Message {
 	// Monitor::handle_ping pre-fills the payload: native compat remains zero.
-	return message.Message{Type: 2, Version: 1, Front: append(binary.LittleEndian.AppendUint32(nil, uint32(len(raw))), raw...)}
+	return message.Message{Type: ceph.PingMessage, Version: 1, Front: append(binary.LittleEndian.AppendUint32(nil, uint32(len(raw))), raw...)}
 }
 
 func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
@@ -300,7 +282,7 @@ func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 			t.Fatal("ping interpreted or lost raw output", got, err)
 		}
 		p := f.target(t)
-		m := p.next(t, f.ctx, 2)
+		m := p.next(t, f.ctx, ceph.PingMessage)
 		if m.Transaction != 0 || m.Version != 1 || m.CompatVersion != 1 || len(m.Front)+len(m.Middle)+len(m.Data) != 0 {
 			t.Fatal("ping request differs from native empty TID-zero request", m)
 		}
@@ -384,7 +366,7 @@ func TestMonPingSharedAdmissionAndCanceledWait(t *testing.T) {
 	ctx, cancel := context.WithCancel(f.ctx)
 	first := monPingStart(f.c, ctx)
 	p := f.target(t)
-	p.next(t, f.ctx, 2)
+	p.next(t, f.ctx, ceph.PingMessage)
 	blocked, stop := context.WithTimeout(f.ctx, 30*time.Millisecond)
 	defer stop()
 	_, err := f.c.PingMonitor(blocked, "b")
@@ -407,7 +389,7 @@ func TestMonPingSharedAdmissionAndCanceledWait(t *testing.T) {
 	monPingWaitDone(t, f.ctx, p.done)
 	second := monPingStart(f.c, f.ctx)
 	q := f.target(t)
-	q.next(t, f.ctx, 2)
+	q.next(t, f.ctx, ceph.PingMessage)
 	q.send(t, f.ctx, monPingReplyBytes([]byte("second connection")))
 	result = monPingResultFrom(t, f.ctx, second)
 	if result.err != nil || string(result.raw) != "second connection" || f.namedDials.Load() != 2 {
@@ -420,10 +402,10 @@ func TestMonPingConcurrentConnectionsAndSourceLoss(t *testing.T) {
 	f := monPingFixtureFor(t, 2, nil)
 	first := monPingStart(f.c, f.ctx)
 	p := f.target(t)
-	p.next(t, f.ctx, 2)
+	p.next(t, f.ctx, ceph.PingMessage)
 	second := monPingStart(f.c, f.ctx)
 	q := f.target(t)
-	q.next(t, f.ctx, 2)
+	q.next(t, f.ctx, ceph.PingMessage)
 	// Reply in the opposite order. Both responses have TID zero, so source
 	// isolation, rather than the shared session transaction table, matters.
 	q.send(t, f.ctx, monPingReplyBytes(nil))
@@ -454,7 +436,7 @@ func TestMonPingCloseJoinsSetupAndPendingReply(t *testing.T) {
 			done := monPingStart(f.c, f.ctx)
 			p := f.target(t)
 			if !setup {
-				p.next(t, f.ctx, 2)
+				p.next(t, f.ctx, ceph.PingMessage)
 			}
 			closed := make(chan struct{})
 			go func() { _ = f.c.Close(); close(closed) }()
@@ -491,7 +473,7 @@ func TestMonPingRefusesMissingOrChangedTargetBeforeSend(t *testing.T) {
 				p := f.target(t)
 				monPingWaitDone(t, f.ctx, p.done)
 				for len(p.requests) != 0 {
-					if m := <-p.requests; m.Type == 2 {
+					if m := <-p.requests; m.Type == ceph.PingMessage {
 						t.Fatal("ping sent before independent target admission")
 					}
 				}

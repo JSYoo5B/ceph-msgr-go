@@ -9,22 +9,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"hash/crc32"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const (
@@ -213,26 +211,9 @@ type nativeRBDLock struct {
 }
 
 type nativeRBDLockResult struct {
-	Source    string            `json:"source_commit"`
-	Token     string            `json:"token"`
-	RequestID int64             `json:"request_id"`
-	Action    string            `json:"action"`
-	Plan      nativeRBDLockPlan `json:"plan"`
-	Native    *nativeRBDLock    `json:"native"`
-	Process   *struct {
-		Stdout, Stderr []byte
-		ExitCode       int
-		TimedOut       bool
-	} `json:"native_process"`
-	Mutation *struct {
-		Kind      string `json:"kind"`
-		RequestID int64  `json:"request_id"`
-		ReadOnly  bool   `json:"read_only"`
-		State     string `json:"state"`
-	} `json:"mutation"`
-	Complete  bool   `json:"complete"`
-	Error     string `json:"error"`
-	ElapsedMS int64  `json:"elapsed_ms"`
+	rbdReceipt
+	Plan   nativeRBDLockPlan `json:"plan"`
+	Native *nativeRBDLock    `json:"native"`
 }
 
 type nativeRBDLockState struct {
@@ -490,12 +471,7 @@ func decodeRBDObjectMap(raw []byte) (rbdObjectMap, error) {
 
 // rbdLockPattern restates the native lock driver's token-bound data stream.
 func rbdLockPattern(token, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-lock:%s:%s:%d:%d", token, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("lock:"+token+":"+phase, offset, length)
 }
 
 // rbdDiffObjects lists the objects a whole-object diff reports as data.
@@ -1177,30 +1153,9 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	if err := readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
-	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	oracle := readRBDOracle(t, dir, false)
+	token, identity := oracle.Token, oracle.ClientIdentity
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -1249,29 +1204,23 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	}
 	native := func(t *testing.T, action string) nativeRBDLockResult {
 		t.Helper()
-		if err := os.Remove(filepath.Join(dir, "rbd-lock-"+action+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if err := testcluster.RequestControl(ctx, dir, "rbd-lock", "rbd-lock-completed", token, action); err != nil {
-			t.Fatal("native RBD lock", action, err)
-		}
+		clearRBDReceipt(t, dir, "lock", action)
+		requestRBDAction(t, ctx, dir, "lock", token, action)
 		return readNative(t, action)
 	}
 	checkNative := func(t *testing.T, action string, result nativeRBDLockResult) *nativeRBDLock {
 		t.Helper()
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-lock-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != (action == "observe-released") ||
-			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil ||
+		if !result.matches("lock", token, action, action == "observe-released", 0) || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != oracle.Pool.ID ||
 			(plan.Image != "" && !reflect.DeepEqual(result.Plan, plan)) {
 			t.Fatal("native RBD lock receipt differs", action, result.Error)
 		}
 		// librbd logs failed lock, object-map and notify steps at error level.
-		if len(rbdNativeErrors(testcluster.FixtureRelease(t).Number, result.Process.Stderr)) != 0 {
+		if len(rbdNativeErrors(testcluster.ReleaseOf(t, "oracle").Number, result.Process.Stderr)) != 0 {
 			t.Fatalf("native RBD lock %s logged errors: %q", action, result.Process.Stderr)
 		}
-		evidence.NativeActions = append(evidence.NativeActions, rbdNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID, ElapsedMS: result.ElapsedMS, StderrBytes: len(result.Process.Stderr)})
+		evidence.NativeActions = append(evidence.NativeActions, result.evidence(n.NativeGlobalID))
 		return n
 	}
 	setupResult := native(t, "setup")
@@ -1336,165 +1285,43 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	}
 	evidence.Image = plan.Image
 
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		p, err := recoveryObjectPlacement(ctx, c, plan.Pool, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != oracle.Pool.ID || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
-	request := func(r rbdRoute, ops ...osd.Operation) osd.Request {
-		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
-	}
+	router := newRBDRouter(t, ctx, c, map[int64]string{oracle.Pool.ID: plan.Pool})
+	defer router.close()
+	route := router.inPool(oracle.Pool.ID)
 	var recordMu sync.Mutex
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			sum := sha256.Sum256(op.Data)
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.SetAllocHint {
-				hint := op.AllocHint
-				in.AllocHint = &hint
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Watchers: op.Watchers}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdMetadataRecord.writeEvidence(label, r, req, reply, err)
 		recordMu.Lock()
 		evidence.Requests = append(evidence.Requests, e)
 		recordMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
-		t.Helper()
-		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
-			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
-			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
-		}
-	}
-	now := func() osd.Time {
-		t := time.Now()
-		return osd.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
-	}
+	consumer := rbdIO{ctx: ctx, gid: gid, record: record}
 	// call sends one CALL alone in its request (write mode with a
 	// modification time and no SnapContext, as librados sends librbd's
 	// metadata operations) and requires result 0.
 	call := func(t *testing.T, label, object, class, method string, mode osd.CallMode, input []byte) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		req := request(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}})
-		if mode == osd.CallWrite {
-			req.ModificationTime = now()
-		}
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
-		}
-		checkReply(t, r, reply, 0, mode == osd.CallWrite)
-		got := reply.Operations[0]
-		if got.Result != 0 || got.Class.ClassLength != uint8(len(class)) || got.Class.MethodLength != uint8(len(method)) || got.Class.InputLength != uint32(len(input)) ||
-			got.Class.OutputLength != uint64(len(got.Data)) || mode == osd.CallWrite && len(got.Data) != 0 {
-			t.Fatalf("CALL %s.%s per-op result or union echo differs: %+v", class, method, got.Class)
-		}
-		evidence.ClassOutputs[label] = hex.EncodeToString(got.Data)
-		return got.Data
-	}
-	sameHex := func(t *testing.T, label string, native nativeRBDWriteClassCall, object, class, method string, input, output []byte) {
-		t.Helper()
-		if native.Object != object || native.Class != class || native.Method != method || native.InputHex != hex.EncodeToString(input) || native.Code != 0 || native.OutputHex != hex.EncodeToString(output) {
-			t.Fatalf("%s: Go CALL %s.%s differs from native librados exec: native=%+v go_input=%x go_output=%x", label, class, method, native, input, output)
-		}
+		reply := consumer.call(t, label, r, o, rbdClassOp(class, method, mode, input, 4096), 0)
+		data := reply.Operations[0].Data
+		evidence.ClassOutputs[label] = hex.EncodeToString(data)
+		return data
 	}
 	listWatchers := func(t *testing.T, label, object string) []cephosd.Watcher {
 		t.Helper()
 		r, o := route(t, object)
-		req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		if err != nil {
-			t.Fatal(label, err)
-		}
-		checkReply(t, r, reply, 0, false)
-		return reply.Operations[0].Watchers
+		return consumer.listWatchers(t, label, r, o)
 	}
 	readRaw := func(t *testing.T, label, object string) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		req := request(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
-		reply, err := o.Request(ctx, req)
-		record(label, r, req, reply, err)
-		var server *osd.Error
-		if errors.As(err, &server) && server.Code == -2 {
-			checkReply(t, r, reply, -2, false)
-			return nil
-		}
-		if err != nil {
-			t.Fatal(label, err)
-		}
-		checkReply(t, r, reply, 0, false)
-		data := reply.Operations[1].Data
-		if binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(data)) {
-			t.Fatal(label, "STAT size differs from the READ length")
-		}
-		return data
+		return consumer.readRaw(t, label, r, o, objectSize)
 	}
 	// blocklist reads the OSDMap blocklist through the MON (raw osd dump): an
 	// ownership break would add the owner's address.
 	blocklist := func(t *testing.T, label string) rbdBlocklistView {
 		t.Helper()
-		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
-		if err != nil {
-			t.Fatal("MON osd dump", label, err)
-		}
-		var dump struct {
-			Epoch     uint32                     `json:"epoch"`
-			Blocklist map[string]json.RawMessage `json:"blocklist"`
-			Range     map[string]json.RawMessage `json:"range_blocklist"`
-		}
-		if err := json.Unmarshal(result.Data, &dump); err != nil || dump.Epoch == 0 {
-			t.Fatal("MON osd dump decoding", label, err)
-		}
+		dump := readRBDBlocklist[json.RawMessage](t, ctx, c, label)
 		view := rbdBlocklistView{Label: label, Epoch: dump.Epoch, Entries: []string{}}
 		for addr := range dump.Blocklist {
 			view.Entries = append(view.Entries, addr)
@@ -1535,7 +1362,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	// librados exec of the setup observation.
 	idObject := "rbd_id." + plan.Image
 	out := call(t, "get_id", idObject, "rbd", "get_id", osd.CallRead, nil)
-	sameHex(t, "setup", setup.ClassCalls[0], idObject, "rbd", "get_id", nil, out)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecID], idObject, "rbd", "get_id", nil, out)
 	d := &rbdDecoder{data: out}
 	imageID := d.str()
 	if err := d.done(); err != nil || imageID != setup.ImageID {
@@ -1547,19 +1374,19 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		t.Fatal("native header or object-map object names differ", setup.HeaderObject, setup.MapObject)
 	}
 	out = call(t, "get_size", header, "rbd", "get_size", osd.CallRead, rbdLE64(rbdNoSnap))
-	sameHex(t, "setup", setup.ClassCalls[1], header, "rbd", "get_size", rbdLE64(rbdNoSnap), out)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecSize], header, "rbd", "get_size", rbdLE64(rbdNoSnap), out)
 	if d := (&rbdDecoder{data: out}); d.u8() != uint8(order) || d.u64() != plan.Size || d.done() != nil {
 		t.Fatal("get_size(head) differs from the plan", out)
 	}
 	out = call(t, "get_object_prefix", header, "rbd", "get_object_prefix", osd.CallRead, nil)
-	sameHex(t, "setup", setup.ClassCalls[2], header, "rbd", "get_object_prefix", nil, out)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecPrefix], header, "rbd", "get_object_prefix", nil, out)
 	prefix := (&rbdDecoder{data: out}).str()
 	if prefix != "rbd_data."+imageID || prefix != setup.Stat.Prefix {
 		t.Fatal("get_object_prefix differs from the native block name prefix", prefix)
 	}
 	featuresInput := append(rbdLE64(rbdNoSnap), 0)
 	out = call(t, "get_features", header, "rbd", "get_features", osd.CallRead, featuresInput)
-	sameHex(t, "setup", setup.ClassCalls[3], header, "rbd", "get_features", featuresInput, out)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecFeatures], header, "rbd", "get_features", featuresInput, out)
 	// The exclusive-lock, object-map and fast-diff bits are all
 	// RBD_FEATURES_RW_INCOMPATIBLE: a writer must implement them.
 	features := &rbdDecoder{data: out}
@@ -1567,17 +1394,17 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		t.Fatal("get_features differs from exclusive-lock, object-map and fast-diff", out)
 	}
 	out = call(t, "get_snapcontext", header, "rbd", "get_snapcontext", osd.CallRead, nil)
-	sameHex(t, "setup", setup.ClassCalls[4], header, "rbd", "get_snapcontext", nil, out)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecSnapContext], header, "rbd", "get_snapcontext", nil, out)
 	if d := (&rbdDecoder{data: out}); d.u64() != 0 || d.u32() != 0 || d.done() != nil {
 		t.Fatal("image without snapshots has a SnapContext", out)
 	}
 	before, info := lockInfo(t, "lock_get_info_setup", header)
-	sameHex(t, "setup", setup.ClassCalls[5], header, "lock", "get_info", rbdLockGetInfoInput(), before)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecHeaderLock], header, "lock", "get_info", rbdLockGetInfoInput(), before)
 	if len(info.Lockers) != 0 {
 		t.Fatal("closed image header is locked", info)
 	}
 	mapBefore, info := lockInfo(t, "map_lock_get_info_setup", mapObject)
-	sameHex(t, "setup", setup.ClassCalls[6], mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapBefore)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecMapLock], mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapBefore)
 	if len(info.Lockers) != 0 {
 		t.Fatal("closed image object map is locked", info)
 	}
@@ -1587,7 +1414,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	}
 	objectMap(t, "setup_raw", raw, true, 1, 0, 0, 0, 0)
 	out = call(t, "object_map_load_setup", mapObject, "rbd", "object_map_load", osd.CallRead, nil)
-	sameHex(t, "setup", setup.ClassCalls[7], mapObject, "rbd", "object_map_load", nil, out)
+	checkRBDNativeCall(t, "setup", setup.ClassCalls[rbdLockExecMapLoad], mapObject, "rbd", "object_map_load", nil, out)
 	objectMap(t, "setup_load", out, false, 1, 0, 0, 0, 0)
 
 	// librbd creates rbd_id.<name> as [create(exclusive), rbd.set_id(id)]
@@ -1610,15 +1437,15 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		r, o := route(t, setIDObject)
 		send := func(label string, code int32) osd.Reply {
 			t.Helper()
-			req := request(r, ops...)
-			req.ModificationTime = now()
+			req := rbdRequest(r, ops...)
+			req.ModificationTime = rbdNow()
 			reply, err := o.Request(ctx, req)
 			record(label, r, req, reply, err)
 			var server *osd.Error
 			if code == 0 && err != nil || code != 0 && (!errors.As(err, &server) || server.Code != code) {
 				t.Fatal(label, "librbd-form set_id result differs", err)
 			}
-			checkReply(t, r, reply, code, true)
+			checkRBDReply(t, gid, r, reply, code, true)
 			if len(reply.Operations) != 2 || reply.Operations[0].Result != code || reply.Operations[1].Result != 0 || len(reply.Operations[0].Data) != 0 || len(reply.Operations[1].Data) != 0 ||
 				reply.Operations[1].Class.ClassLength != 3 || reply.Operations[1].Class.MethodLength != 6 || reply.Operations[1].Class.InputLength != uint32(len(input)) || reply.Operations[1].Class.OutputLength != 0 {
 				t.Fatalf("%s per-op results differ: %+v", label, reply.Operations)
@@ -1715,7 +1542,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		evidence.NativeHandle = librbd.Cookie
 		// Go reads the owner as librbd's GetLockerRequest and BreakRequest do.
 		out, info := lockInfo(t, "lock_get_info_native_owner", header)
-		sameHex(t, "owner", owner.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), out)
+		checkRBDNativeCall(t, "owner", owner.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), out)
 		if len(info.Lockers) != 1 || info.Type != rbdLockExclusive || info.Tag != rbdLockTag {
 			t.Fatal("header lock is not librbd's exclusive managed lock", info)
 		}
@@ -1736,7 +1563,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		// librbd's PostAcquireRequest also locked the object map (empty
 		// cookie and tag) and its write marked object 1.
 		out, info = lockInfo(t, "map_lock_get_info_native_owner", mapObject)
-		sameHex(t, "owner", owner.MapLock, mapObject, "lock", "get_info", rbdLockGetInfoInput(), out)
+		checkRBDNativeCall(t, "owner", owner.MapLock, mapObject, "lock", "get_info", rbdLockGetInfoInput(), out)
 		if len(info.Lockers) != 1 || info.Type != rbdLockExclusive || info.Tag != "" || info.Lockers[0].Cookie != "" || uint64(info.Lockers[0].NameNumber) != nativeGID ||
 			legacy(info.Lockers[0].Address) != nativeLegacy {
 			t.Fatal("object map is not locked by the native owner", info)
@@ -1758,7 +1585,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	// cookie, and librbd's BreakRequest finds Go alive through it.
 	hr, ho := route(t, header)
 	mr, mo := route(t, mapObject)
-	watchRequest := request(hr)
+	watchRequest := rbdRequest(hr)
 	watchRequest.Operations = nil
 	w, reply, err := ho.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 	record("lock_watch_register", hr, watchRequest, reply, err)
@@ -1774,38 +1601,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	responderStarted := time.Now()
 	go func() {
 		defer close(responderDone)
-		// The OSD expires a watch without pings for its timeout; notify
-		// acknowledgements do not renew it.
-		lastPing := time.Now()
-		for {
-			if time.Since(lastPing) >= rbdLockPingInterval {
-				_, err := w.Ping(respondCtx, hr.Epoch)
-				if respondCtx.Err() != nil {
-					return
-				}
-				lastPing = time.Now()
-				responder.mu.Lock()
-				responder.pings++
-				if err != nil {
-					responder.pingErrors = append(responder.pingErrors, err.Error())
-				}
-				responder.mu.Unlock()
-			}
-			wait, stop := context.WithDeadline(respondCtx, lastPing.Add(rbdLockPingInterval))
-			event, err := w.Next(wait)
-			stop()
-			if respondCtx.Err() != nil {
-				return
-			}
-			if errors.Is(err, context.DeadlineExceeded) {
-				continue
-			}
-			if err != nil {
-				responder.fail(fmt.Errorf("header watch ended: %w", err))
-				return
-			}
-			responder.handle(respondCtx, w, hr.Epoch, goID, responderStarted, event)
-		}
+		runRBDLockResponder(respondCtx, w, hr.Epoch, goID, responder, responderStarted)
 	}()
 	var watching, headerLockSent, headerUnlocked, mapLockSent, mapUnlocked = true, false, false, false, false
 	stopResponder := func() {
@@ -1826,8 +1622,8 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		}{{&mapLockSent, &mapUnlocked, mr, mo, ""}, {&headerLockSent, &headerUnlocked, hr, ho, cookie}} {
 			if *u.sent && !*u.done {
 				r, o := u.route, u.connection
-				req := request(r, osd.Operation{Code: osd.Call, Data: rbdLockUnlockInput(u.cookie), Class: osd.ClassInput{Class: "lock", Method: "unlock", Mode: osd.CallWrite, MaxOutputBytes: 64}})
-				req.ModificationTime = now()
+				req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: rbdLockUnlockInput(u.cookie), Class: osd.ClassInput{Class: "lock", Method: "unlock", Mode: osd.CallWrite, MaxOutputBytes: 64}})
+				req.ModificationTime = rbdNow()
 				reply, err := o.Request(cleanup, req)
 				record("compensating_unlock_"+r.Object, r, req, reply, err)
 				t.Log("compensating unlock after a failure:", r.Object, err)
@@ -1835,7 +1631,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			}
 		}
 		if released {
-			req := request(hr)
+			req := rbdRequest(hr)
 			req.Operations = nil
 			if n, reply, err := ho.NotifyObject(cleanup, req, rbdLockNotify(rbdNotifyReleasedLock, goID), osd.WatchOptions{TimeoutSeconds: 5}); err == nil {
 				record("compensating_released_lock", hr, req, reply, err)
@@ -1852,28 +1648,11 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	}()
 	waitNotification := func(t *testing.T, from int, label string, match func(rbdLockNotification) bool) rbdLockNotification {
 		t.Helper()
-		deadline := time.After(20 * time.Second)
-		for {
-			responder.mu.Lock()
-			for _, n := range responder.events[min(from, len(responder.events)):] {
-				if match(n) {
-					responder.mu.Unlock()
-					return n
-				}
-			}
-			changed, failure := responder.changed, responder.failure
-			responder.mu.Unlock()
-			if failure != nil {
-				t.Fatal(label, "header watch responder:", failure)
-			}
-			select {
-			case <-changed:
-			case <-deadline:
-				t.Fatal(label, "notification not received")
-			case <-ctx.Done():
-				t.Fatal(label, ctx.Err())
-			}
+		n, err := waitRBDLockNotification(ctx, responder, from, 20*time.Second, match)
+		if err != nil {
+			t.Fatal(label, "header watch responder:", err)
 		}
+		return n
 	}
 	notifications := func() int {
 		responder.mu.Lock()
@@ -1887,7 +1666,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	// return code, replies and missed watchers.
 	goNotifyWith := func(t *testing.T, label string, payload []byte, strict bool) *rbdLockGoNotify {
 		t.Helper()
-		req := request(hr)
+		req := rbdRequest(hr)
 		req.Operations = nil
 		notifyStarted := time.Now()
 		n, reply, err := ho.NotifyObject(ctx, req, payload, osd.WatchOptions{TimeoutSeconds: 5})
@@ -1896,7 +1675,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatal("Go notify", label, err)
 		}
 		defer cleanuptest.Close(n)
-		checkReply(t, hr, reply, 0, false)
+		checkRBDReply(t, gid, hr, reply, 0, false)
 		notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
@@ -2011,8 +1790,8 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		}
 		proceed(t, 1)
 		p := waitPhase(t, "released")
-		sameHex(t, "released", p.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), out)
-		sameHex(t, "released", p.MapLock, mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapOut)
+		checkRBDNativeCall(t, "released", p.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), out)
+		checkRBDNativeCall(t, "released", p.MapLock, mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapOut)
 		if p.IsOwner || len(p.Owners) != 0 || !p.Lockers.Empty || len(p.Watchers) != 2 || p.Flags != 0 {
 			t.Fatal("native librbd still reports itself as the owner after releasing", p.IsOwner, p.Owners, p.Lockers)
 		}
@@ -2066,7 +1845,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		// lock.assert_locked is registered read-only (CLS_METHOD_RD) and goes
 		// in read mode: the client admits a CALL only after read-mode CALLs.
 		mapCall := func(mode osd.CallMode, class, method string, input []byte) osd.Operation {
-			return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 64}}
+			return rbdClassOp(class, method, mode, input, 64)
 		}
 		echoed := func(t *testing.T, label string, reply osd.Reply, inputs [][]byte, results ...int32) {
 			t.Helper()
@@ -2091,15 +1870,15 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatalf("native owner's non-matching-cookie object-map update differs: %+v", nn)
 		}
 		mapBeforeWrong := readRaw(t, "object_map_read_before_wrong_cookie", mapObject)
-		negative := request(mr, mapCall(osd.CallRead, "lock", "assert_locked", wrong), mapCall(osd.CallWrite, "rbd", "object_map_update", stale))
-		negative.ModificationTime = now()
+		negative := rbdRequest(mr, mapCall(osd.CallRead, "lock", "assert_locked", wrong), mapCall(osd.CallWrite, "rbd", "object_map_update", stale))
+		negative.ModificationTime = rbdNow()
 		reply, err := mo.Request(ctx, negative)
 		record("object_map_update_wrong_cookie", mr, negative, reply, err)
 		var server *osd.Error
 		if !errors.As(err, &server) || server.Code != nn.Code {
 			t.Fatal("non-matching-cookie object-map update differs from native", err, nn.Code)
 		}
-		checkReply(t, mr, reply, nn.Code, true)
+		checkRBDReply(t, gid, mr, reply, nn.Code, true)
 		echoed(t, "object_map_update_wrong_cookie", reply, [][]byte{wrong, stale}, nn.Code, 0)
 		if got := readRaw(t, "object_map_read_after_wrong_cookie", mapObject); !bytes.Equal(got, mapBeforeWrong) {
 			t.Fatal("refused object-map update changed the object map")
@@ -2112,15 +1891,15 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		// operations return 0 and the update is committed.
 		number := plan.GoWrites[0].Offset >> order
 		update := rbdObjectMapUpdateInput(number, number+1, rbdObjectExists, nil)
-		compound := request(mr, mapCall(osd.CallRead, "lock", "assert_locked", rbdLockAssertInput("", "")), mapCall(osd.CallWrite, "rbd", "object_map_update", update))
-		compound.ModificationTime = now()
+		compound := rbdRequest(mr, mapCall(osd.CallRead, "lock", "assert_locked", rbdLockAssertInput("", "")), mapCall(osd.CallWrite, "rbd", "object_map_update", update))
+		compound.ModificationTime = rbdNow()
 		reply, err = mo.Request(ctx, compound)
 		record("object_map_update_librbd_form", mr, compound, reply, err)
 		if err != nil {
 			t.Fatal("librbd-form object-map update", err)
 		}
 		evidence.CompoundObjectMapCall = "sent"
-		checkReply(t, mr, reply, 0, true)
+		checkRBDReply(t, gid, mr, reply, 0, true)
 		echoed(t, "object_map_update_librbd_form", reply, [][]byte{rbdLockAssertInput("", ""), update}, 0, 0)
 		goMap = readRaw(t, "object_map_read_go_updated", mapObject)
 		objectMap(t, "go_updated_raw", goMap, true, 1, 1, 1, 0, 0)
@@ -2136,16 +1915,16 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 				number, offset, length := piece[0], piece[1], piece[2]
 				object := fmt.Sprintf("%s.%016x", prefix, number)
 				r, o := route(t, object)
-				req := request(r,
+				req := rbdRequest(r,
 					osd.Operation{Code: osd.SetAllocHint, Flags: osd.FailOK, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
 					osd.Operation{Code: osd.Write, Offset: offset, Length: length, Data: data[:length]})
-				req.ModificationTime = now()
+				req.ModificationTime = rbdNow()
 				reply, err := o.Request(ctx, req)
 				record(fmt.Sprintf("go_write_%d_%d", number, offset), r, req, reply, err)
 				if err != nil {
 					t.Fatal("Go RBD data write", err)
 				}
-				checkReply(t, r, reply, 0, true)
+				checkRBDReply(t, gid, r, reply, 0, true)
 				if reply.Operations[0].Result != 0 || reply.Operations[1].Result != 0 || reply.Operations[1].Length != length {
 					t.Fatal("Go RBD data write per-op results differ", reply.Operations)
 				}
@@ -2159,7 +1938,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		apply("go", plan.GoWrites)
 		proceed(t, 2)
 		p := waitPhase(t, "go-owner")
-		sameHex(t, "go-owner", p.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), goLocked)
+		checkRBDNativeCall(t, "go-owner", p.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), goLocked)
 		if p.IsOwner || len(p.Owners) != 1 || p.Owners[0].Mode != rbdLockModeExclusive || p.Owners[0].Owner != goLegacy || p.Lockers.Empty || !p.Lockers.Exclusive || p.Lockers.Tag != rbdLockTag || len(p.Lockers.Lockers) != 1 ||
 			p.Lockers.Lockers[0].Client != fmt.Sprintf("client.%d", gid) || p.Lockers.Lockers[0].Cookie != cookie || p.Lockers.Lockers[0].Address != goLegacy || len(p.Watchers) != 2 || p.Flags != 0 {
 			t.Fatal("native librbd does not see Go as the lock owner", p.IsOwner, p.Owners, p.Lockers)
@@ -2309,12 +2088,12 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatal("native librbd asked for the lock other than three times", n)
 		}
 		out, info := lockInfo(t, "lock_get_info_native_reacquired", header)
-		sameHex(t, "reacquired", p.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), out)
+		checkRBDNativeCall(t, "reacquired", p.HeaderLock, header, "lock", "get_info", rbdLockGetInfoInput(), out)
 		if len(info.Lockers) != 1 || uint64(info.Lockers[0].NameNumber) != nativeGID || info.Lockers[0].Cookie != rbdLockCookie(nativeOwner.Handle) {
 			t.Fatal("native librbd does not hold the lock again", info)
 		}
 		mapOut, mapInfo := lockInfo(t, "map_lock_get_info_native_reacquired", mapObject)
-		sameHex(t, "reacquired", p.MapLock, mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapOut)
+		checkRBDNativeCall(t, "reacquired", p.MapLock, mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapOut)
 		if len(mapInfo.Lockers) != 1 || uint64(mapInfo.Lockers[0].NameNumber) != nativeGID {
 			t.Fatal("native librbd did not lock the object map again", mapInfo)
 		}
@@ -2392,7 +2171,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		}
 		objectMap(t, "final_raw", raw, true, 1, 1, 1, 1, 0)
 		out := call(t, "object_map_load_final", mapObject, "rbd", "object_map_load", osd.CallRead, nil)
-		sameHex(t, "final", final.ClassCalls[7], mapObject, "rbd", "object_map_load", nil, out)
+		checkRBDNativeCall(t, "final", final.ClassCalls[rbdLockExecMapLoad], mapObject, "rbd", "object_map_load", nil, out)
 		objectMap(t, "final_load", out, false, 1, 1, 1, 1, 0)
 		diffObjects(t, "closed", closed.Diff, 0, 1, 2, 3)
 		diffObjects(t, "final", final.Diff, 0, 1, 2, 3)
@@ -2454,8 +2233,8 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatal("locks left after the protocol", info, mapInfo)
 		}
 		released := checkNative(t, "observe-released", native(t, "observe-released"))
-		sameHex(t, "observe-released", released.ClassCalls[5], header, "lock", "get_info", rbdLockGetInfoInput(), headerOut)
-		sameHex(t, "observe-released", released.ClassCalls[6], mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapOut)
+		checkRBDNativeCall(t, "observe-released", released.ClassCalls[rbdLockExecHeaderLock], header, "lock", "get_info", rbdLockGetInfoInput(), headerOut)
+		checkRBDNativeCall(t, "observe-released", released.ClassCalls[rbdLockExecMapLock], mapObject, "lock", "get_info", rbdLockGetInfoInput(), mapOut)
 		if !released.Lockers.Empty || len(released.Watchers) != 0 || released.Flags != 0 || released.MapRaw.Hex != final.MapRaw.Hex {
 			t.Fatal("native observation after the Go cleanup differs", released.Lockers, released.Watchers, released.Flags)
 		}

@@ -1,14 +1,36 @@
 package messenger
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
+
+func newCookie() (uint64, error) {
+	var p [8]byte
+	for {
+		if _, err := rand.Read(p[:]); err != nil {
+			return 0, err
+		}
+		if c := binary.LittleEndian.Uint64(p[:]); c != 0 {
+			return c, nil
+		}
+	}
+}
+
+// reconnectRequest is a decoded SESSION_RECONNECT.
+type reconnectRequest struct {
+	addresses                  []ceph.Address
+	clientCookie, serverCookie uint64
+	globalSeq, connectSeq      uint64
+	messageSeq                 uint64
+}
 
 type clientIdentification struct {
 	addresses                                           []ceph.Address
@@ -35,7 +57,7 @@ type serverIdentification struct {
 }
 
 func decodeServerIdentification(d *wire.Decoder) (serverIdentification, error) {
-	i := serverIdentification{codec.DecodeAddresses(d), d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()}
+	i := serverIdentification{addresses: codec.DecodeAddresses(d), name: d.U64(), globalSeq: d.U64(), supported: d.U64(), required: d.U64(), flags: d.U64(), cookie: d.U64()}
 	if err := d.Done(); err != nil {
 		return i, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}

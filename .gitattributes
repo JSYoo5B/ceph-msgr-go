@@ -8,6 +8,8 @@ integration/fixture/ceph_releases.json text eol=lf
 # Include future encoders so Windows checkouts preserve the Linux build inputs.
 tools/*_native_encoder.cc text eol=lf
 tools/native_features.h text eol=lf
+tools/native_vector.h text eol=lf
+tools/native_bytes.h text eol=lf
 # Optional native client oracle provenance also hashes source bytes.
 tools/*_oracle.cc text eol=lf
 # A historical scanner output whose provenance records its exact SHA-256

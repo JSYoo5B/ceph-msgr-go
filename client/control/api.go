@@ -2,19 +2,16 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/payload"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -46,8 +43,8 @@ type Options struct {
 	EnableOSD bool
 	// EnableOSDCachePools negotiates OSD_CACHEPOOL on MON and OSD sessions.
 	// It requires EnableOSD and permits the bounded IgnoreCache request flag
-	// and the copy source cache flags (OSDCopyFromInput SourceIgnoreOverlay,
-	// SourceIgnoreCache); it adds no cache-tier discovery, routing, promotion
+	// and the SourceIgnoreOverlay and SourceIgnoreCache fields of
+	// osd.CopyFromInput. It adds no cache-tier discovery, routing, promotion
 	// or replay policy.
 	EnableOSDCachePools bool
 	// EnableOSDDefaultCrush lets OSD sessions meet the CRUSH requirements of a
@@ -71,6 +68,15 @@ type Options struct {
 	// OSD does not have to support the added features. A map that requires
 	// another missing feature, such as CRUSH_MSR, is still refused.
 	EnableOSDDefaultCrush bool
+	// EnableFullOSDMapEncoding offers all significant OSDMap features to
+	// MONs. Set it when the consumer understands newer pool records and
+	// needs pending PG counts, resend epochs or EC shard metadata. The
+	// default receives reduced version 14 records. Even with the option,
+	// check each map for an older encoding during upgrades. No subscription
+	// starts and the OSD I/O profile stays unchanged. The offer includes
+	// SERVER_OCTOPUS, so use MonTellTo for daemon-local commands instead
+	// of relying on legacy forwarding of a MonCommand.
+	EnableFullOSDMapEncoding bool
 	// EnableMDSMaps opts MON sessions into the current Tentacle MDSENC map
 	// encoding before Dial. It permits explicit raw filesystem/MDS map watches;
 	// it requests no MDS service ticket and enables no MDS daemon or CephFS API.
@@ -116,7 +122,9 @@ type Options struct {
 	// as its name. The library validates, normalizes and folds nothing; a
 	// directory's charmap is inherited by a new subdirectory. A new MDS
 	// incarnation keeps the declaration from its session map: reconnect sends
-	// no feature bits.
+	// no feature bits. Dial checks only that the minimum MON release is at
+	// least Squid. Check ceph.CephFSFeatureCharmap in each MDS session's
+	// OPEN SupportedFeatures before relying on CHARMAP during an upgrade.
 	EnableCephFSCharmap bool
 	// EnableMgrService permits mgrservice.Open: an explicit service-daemon
 	// registration on a dedicated MGR connection (MMgrOpen/Update/Report/Close).
@@ -180,6 +188,7 @@ type Options struct {
 	//
 	// An input larger than the budget fails with messenger.ErrLimitExceeded.
 	// Other inputs wait under their context before taking a MaxInFlight slot.
+	// Admission is unordered. Smaller inputs can repeatedly pass a larger one.
 	// MaxFrameSize independently limits individual frames. Headers, other
 	// metadata, recovery and control traffic, watch queues, transport scratch,
 	// replies and caller-held results or replay handles are excluded. This
@@ -253,7 +262,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		return result, err
 	}
 	defer lease.Release()
-	if err := c.admitCommand(ctx, raw); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
 	defer c.core.ReleaseCall()
@@ -338,19 +347,8 @@ func (c *Client) reserveCommand(ctx context.Context, raw ceph.Command) (*payload
 	if !command.FitsCommand(raw, c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
+	if _, err := command.TargetObject(raw.JSON); err != nil {
+		return nil, err
+	}
 	return c.core.Reserve(ctx, nil, uint64(len(raw.JSON))+uint64(len(raw.Input)))
-}
-
-func (c *Client) admitCommand(ctx context.Context, raw ceph.Command) error {
-	if err := c.core.AcquireCall(ctx, nil); err != nil {
-		return err
-	}
-	var object struct {
-		Prefix string `json:"prefix"`
-	}
-	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
-		c.core.ReleaseCall()
-		return errors.New("ceph: command JSON requires a string prefix")
-	}
-	return nil
 }

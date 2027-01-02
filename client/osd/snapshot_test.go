@@ -4,23 +4,24 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	write := []Operation{{Code: Write, Length: 1, Data: []byte{1}}}
 	rollback := []Operation{{Code: Rollback, Snapshot: 4}}
 	list := []Operation{{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 256}}}
@@ -49,7 +50,7 @@ func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			input.ModificationTime = Time{Seconds: 1}
 		}
 		before := refOf(c).osdConns().next.Load()
-		reply, err := o.Request(context.Background(), input)
+		reply, err := o.Request(osdTestContext(t), input)
 		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
@@ -128,7 +129,7 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			tc.input(&input)
 			if input.Operations[0].Code != Stat && input.Operations[0].Code != ListSnapshots {
@@ -146,16 +147,16 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			if got := binary.LittleEndian.Uint64(m.Front[tail : tail+8]); got != tc.snap {
 				t.Fatalf("transmitted hobj.snap %x, want %x", got, tc.snap)
 			}
-			if input.OrderSnapshots != (binary.LittleEndian.Uint32(m.Front[8:12])&uint32(osdproto.FlagOrderSnap) != 0) {
+			if input.OrderSnapshots != (binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:])&uint32(osdproto.FlagOrderSnap) != 0) {
 				t.Fatal("ORDERSNAP flag differs from the request")
 			}
 			if seq := binary.LittleEndian.Uint64(m.Front[tail+8 : tail+16]); seq != input.SnapContext.Sequence {
 				t.Fatal("snap_seq differs", seq)
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
+			reply := syntheticOSDReply(t, []Operation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
 			reply.Transaction = m.Transaction
-			_ = osdMapsWrite(peer, reply)
-			got := <-done
+			_ = peer.writeMessage(reply)
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
 			switch {

@@ -9,7 +9,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -30,24 +29,26 @@ import (
 // mds/MetricsHandler.cc, client/Client.cc and msg/Message.cc, whose canonical
 // encode turns a zero compat version into the head version.
 //
-// Header versions. Decoders admit, and encoders write, exactly the header
-// version and compat a pinned encoder writes for the session's negotiated
-// features and the message's content:
+// The older layouts were determined from Ceph v17.2.8
+// (f817ceb7f187defb1d021d6328fa833eb8e943b3, LGPL-2.1),
+// src/messages/{MClientSession,MClientRequest,MClientCaps,MClientReply}.h.
+// The session features and observed client formats select the envelopes.
 //
-//   - MClientSession 1/1 or 7/1: 1 when metadata and supported_features are
+//   - MClientSession 1/1, 5/1 or 7/1: 1 when metadata and supported_features are
 //     both empty (feature_bitset_t::empty treats an all-zero bitset as
-//     empty), 7 otherwise; both directions.
+//     empty). Version 5 ends after flags. Version 7 adds cap auths and the oldest TID.
 //   - MClientReconnect 5/4, or 3/3 on a session with MDSENC (29): a stock
 //     client writes 5 when the MDS's CephFS features include MULTI_RECONNECT
 //     and otherwise lets the connection features choose 3 (MDSENC), 2
 //     (FLOCK) or 1. DecodeClientInbound admits 5 and, with MDSENC, 3;
 //     CheckReconnectVersion ties the admitted version to the CephFS features
 //     the accepting MDS advertised. Forms 2 and 1 are refused.
-//   - MClientRequest 6/1 on a session with FS_BTIME (59, shared with
+//   - MClientRequest 5/1 or 6/1 on a session with FS_BTIME (59, shared with
 //     MSG_ADDR2 and so always negotiated on msgr2); the embedded request head
 //     is decoded by its own version field, 1, 2 or 3. The legacy head of a
 //     session without FS_BTIME is refused.
-//   - MClientCaps 12/1 or 13/1 requires FLOCK (3) and EXPORT_PEER (37).
+//   - MClientCaps 11/1, 12/1 or 13/1 requires FLOCK (3) and EXPORT_PEER (37).
+//     Request 5 and caps 11 omit both fscrypt fields.
 //     Version 13 adds subvolume_id (v21.2.2 src/messages/MClientCaps.h).
 //     The legacy forms 1 and 2 are refused. Without
 //     MDS_INLINE_DATA (40) the pinned encoder writes empty inline data, so a
@@ -110,13 +111,6 @@ func serverVersion(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{cephmds.ErrServerMessageVersion}, args...)...)
 }
 
-func serverLimit(limit uint32) uint32 {
-	if limit == 0 {
-		return wire.DefaultLimit
-	}
-	return limit
-}
-
 type envelopeSpec struct {
 	typ          uint16
 	limit        uint32
@@ -128,11 +122,9 @@ type envelopeSpec struct {
 // (middle and data only where the class writes them) and header version
 // before any field is read.
 func serverEnvelope(m message.Message, spec envelopeSpec) error {
-	if m.FrameSize() > uint64(serverLimit(spec.limit)) {
-		return wire.ErrLimit
-	}
-	if m.Type != spec.typ || !spec.middle && len(m.Middle) != 0 || !spec.data && len(m.Data) != 0 {
-		return message.ErrFrame
+	h := codec.Header{Type: spec.typ, Middle: spec.middle, Data: spec.data}
+	if err := codec.CheckFrame(m, h, spec.limit); err != nil {
+		return err
 	}
 	for _, v := range spec.versions {
 		if m.Version == v[0] && m.CompatVersion == v[1] {
@@ -155,7 +147,7 @@ func serverDecoded(err error) error {
 // checking the frame limit.
 func serverMessage(m message.Message, limit uint32) (message.Message, error) {
 	m.Priority = serverPriority
-	if m.FrameSize() > uint64(serverLimit(limit)) {
+	if m.FrameSize() > uint64(codec.Limit(limit)) {
 		return message.Message{}, serverContent("%w", wire.ErrLimit)
 	}
 	return m, nil
@@ -165,11 +157,11 @@ func serverMessage(m message.Message, limit uint32) (message.Message, error) {
 // content of the given sizes that alone would make the framed message
 // exceed the frame limit.
 func serverWithin(limit uint32, sizes ...uint64) error {
-	size := uint64(41)
+	size := uint64(message.HeaderSize)
 	for _, n := range sizes {
 		size += n
 	}
-	if size > uint64(serverLimit(limit)) {
+	if size > uint64(codec.Limit(limit)) {
 		return serverContent("%w", wire.ErrLimit)
 	}
 	return nil
@@ -232,11 +224,18 @@ func DecodeClientInbound(m message.Message, features uint64, limit uint32) (inbo
 	return in, true, nil
 }
 
+// ClientFormats selects the older trailers observed on one CLIENT generation.
+// The zero value uses the current formats. Negotiated features still apply.
+type ClientFormats struct {
+	Session5 bool
+	Caps11   bool
+}
+
 // EncodeClientOutbound encodes the one set field of o with its encoder for a
 // client session with the given negotiated features. A ClientOutbound with
 // no field or more than one set, or with a TID on a message that carries
 // none, is refused with ErrServerMessageContent.
-func EncodeClientOutbound(o cephmds.ClientOutbound, features uint64, limit uint32) (message.Message, error) {
+func (f ClientFormats) EncodeClientOutbound(o cephmds.ClientOutbound, features uint64, limit uint32) (message.Message, error) {
 	var set []func() (message.Message, error)
 	tid := false
 	add := func(present, carriesTID bool, encode func() (message.Message, error)) {
@@ -245,10 +244,19 @@ func EncodeClientOutbound(o cephmds.ClientOutbound, features uint64, limit uint3
 			tid = carriesTID
 		}
 	}
-	add(o.Session != nil, false, func() (message.Message, error) { return EncodeServerSession(*o.Session, limit) })
+	add(o.Session != nil, false, func() (message.Message, error) {
+		s := *o.Session
+		if f.Session5 && sessionVersion(s) != 1 {
+			if s.Version != 0 && s.Version != 5 {
+				return message.Message{}, serverVersion("client needs MClientSession 5, got %d", s.Version)
+			}
+			s.Version = 5
+		}
+		return EncodeServerSession(s, limit)
+	})
 	add(o.Reply != nil, true, func() (message.Message, error) { return EncodeClientReply(*o.Reply, o.TID, limit) })
 	add(o.Forward != nil, true, func() (message.Message, error) { return EncodeRequestForward(*o.Forward, o.TID, limit) })
-	add(o.Caps != nil, true, func() (message.Message, error) { return EncodeServerCaps(*o.Caps, o.TID, features, limit) })
+	add(o.Caps != nil, true, func() (message.Message, error) { return f.EncodeServerCaps(*o.Caps, o.TID, features, limit) })
 	add(o.Lease != nil, false, func() (message.Message, error) { return EncodeServerLease(*o.Lease, limit) })
 	add(o.Snap != nil, false, func() (message.Message, error) { return EncodeSnap(*o.Snap, limit) })
 	add(o.Quota != nil, false, func() (message.Message, error) { return EncodeQuota(*o.Quota, limit) })

@@ -208,11 +208,8 @@ func TestRBDMigrationNativeDriverCompiles(t *testing.T) {
 	if strings.Contains(script, ".keyring") || strings.Contains(script, "'keyring'") || !strings.Contains(script, "NATIVE_KEY") {
 		t.Fatal("RBD migration driver names a keyring path")
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
 	cmd.Stdin = strings.NewReader(nativeKeyPrelude + script)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD migration driver is not valid Python", err, string(output))

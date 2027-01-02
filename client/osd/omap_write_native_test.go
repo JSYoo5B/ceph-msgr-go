@@ -4,15 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Fresh native SDK objects encoded these payloads independently of Go: the five
@@ -59,14 +59,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			flags: cephosd.FlagOnDisk | write | returnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: []string{"", ""}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-				if err != nil {
-					t.Fatal(err)
-				}
-				return osdOmapLiteral(t, string(p))
-			}
-			front, data := readFixture(tc.fixture, "front"), readFixture(tc.fixture, "data")
+			front, data := osdVectorSegment(t, tc.fixture, "front"), osdVectorSegment(t, tc.fixture, "data")
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -74,7 +67,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := Request{ClientIncarnation: 1, MapEpoch: 11,
 				Object: Object{Pool: 7, Name: "omap-write-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			if tc.flags&write != 0 {
@@ -88,12 +81,12 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
 			if tc.matchNativeRequest {
-				if !bytes.Equal(request.Front, readFixture("omap-write-native-request-v6-all", "front")) || !bytes.Equal(request.Data, readFixture("omap-write-native-request-v6-all", "data")) {
+				if !bytes.Equal(request.Front, osdVectorSegment(t, "omap-write-native-request-v6-all", "front")) || !bytes.Equal(request.Data, osdVectorSegment(t, "omap-write-native-request-v6-all", "data")) {
 					t.Fatal("public OMAP header/write request differs from fresh native front/data")
 				}
 			}
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:
@@ -117,7 +110,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			}
 			var joined []byte
 			for i, result := range got.reply.Operations {
-				output := osdOmapLiteral(t, tc.outputs[i])
+				output := prototest.Hex(t, tc.outputs[i])
 				if result.Code != tc.ops[i].Code || result.Flags != tc.ops[i].Flags || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
 					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
 					t.Fatal("native raw header, per-op result or echoed input union changed", i, result)

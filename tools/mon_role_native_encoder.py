@@ -9,16 +9,9 @@ checkout (CGO_ENABLED=0 go test -c), started with TestMonRoleNativeOracle on
 two FIFOs: native and Go-built MON-peer authorizers, the Go MON-to-MGR
 authorizer, AUTH_MODE_MON with a native CephxClientHandler, refusals of
 native code with the Go answer to the same input, and natively assembled
-lossless-session frames. Run it in an owned disposable container of the
-pinned image, with a writable tools mount (the bootstrap touches its
-wrapper):
+lossless-session frames. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <tools>:/tools -v <dir>:/oracle <image> \\
-        python3 /tools/mon_role_native_encoder.py --work /work \\
-        --wrapper /tools/mon_role_native_encoder.cc --oracle /oracle/cephx.test
-
-The last stdout line is the proof; internal/cephx/testdata keeps it
-(indented) as mon-role-native-provenance.json.
+    python3 tools/native_vectors.py compare mon_role 20.2.4
 """
 import argparse
 import json

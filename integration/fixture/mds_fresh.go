@@ -42,6 +42,7 @@ type mdsFreshDaemon struct {
 	Nonce       uint32            `json:"nonce"`
 }
 type mdsFreshOracle struct {
+	MDSSource      string                  `json:"mds_source_commit"`
 	Source         string                  `json:"source_commit"`
 	Token          string                  `json:"token"`
 	FSID           string                  `json:"fsid"`
@@ -204,7 +205,7 @@ func parseMDSFreshOracle(p profile, token, name, identity string, owned map[stri
 		return result, errors.New("MDS fresh requires exactly one advertised v2 address of the selected family")
 	}
 	info.Addresses = info.Addrs.Vector
-	return mdsFreshOracle{Source: p.release().Commit, Token: token, FSID: p.fsid, FSCID: fs.ID, FSName: name,
+	return mdsFreshOracle{Source: p.release().Commit, MDSSource: p.roleRelease(mdsCeph).Commit, Token: token, FSID: p.fsid, FSCID: fs.ID, FSName: name,
 		FSMapEpoch: directory.Epoch, MDSMapEpoch: m.Epoch, MetadataPool: m.MetadataPool, DataPools: m.DataPools,
 		ClientIdentity: identity, MDS: info.mdsFreshDaemon, Filesystem: bytes.Clone(get), FSDump: bytes.Clone(dump)}, nil
 }
@@ -253,16 +254,16 @@ func parseMDSFreshFeatures(data []byte) ([]mdsFreshFeature, error) {
 func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle, error) {
 	s := c.mdsFresh
 	var zero mdsFreshOracle
-	for attempt := 0; attempt < 3; attempt++ {
-		get, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	for attempt := 0; ; attempt++ {
+		get, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 		if err != nil {
 			return zero, err
 		}
-		dump, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+		dump, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 		if err != nil {
 			return zero, err
 		}
-		osd, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+		osd, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 		if err != nil {
 			return zero, err
 		}
@@ -285,8 +286,10 @@ func (c *fixtureCluster) readMDSFreshOracle(ctx context.Context) (mdsFreshOracle
 		}
 		// Only read-only map observations are repeated. No mutating command
 		// is replayed when a map is changing or startup becomes uncertain.
+		if waitErr := sleepContext(ctx, 200*time.Millisecond); waitErr != nil {
+			return zero, errors.Join(err, waitErr)
+		}
 	}
-	return zero, errors.New("MDS fresh native snapshot unavailable")
 }
 
 // prepareMDSFresh creates a filesystem with one active rank and no standby
@@ -303,7 +306,7 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	}
 	ctx, stop := context.WithTimeout(ctx, fixtureStartupTimeout)
 	defer stop()
-	initial, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	initial, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err := checkFreshDirectory(initial, err); err != nil {
 		return err
 	}
@@ -316,7 +319,7 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	s.removeFilesystem = func(call context.Context) error { return removeOwnedFilesystem(call, c.cluster, s.name) }
 	c.mdsFresh = s
 	// Record names before the first mutation, including partial Start errors.
-	if err := writeMDSFreshJSON(out, "mds-fresh-owned.json", map[string]any{"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name}); err != nil {
+	if err := writeMDSFreshJSON(out, "mds-fresh-owned.json", map[string]any{"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name}); err != nil {
 		return err
 	}
 	s.fs, err = cephfs.Start(ctx, c.cluster, mdsFreshFilesystemConfig(c.profile, s.name))
@@ -335,7 +338,7 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	}
 	// Read once: every control request reads the oracle again to prove that the
 	// daemon is still the same, and the features belong to the release.
-	features, err := c.cluster.Ceph(ctx, "fs", "feature", "ls", "--format", "json")
+	features, err := c.cephCommand(ctx, "fs", "feature", "ls", "--format", "json")
 	if err != nil {
 		return err
 	}
@@ -346,22 +349,7 @@ func (c *fixtureCluster) prepareMDSFresh(ctx context.Context, out string) error 
 	// AUTH/MGR/MDS are requested, but native KeyServerData::get_caps returns
 	// an empty capability ticket for an existing identity's omitted service.
 	// Requesting a MGR ticket does not require granting MGR permissions.
-	s.client, err = c.cluster.CreateClient(ctx, clientName, mdsFreshCaps(s.name))
-	if err != nil {
-		return fmt.Errorf("create dedicated MDS fresh identity: %w", err)
-	}
-	keyring, err := connectionKeyring(s.client.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return fmt.Errorf("MDS fresh identity: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-fresh.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-fresh.keyring"), keyring, 0600); err != nil {
+	if err := c.createFixtureIdentity(ctx, fixtureIdentity{name: clientName, caps: mdsFreshCaps(s.name), client: &s.client, keyFile: filepath.Join(out, "mds-fresh.key"), keyring: true}); err != nil {
 		return err
 	}
 	s.oracle.BeforeSessions, err = cephfssession.List(ctx, s.fs)
@@ -526,7 +514,7 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 		Sessions   []cephfssession.Session `json:"sessions"`
 		Filesystem json.RawMessage         `json:"filesystem"`
 		FSDump     json.RawMessage         `json:"fs_dump"`
-	}{c.profile.release().Commit, s.token, id, current.FSID, current.FSCID, current.FSName, current.MDS.GID, 0, gid, gids, presentIDs, present, sessions, current.Filesystem, current.FSDump}
+	}{c.profile.roleRelease(mdsCeph).Commit, s.token, id, current.FSID, current.FSCID, current.FSName, current.MDS.GID, current.MDS.Rank, gid, gids, presentIDs, present, sessions, current.Filesystem, current.FSDump}
 	if err := writeMDSFreshJSON(out, "mds-fresh-session-result.json", result); err != nil {
 		return err
 	}
@@ -540,14 +528,48 @@ func (c *fixtureCluster) observeMDSFresh(ctx context.Context, out string, fields
 	return nil
 }
 
-// afterSuiteReserve budgets mdsFreshFinishMax for finishMDSFresh, including
-// optional session and rank cleanup.
+// Reserve each phase independently. Metadata can issue three native reads.
+// Data may need both an OSD restart and the outstanding reader to finish.
+// Ranks and completion each need a topology wait before namespace readback.
 const (
-	mdsFreshFinishBase     = 45 * time.Second
-	mdsFreshFinishSessions = 45 * time.Second
-	mdsFreshFinishRanks    = 100 * time.Second
-	mdsFreshFinishMax      = mdsFreshFinishBase + mdsFreshFinishSessions + mdsFreshFinishRanks
+	// Filesystem.Remove uses the provider startup timeout for draining
+	// ranks, removing MDS daemons, and deleting both pools and their rules.
+	mdsFilesystemBound = fixtureStartupTimeout
+	mdsFinishLockBound = 15 * time.Second
+	mdsFreshFinishBase = mdsFilesystemBound + 2*cephCommandBound + 2*identityRemoveBound + mdsFinishLockBound
+	mdsRestoreBound    = 90 * time.Second
+	mdsCheckBound      = 45 * time.Second
+	mdsIdentityBound   = 4 * identityRemoveBound
+	mdsMetadataBound   = 2*mdsRestoreBound + 3*30*time.Second + 2*mdsCheckBound
+	// Runtime, OSD drop and blocklist repair each have their own window.
+	// Resolve the owned OSD before its restart wait.
+	mdsDataRestartBound = mdsCheckBound + mdsCephFSDataOSDRestartWait
+	mdsDataBound        = 3*mdsRestoreBound + mdsDataRestartBound + mdsReaderBound + mdsCheckBound
+	mdsReaderBound      = mdsCephFSDataReaderTimeout + 15*time.Second
+	mdsPinBound         = 3 * 30 * time.Second // read, restore, verify
+	mdsRankBound        = time.Minute + 2*mdsRestoreBound + 2*mdsCheckBound
 )
+
+func (p profile) mdsFinishBudget() time.Duration {
+	budget := mdsFreshFinishBase
+	if p.mdsSessions {
+		budget += 4*mdsRestoreBound + 2*mdsCheckBound + identityRemoveBound
+	}
+	if p.mdsCephFS {
+		budget += mdsMetadataBound + mdsIdentityBound
+	}
+	if p.mdsCephFSData {
+		budget += mdsDataBound + mdsIdentityBound
+	}
+	if p.mdsCephFSRanks {
+		plan := mdsCephFSRanksPlanFor("", p.mdsCephFSRanksReplay)
+		budget += time.Minute + 2*mdsRestoreBound + 2*mdsCheckBound + time.Duration(len(plan.pinTargets()))*mdsPinBound + 2*identityRemoveBound
+	}
+	if p.mdsCephFSCompletion {
+		budget += mdsRankBound + mdsIdentityBound
+	}
+	return budget
+}
 
 // finishMDSFresh records the cleanup attempt before calling the provider.
 // A later call returns the cached result without repeating a removal or
@@ -557,54 +579,26 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 		return nil
 	}
 	s := c.mdsFresh
-	budget := mdsFreshFinishBase
-	if c.mdsSessions != nil || c.mdsCephFS != nil || c.mdsCephFSData != nil {
-		// Session restoration and CephFS verification each have their own
-		// 45-second bound before removal.
-		budget += mdsFreshFinishSessions
-	}
-	if c.mdsCephFSRanks != nil || c.mdsCephFSCompletion != nil {
-		// Topology return, pin restoration and readback before removal; or
-		// the completion acceptance's settings, namespace and blocklist.
-		budget += mdsFreshFinishRanks
-	}
+	budget := c.profile.mdsFinishBudget()
 	ctx, stop := context.WithTimeout(ctx, budget)
 	defer stop()
-	if err := lockMDSFresh(ctx, &s.mu); err != nil {
-		return err
+	// Before the lock is acquired, teardown can still owe the entire
+	// finish. Bound this wait independently of the resource operations.
+	lock, unlock := context.WithTimeout(ctx, mdsFinishLockBound)
+	lockErr := lockMDSFresh(lock, &s.mu)
+	unlock()
+	if lockErr != nil {
+		return fmt.Errorf("lock fresh cleanup: %w", lockErr)
 	}
 	defer s.mu.Unlock()
 	if s.cleanupAttempted {
 		return s.cleanupErr
 	}
 	s.cleanupAttempted = true
-	receipt := struct {
-		Source                 string          `json:"source_commit"`
-		Token                  string          `json:"token"`
-		FSID                   string          `json:"fsid"`
-		FSName                 string          `json:"fs_name"`
-		FSCID                  int64           `json:"fscid"`
-		MetadataPool           int64           `json:"metadata_pool"`
-		DataPools              []int64         `json:"data_pools"`
-		Attempted              bool            `json:"attempted"`
-		RemovePending          bool            `json:"remove_pending"`
-		FilesystemRemoved      bool            `json:"filesystem_removed"`
-		PoolsRemoved           bool            `json:"pools_removed"`
-		IdentityRemoved        bool            `json:"identity_removed"`
-		CommandIdentityRemoved bool            `json:"command_identity_removed,omitempty"`
-		SessionsRestored       bool            `json:"sessions_restored,omitempty"`
-		CephFSVerified         bool            `json:"cephfs_verified,omitempty"`
-		CephFSRanksVerified    bool            `json:"cephfs_ranks_verified,omitempty"`
-		CephFSCompletion       bool            `json:"cephfs_completion_verified,omitempty"`
-		CephFSData             bool            `json:"cephfs_data_verified,omitempty"`
-		Completed              bool            `json:"completed"`
-		Error                  string          `json:"error,omitempty"`
-		FSDump                 json.RawMessage `json:"fs_dump,omitempty"`
-		OSDDump                json.RawMessage `json:"osd_dump,omitempty"`
-	}{Source: c.profile.release().Commit, Token: s.token, FSID: c.profile.fsid, FSName: s.name, FSCID: s.oracle.FSCID, MetadataPool: s.oracle.MetadataPool, DataPools: s.oracle.DataPools, Attempted: true, RemovePending: true}
+	receipt := freshCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSID: c.profile.fsid, FSName: s.name, FSCID: s.oracle.FSCID, MetadataPool: s.oracle.MetadataPool, DataPools: s.oracle.DataPools, Attempted: true, RemovePending: true}
 	if err := writeMDSFreshJSON(s.out, "mds-fresh-cleanup.json", receipt); err != nil {
+		// Keep the failure and still remove resources this scope owns.
 		s.cleanupErr = err
-		return err
 	}
 	// Owned session mutations, blocklist entries and their identity are
 	// reconciled while the MDS still exists. Their failure is reported but does
@@ -622,72 +616,142 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 	dataErr := c.finishMDSCephFSData(ctx)
 	receipt.CephFSData = c.mdsCephFSData != nil && dataErr == nil
 	sessionsErr = errors.Join(sessionsErr, cephfsErr, ranksErr, completionErr, dataErr)
-	var removeErr error
-	if s.removeFilesystem == nil {
-		removeErr = errors.New("owned MDS fresh removal operation unavailable")
-	} else {
-		removeErr = s.removeFilesystem(ctx)
-	}
-	if removeErr == nil {
-		receipt.RemovePending = false
-		receipt.FSDump, removeErr = c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
-		var fs struct {
-			Filesystems []struct {
-				ID  int64 `json:"id"`
-				Map struct {
-					Name string `json:"fs_name"`
-				} `json:"mdsmap"`
-			} `json:"filesystems"`
-		}
-		if removeErr == nil && (len(receipt.FSDump) > mdsFreshJSONLimit || json.Unmarshal(receipt.FSDump, &fs) != nil || fs.Filesystems == nil) {
-			removeErr = errors.New("MDS fresh cleanup native FSMap unavailable")
-		}
-		if removeErr == nil {
-			receipt.FilesystemRemoved = true
-			for _, f := range fs.Filesystems {
-				if f.Map.Name == s.name || s.oracle.FSCID > 0 && f.ID == s.oracle.FSCID {
-					receipt.FilesystemRemoved = false
-					removeErr = errors.New("owned MDS fresh filesystem remained after Remove")
-				}
-			}
-		}
-		if removeErr == nil {
-			receipt.OSDDump, removeErr = c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
-			var pools struct {
-				FSID  string `json:"fsid"`
-				Pools []struct {
-					Name string `json:"pool_name"`
-				} `json:"pools"`
-			}
-			if removeErr == nil && (len(receipt.OSDDump) > mdsFreshJSONLimit || json.Unmarshal(receipt.OSDDump, &pools) != nil || pools.FSID != c.profile.fsid || pools.Pools == nil) {
-				removeErr = errors.New("MDS fresh cleanup native OSDMap unavailable")
-			}
-			if removeErr == nil {
-				receipt.PoolsRemoved = true
-				for _, p := range pools.Pools {
-					if p.Name == s.name+"-meta" || p.Name == s.name+"-data" {
-						receipt.PoolsRemoved = false
-						removeErr = errors.New("owned MDS fresh pools remained after Remove")
-					}
-				}
-			}
-		}
-	}
-	if removeErr == nil && c.mdsCommands != nil && c.mdsCommands.client != nil {
-		removeErr = c.mdsCommands.client.Remove(ctx)
-		receipt.CommandIdentityRemoved = removeErr == nil
-	}
-	if removeErr == nil && s.client != nil {
-		removeErr = s.client.Remove(ctx)
-		receipt.IdentityRemoved = removeErr == nil
-	}
-	removeErr = errors.Join(sessionsErr, removeErr)
+
+	fsErr := c.removeFreshFilesystem(ctx, &receipt)
+	identityErr := c.removeFreshIdentities(ctx, &receipt)
+	removeErr := errors.Join(s.cleanupErr, sessionsErr, fsErr, identityErr)
 	receipt.Completed = removeErr == nil
 	if removeErr != nil {
 		receipt.Error = removeErr.Error()
 	}
 	s.cleanupErr = errors.Join(removeErr, writeMDSFreshJSON(s.out, "mds-fresh-cleanup.json", receipt))
 	return s.cleanupErr
+}
+
+type freshCleanup struct {
+	Source                 string          `json:"source_commit"`
+	Token                  string          `json:"token"`
+	FSID                   string          `json:"fsid"`
+	FSName                 string          `json:"fs_name"`
+	FSCID                  int64           `json:"fscid"`
+	MetadataPool           int64           `json:"metadata_pool"`
+	DataPools              []int64         `json:"data_pools"`
+	Attempted              bool            `json:"attempted"`
+	RemovePending          bool            `json:"remove_pending"`
+	FilesystemRemoved      bool            `json:"filesystem_removed"`
+	PoolsRemoved           bool            `json:"pools_removed"`
+	IdentityRemoved        bool            `json:"identity_removed"`
+	CommandIdentityRemoved bool            `json:"command_identity_removed,omitempty"`
+	SessionsRestored       bool            `json:"sessions_restored,omitempty"`
+	CephFSVerified         bool            `json:"cephfs_verified,omitempty"`
+	CephFSRanksVerified    bool            `json:"cephfs_ranks_verified,omitempty"`
+	CephFSCompletion       bool            `json:"cephfs_completion_verified,omitempty"`
+	CephFSData             bool            `json:"cephfs_data_verified,omitempty"`
+	Completed              bool            `json:"completed"`
+	Error                  string          `json:"error,omitempty"`
+	FSDump                 json.RawMessage `json:"fs_dump,omitempty"`
+	OSDDump                json.RawMessage `json:"osd_dump,omitempty"`
+}
+
+func (c *fixtureCluster) removeFreshFilesystem(ctx context.Context, receipt *freshCleanup) error {
+	s := c.mdsFresh
+	var removeErr error
+	if s.removeFilesystem == nil {
+		removeErr = errors.New("owned MDS fresh removal operation unavailable")
+	} else {
+		remove, cancel := context.WithTimeout(ctx, mdsFilesystemBound)
+		removeErr = s.removeFilesystem(remove)
+		cancel()
+	}
+
+	if removeErr != nil {
+		return fmt.Errorf("remove fresh filesystem: %w", removeErr)
+	}
+	receipt.RemovePending = false
+	if err := c.checkFreshFilesystem(ctx, receipt); err != nil {
+		return fmt.Errorf("verify fresh filesystem removal: %w", err)
+	}
+	if err := c.checkFreshPools(ctx, receipt); err != nil {
+		return fmt.Errorf("verify fresh pool removal: %w", err)
+	}
+	return nil
+}
+
+func (c *fixtureCluster) checkFreshFilesystem(ctx context.Context, receipt *freshCleanup) error {
+	s := c.mdsFresh
+	var removeErr error
+	receipt.FSDump, removeErr = c.cephCommand(ctx, "fs", "dump", "--format", "json")
+	var fs struct {
+		Filesystems []struct {
+			ID  int64 `json:"id"`
+			Map struct {
+				Name string `json:"fs_name"`
+			} `json:"mdsmap"`
+		} `json:"filesystems"`
+	}
+	if removeErr == nil && (len(receipt.FSDump) > mdsFreshJSONLimit || json.Unmarshal(receipt.FSDump, &fs) != nil || fs.Filesystems == nil) {
+		removeErr = errors.New("MDS fresh cleanup native FSMap unavailable")
+	}
+	if removeErr == nil {
+		receipt.FilesystemRemoved = true
+		for _, f := range fs.Filesystems {
+			if f.Map.Name == s.name || s.oracle.FSCID > 0 && f.ID == s.oracle.FSCID {
+				receipt.FilesystemRemoved = false
+				removeErr = errors.New("owned MDS fresh filesystem remained after Remove")
+			}
+		}
+	}
+
+	return removeErr
+}
+
+func (c *fixtureCluster) checkFreshPools(ctx context.Context, receipt *freshCleanup) error {
+	s := c.mdsFresh
+	var removeErr error
+	receipt.OSDDump, removeErr = c.cephCommand(ctx, "osd", "dump", "--format", "json")
+	var pools struct {
+		FSID  string `json:"fsid"`
+		Pools []struct {
+			Name string `json:"pool_name"`
+		} `json:"pools"`
+	}
+	if removeErr == nil && (len(receipt.OSDDump) > mdsFreshJSONLimit || json.Unmarshal(receipt.OSDDump, &pools) != nil || pools.FSID != c.profile.fsid || pools.Pools == nil) {
+		removeErr = errors.New("MDS fresh cleanup native OSDMap unavailable")
+	}
+	if removeErr == nil {
+		receipt.PoolsRemoved = true
+		for _, p := range pools.Pools {
+			if p.Name == s.name+"-meta" || p.Name == s.name+"-data" {
+				receipt.PoolsRemoved = false
+				removeErr = errors.New("owned MDS fresh pools remained after Remove")
+			}
+		}
+	}
+
+	return removeErr
+}
+
+func (c *fixtureCluster) removeFreshIdentities(ctx context.Context, receipt *freshCleanup) error {
+	s := c.mdsFresh
+	var removeErr error
+	removeIdentity := func(client *ceph.ClientConfig) bool {
+		call, cancel := context.WithTimeout(ctx, identityRemoveBound)
+		defer cancel()
+		err := client.Remove(call)
+		removeErr = errors.Join(removeErr, err)
+		return err == nil
+	}
+	if c.mdsCommands != nil && c.mdsCommands.client != nil {
+		receipt.CommandIdentityRemoved = removeIdentity(c.mdsCommands.client)
+	}
+	if s.client != nil {
+		receipt.IdentityRemoved = removeIdentity(s.client)
+	}
+
+	if removeErr != nil {
+		return fmt.Errorf("remove fresh identities: %w", removeErr)
+	}
+	return nil
 }
 
 // removeOwnedFilesystem removes the owned filesystem of the given name through

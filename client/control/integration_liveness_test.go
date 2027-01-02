@@ -6,22 +6,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephManagerReceiveStallIntegration stalls reads after a command is sent
@@ -32,7 +31,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires a disposable fixture")
 	}
-	baseline := runtime.NumGoroutine()
+	baseline := cleanuptest.Workers()
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	options := controltest.NativeOptions(t)
@@ -136,9 +135,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 		t.Fatal("stalled MGR was reused", old.Err())
 	}
 	_ = c.Close()
-	if after := runtime.NumGoroutine(); after > baseline+4 {
-		t.Errorf("workers remain after receive stall: before=%d after=%d", baseline, after)
-	}
+	cleanuptest.CheckWorkers(t, baseline)
 	t.Log("idle keepalive, local cancellation, silence detection and fresh MGR recovery passed")
 }
 
@@ -214,7 +211,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires a disposable fixture")
 	}
-	baseline := runtime.NumGoroutine()
+	baseline := cleanuptest.Workers()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	options := controltest.NativeOptions(t)
@@ -278,13 +275,11 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	read, _ := json.Marshal(map[string]string{"prefix": "config-key get", "key": key})
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: read})
 	var server *ceph.CommandError
-	if !errors.As(err, &server) || server.Code != -2 || result.Code != -2 {
+	if !errors.As(err, &server) || server.Code != -cephENOENT || result.Code != -cephENOENT {
 		t.Fatal("recovery replayed the stalled mutation or failed to reconnect", err)
 	}
 	_ = c.Close()
 	relay.wg.Wait()
-	if after := runtime.NumGoroutine(); after > baseline+4 {
-		t.Errorf("workers remain after write stall: before=%d after=%d", baseline, after)
-	}
+	cleanuptest.CheckWorkers(t, baseline)
 	t.Log("partial write timeout, known queued cancellation and fresh MON recovery passed")
 }

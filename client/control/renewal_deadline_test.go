@@ -3,20 +3,21 @@ package control
 import (
 	"bytes"
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 type renewalAttempt struct {
@@ -75,7 +76,7 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 		name string
 		id   uint32
 	}{{"AUTH", ceph.EntityTypeAuth}, {"MGR", ceph.EntityTypeMgr}} {
-		t.Run(service.name, func(t *testing.T) {
+		run := func(t *testing.T) {
 			started, release := make(chan struct{}), make(chan struct{})
 			var releaseOnce sync.Once
 			unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -172,11 +173,16 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-		})
+		}
+		t.Run(service.name, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 
 func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
+	synctest.Test(t, testTicketRenewalDeadlineWakeAndClose)
+}
+
+func testTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 	options, count, attempts := renewalDeadlineOptions(t, nil, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -223,6 +229,10 @@ func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 }
 
 func TestTicketRenewalDeadlineBackoff(t *testing.T) {
+	synctest.Test(t, testTicketRenewalDeadlineBackoff)
+}
+
+func testTicketRenewalDeadlineBackoff(t *testing.T) {
 	options, _, attempts := renewalDeadlineOptions(t, func(n int32, cfg *clienttest.Peer) {
 		cfg.AuthTTL = 200 * time.Millisecond
 	}, func(n int32) error {
@@ -273,26 +283,18 @@ func TestTicketRenewalDeadlineBackoff(t *testing.T) {
 }
 
 func TestAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
+	synctest.Test(t, testAlreadyDueTicketRenewalDoesNotSpin)
+}
+
+func testAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var expiredSetups atomic.Int32
 	options, _, attempts := renewalDeadlineOptions(t, func(_ int32, cfg *clienttest.Peer) {
 		cfg.AuthTTL, cfg.MgrTTL = time.Nanosecond, time.Nanosecond
 		cfg.Ident = func(ceph.Address) {
-			// CLIENT_IDENT follows Finish, so this clock sample is no earlier
-			// than either ticket's receipt time. Wait for the clock itself to
-			// pass sample+TTL before sending SERVER_IDENT: a 1ns wire TTL alone
-			// does not prove expiration on clocks with coarser resolution.
-			deadline := time.Now().Add(time.Nanosecond)
-			ticker := time.NewTicker(time.Millisecond)
-			defer ticker.Stop()
-			for !time.Now().After(deadline) {
-				select {
-				case <-ticker.C:
-				case <-ctx.Done():
-					return
-				}
-			}
+			// Advance beyond the received ticket TTL before SERVER_IDENT.
+			time.Sleep(2 * time.Nanosecond)
 			expiredSetups.Add(1)
 		}
 	}, func(n int32) error {

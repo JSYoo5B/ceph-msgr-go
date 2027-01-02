@@ -33,7 +33,7 @@ import re
 
 import osd_pg_history_oracle as history
 import osd_xattr_native as xattr
-from osd_pool_oracle import SLOTS, find_pool, integer, oracle_mode, pool_name
+from osd_pool_oracle import history_events, SLOTS, find_pool, integer, oracle_mode, pool_name
 
 MAX_HISTORY = 4 << 20
 MAX_QUERY = 4 << 20
@@ -109,17 +109,7 @@ def inject(rados, cluster, request):
 
 def complete_events(events):
     """Event names of a matched op, only when the list is whole and ends in done."""
-    if not isinstance(events, list) or not events or len(events) > MAX_EVENTS:
-        raise ValueError("native op history of a matched op has no complete event list")
-    names = []
-    for event in events:
-        name = event.get("event") if isinstance(event, dict) else None
-        if not isinstance(name, str) or not name or len(name) > MAX_DESCRIPTION:
-            raise ValueError("native op history of a matched op has a malformed event")
-        names.append(name)
-    if names[-1] != "done":
-        raise ValueError("native op history of a matched op does not end with done")
-    return names
+    return history_events(events, MAX_EVENTS, MAX_DESCRIPTION, "op")
 
 
 def client_ops(document, name):

@@ -10,7 +10,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -45,11 +44,11 @@ func TestOmapWriteSourceLiteralEncodingAndCallerOwnership(t *testing.T) {
 		"1822 00000000 0000000000000000 1300000000000000 " + reserved + " 13000000",
 		"1722 02000000 0000000000000000 0000000000000000 " + reserved + " 00000000",
 	} {
-		if !bytes.Equal(m.Front[113+i*38:113+(i+1)*38], xattrLiteral(t, literal)) {
+		if !bytes.Equal(m.Front[113+i*38:113+(i+1)*38], wireLiteral(t, literal)) {
 			t.Fatal("native-source OMAP header/write envelope differs", i)
 		}
 	}
-	want := xattrLiteral(t, "04000000 00000000 00000000 01000000 00 02000000 ff80 01000000 7a 01000000 5a 01000000 ff 01000000 00"+
+	want := wireLiteral(t, "04000000 00000000 00000000 01000000 00 02000000 ff80 01000000 7a 01000000 5a 01000000 ff 01000000 00"+
 		" 00ff48"+
 		" 03000000 01000000 00 01000000 61 01000000 62")
 	if !bytes.Equal(m.Data, want) || !reflect.DeepEqual(entries, original) || !reflect.DeepEqual(keys, []string{"b", "\x00", "a"}) {
@@ -82,7 +81,7 @@ func TestOmapWriteEmptyVariantsRemainExplicitInputs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := xattrLiteral(t, tc.data)
+			want := wireLiteral(t, tc.data)
 			if !bytes.Equal(m.Data, want) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) {
 				t.Fatal("empty OMAP mutation input/mode differs")
 			}
@@ -261,8 +260,8 @@ func TestOmapRemoveKeyRangeEncodingAndAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) ||
-		!bytes.Equal(m.Front[113:151], xattrLiteral(t, "2c22 02000000 0000000000000000 0c00000000000000 000000000000000000000000 0c000000")) ||
-		!bytes.Equal(m.Data, xattrLiteral(t, "02000000 6200 02000000 63ff")) {
+		!bytes.Equal(m.Front[113:151], wireLiteral(t, "2c22 02000000 0000000000000000 0c00000000000000 000000000000000000000000 0c000000")) ||
+		!bytes.Equal(m.Data, wireLiteral(t, "02000000 6200 02000000 63ff")) {
 		t.Fatal("range removal union/input differs from the native builder layout")
 	}
 	for _, input := range []cephosd.OmapInput{{}, {RangeBegin: "a", RangeEnd: "a"}, {RangeEnd: "\xff"}} {

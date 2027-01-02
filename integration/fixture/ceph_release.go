@@ -25,6 +25,11 @@ import (
 //go:embed ceph_releases.json
 var cephReleasesJSON []byte
 
+// Additional daemon images for CI leave the encoder inputs unchanged.
+//
+//go:embed ci_patches.json
+var ciPatchesJSON []byte
+
 // cephRelease is one Ceph patch release.
 type cephRelease struct {
 	Family  string `json:"family"`
@@ -37,16 +42,20 @@ type cephRelease struct {
 type cephReleaseSet struct {
 	Reference string                 `json:"reference"`
 	Releases  map[string]cephRelease `json:"releases"`
+	CI        map[string]cephRelease `json:"ci"`
+	Probes    map[string]cephRelease `json:"probes"`
 }
 
-var cephReleases = mustCephReleases(cephReleasesJSON)
+var cephReleases = mustCephReleases(cephReleasesJSON, ciPatchesJSON)
 
-func mustCephReleases(data []byte) cephReleaseSet {
+func mustCephReleases(documents ...[]byte) cephReleaseSet {
 	var set cephReleaseSet
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&set); err != nil {
-		panic(err)
+	for _, data := range documents {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&set); err != nil {
+			panic(err)
+		}
 	}
 	for name, release := range set.Releases {
 		release.Family = name
@@ -78,6 +87,12 @@ func (s cephReleaseSet) selectRelease(version string) (cephRelease, error) {
 			if match[1] != strconv.Itoa(int(release.Number)) {
 				continue
 			}
+			for _, pins := range []map[string]cephRelease{s.CI, s.Probes} {
+				if pin, ok := pins[release.Family]; ok && pin.Version == version {
+					pin.Family = release.Family
+					return pin, nil
+				}
+			}
 			if release.Version != version {
 				release.Version, release.Commit, release.Image = version, "", "quay.io/ceph/ceph:v"+version
 			}
@@ -87,7 +102,7 @@ func (s cephReleaseSet) selectRelease(version string) (cephRelease, error) {
 	return cephRelease{}, fmt.Errorf("%s=%s is not a patch of a supported Ceph release", cephEnv, version)
 }
 
-// release is the release that this fixture's daemons run.
+// release is the declared MON release.
 func (p profile) release() cephRelease {
 	if p.ceph.Number == 0 {
 		return cephReleases.reference()

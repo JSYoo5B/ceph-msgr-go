@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +32,16 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 	if err := os.WriteFile(config, []byte("[global]\nosd_pool_default_pg_num = 1\n[osd]\nosd_op_history_size = 4096\nosd_op_history_duration = 600\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gatewayRelease := rgwNativeRelease
+	if v := os.Getenv(rgwCeph.variable); v != "" {
+		var err error
+		gatewayRelease, err = cephReleases.selectRelease(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	cluster, err := rgw.Run(ctx, rgwNativeImage,
+		ceph.WithImageOptions(ceph.ImageOptions{}.WithRGWImage(gatewayRelease.Image)),
 		ceph.WithClusterConfig(ceph.ClusterConfig{}.WithMonitorCount(1).WithManagerCount(managers).WithOSDCount(1).WithPoolDefaults(1, 1)),
 		ceph.WithOSDStorage(ceph.OSDStorage{}.WithObjectStore(ceph.OSDBlueStore)),
 		ceph.WithNetworkConfig(ceph.NetworkConfig{}.WithMessengerMode(ceph.MessengerV2Secure)),
@@ -121,6 +132,17 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 	if len(gateways) != 1 || len(rgwNativeOSDs(t, ctx, cluster)) != 1 {
 		t.Fatal("checkpoint requires exactly one gateway and OSD")
 	}
+	version := string(rgwNativeExec(t, ctx, gateways[0].Container, "radosgw", "--version"))
+	gateway, err := rgwReportedRelease(gatewayRelease, version)
+	if err != nil {
+		t.Fatalf("gateway reports %q, want %s: %v", version, gatewayRelease.Version, err)
+	}
+	osdVersion, err := rgwNativeOSDs(t, ctx, cluster)[0].Version(ctx)
+	if err != nil || osdVersion != rgwNativeRelease.Version {
+		t.Fatalf("OSD version %q: %v", osdVersion, err)
+	}
+	oracle := rgwNativeSource(t, string(rgwNativeExec(t, ctx, cluster.Container.Container, "ceph", "--version")))
+	t.Logf("RGW_NATIVE_RELEASES cluster=%s osd=%s gateway=%s oracle=%s", rgwNativeRelease.Version, osdVersion, gateway.Version, oracle.Version)
 	return cluster, gateways[0]
 }
 
@@ -153,4 +175,33 @@ func rgwNativePoolStates(ctx context.Context, cluster *rgw.Container) ([]ceph.Po
 		states = append(states, state)
 	}
 	return states, nil
+}
+
+// rgwReportedRelease checks a pin when present. Other supported patches
+// get their source commit from the running image.
+func rgwReportedRelease(want cephRelease, version string) (cephRelease, error) {
+	got, err := want.named(version, want.Image)
+	if err == nil && want.Commit != "" && got.Commit != want.Commit {
+		return cephRelease{}, fmt.Errorf("source commit %s, want %s", got.Commit, want.Commit)
+	}
+	return got, err
+}
+
+func TestRGWReportedRelease(t *testing.T) {
+	patch, err := cephReleases.selectRelease("20.2.1")
+	if err != nil || patch.Commit != "" {
+		t.Fatalf("expected unpinned patch: %v", err)
+	}
+	commit := strings.Repeat("a", 40)
+	line := "ceph version 20.2.1 (" + commit + ") tentacle (stable)"
+	if got, err := rgwReportedRelease(patch, line); err != nil || got.Commit != commit {
+		t.Fatalf("unreported source: %v %v", got, err)
+	}
+	if _, err := rgwReportedRelease(patch, strings.Replace(line, "20.2.1", "20.2.2", 1)); err == nil {
+		t.Error("accepted wrong patch")
+	}
+	patch.Commit = strings.Repeat("b", 40)
+	if _, err := rgwReportedRelease(patch, line); err == nil {
+		t.Error("accepted wrong pinned commit")
+	}
 }

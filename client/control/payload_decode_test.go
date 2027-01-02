@@ -14,12 +14,11 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -78,7 +77,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 	var attempts atomic.Int32
 	type setup struct {
 		ctx  context.Context
-		conn *clienttest.DetachedCleanupConn
+		conn *clienttest.CleanupConn
 	}
 	started := make(chan setup, 1)
 	release := make(chan struct{})
@@ -89,7 +88,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 			return validDial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		held := &clienttest.DetachedCleanupConn{Conn: client, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
+		held := &clienttest.CleanupConn{Detached: true, Conn: client, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 		started <- setup{ctx: ctx, conn: held}
 		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag transport.Tag, payload []byte) []byte {
 			if tag == transport.Hello {

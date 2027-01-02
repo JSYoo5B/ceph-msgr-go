@@ -10,9 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -242,7 +240,7 @@ func decodeOSDStat(d *wire.Decoder) cephmgr.OSDStat {
 // carries nothing and must be empty. A legacy OSD's zero num_osds is
 // returned as encoded (native decode raises it to 1).
 func DecodePGStats(m message.Message, limit uint32) (s cephmgr.PGStats, err error) {
-	defer codec.WrapDecode("PG statistics", &err)
+	defer codec.AbortDecode("PG statistics", &s, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.PGStatsMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return s, err
@@ -297,7 +295,7 @@ func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, err
 	}
 	// Check the aggregate raw size before building the front. OSDControl
 	// checks the complete frame including keys and fixed fields.
-	rawBytes := uint64(41) + uint64(len(s.OSDStat))
+	rawBytes := uint64(message.HeaderSize) + uint64(len(s.OSDStat))
 	for _, pg := range s.PGs {
 		rawBytes += uint64(len(pg.Stat))
 	}

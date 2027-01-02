@@ -20,8 +20,7 @@ timeout 10 rados -c "$root/ceph.conf" -n client.test -k "$root/keyring" -p "$poo
 timeout 10 rados -c "$root/ceph.conf" -n client.test -k "$root/keyring" -p "$pool" get "$object" /out/osd-native-read.bin
 cmp /out/osd-object.bin /out/osd-native-read.bin
 # Clearing the pool's creating flag advances OSDMap after the first successful
-# put. Wait before publishing a caller-supplied epoch: these first codec tests
-# intentionally do not implement unsolicited OSDMap recovery.
+# put. Wait for the epoch to stabilize before publishing the placement.
 epoch_stable=false
 previous_epoch=
 for attempt in $(seq 1 30); do

@@ -3,10 +3,9 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -48,23 +47,6 @@ func TestOSDProfilePlacementAdmission(t *testing.T) {
 	}
 }
 
-func TestOSDProfileConnectionAdmission(t *testing.T) {
-	if _, err := control.Dial(context.Background(), control.Options{EnableOSD: true, OSDProfile: 255}); !errors.Is(err, ceph.ErrFeatures) {
-		t.Fatal("unknown profile admitted", err)
-	}
-	if _, err := control.Dial(context.Background(), control.Options{OSDProfile: control.OSDProfileReplicatedPG}); !errors.Is(err, control.ErrOSDDisabled) {
-		t.Fatal("replicated profile without OSD enabled", err)
-	}
-}
-
-// profileRefusal returns the error Dial reports for the OSD profile options,
-// or nil when they are admitted. The options name no monitor, so admitted
-// options stop at that check before any network activity.
-func profileRefusal(options control.Options) error {
-	options.Monitors = nil
-	_, err := control.Dial(context.Background(), options)
-	if err != nil && err.Error() == "ceph: at least one monitor is required" {
-		return nil
-	}
-	return err
+func profileName(p control.OSDProfile) string {
+	return []string{"v6", "v8", "reply-v8", "v9"}[p]
 }

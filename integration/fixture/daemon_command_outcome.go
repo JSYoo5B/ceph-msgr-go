@@ -475,7 +475,7 @@ func (c *fixtureCluster) daemonCommandBackend(ctx context.Context, target daemon
 	mapRead := func(call context.Context, args ...string) ([]byte, error) {
 		bounded, cancel := context.WithTimeout(call, daemonCommandMapTimeout)
 		defer cancel()
-		return c.cluster.Ceph(bounded, args...)
+		return c.cephCommand(bounded, args...)
 	}
 	if target.Kind == "mds" {
 		if c.mdsFresh == nil || c.mdsFresh.fs == nil {
@@ -504,7 +504,7 @@ func (c *fixtureCluster) daemonCommandBackend(ctx context.Context, target daemon
 					if err != nil {
 						return nil, err
 					}
-					return c.cluster.Ceph(call, argv...)
+					return c.cephCommand(call, argv...)
 				},
 			}, nil
 		}

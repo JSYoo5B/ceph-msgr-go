@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,6 +18,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const (
@@ -153,26 +153,9 @@ type nativeRBDClone struct {
 }
 
 type nativeRBDCloneResult struct {
-	Source    string             `json:"source_commit"`
-	Token     string             `json:"token"`
-	RequestID int64              `json:"request_id"`
-	Action    string             `json:"action"`
-	Plan      nativeRBDClonePlan `json:"plan"`
-	Native    *nativeRBDClone    `json:"native"`
-	Process   *struct {
-		Stdout, Stderr []byte
-		ExitCode       int
-		TimedOut       bool
-	} `json:"native_process"`
-	Mutation *struct {
-		Kind      string `json:"kind"`
-		RequestID int64  `json:"request_id"`
-		ReadOnly  bool   `json:"read_only"`
-		State     string `json:"state"`
-	} `json:"mutation"`
-	Complete  bool   `json:"complete"`
-	Error     string `json:"error"`
-	ElapsedMS int64  `json:"elapsed_ms"`
+	rbdReceipt
+	Plan   nativeRBDClonePlan `json:"plan"`
+	Native *nativeRBDClone    `json:"native"`
 }
 
 // Test-only clone encodings and decodings.
@@ -345,12 +328,7 @@ func rbdExpandSparse(extents []cephosd.Extent, data []byte, base, length uint64)
 // rbdClonePattern restates the native clone driver's token-bound SHA-256
 // stream.
 func rbdClonePattern(token, phase string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-clone:%s:%s:%d:%d", token, phase, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("clone:"+token+":"+phase, offset, length)
 }
 
 // rbdTraceMessage is one parsed native Messenger line: an MOSDOp sent
@@ -755,35 +733,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	if err := readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" || oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity)
-	}
+	oracle := readRBDOracle(t, dir, false)
+	token, identity := oracle.Token, oracle.ClientIdentity
 	store := nativeProfile().OSDStore
 	if store == "" {
 		store = "memstore"
 	}
 	bluestore := store == "bluestore"
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -816,22 +773,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	var plan nativeRBDClonePlan
 	native := func(t *testing.T, action string) *nativeRBDClone {
 		t.Helper()
-		receipt := filepath.Join(dir, "rbd-clone-"+action+".json")
-		if err := os.Remove(receipt); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		actionStarted := time.Now()
-		if err := testcluster.RequestControl(ctx, dir, "rbd-clone", "rbd-clone-completed", token, action); err != nil {
-			t.Fatal("native RBD clone", action, err)
-		}
+		receipt := clearRBDReceipt(t, dir, "clone", action)
+		actionStarted := requestRBDAction(t, ctx, dir, "clone", token, action)
 		var result nativeRBDCloneResult
 		if err := readMDSFreshJSON(receipt, &result); err != nil {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-clone-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly != strings.HasPrefix(action, "observe-") ||
-			result.Mutation.RequestID != result.RequestID || result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil ||
+		if !result.matches("clone", token, action, strings.HasPrefix(action, "observe-"), 0) || n == nil ||
 			n.Action != action || n.RequestID != result.RequestID || n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != oracle.Pool.ID ||
 			(plan.Clone != "" && !reflect.DeepEqual(result.Plan, plan)) {
 			t.Fatal("native RBD clone receipt differs", action, result.Error)
@@ -839,10 +788,10 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		if plan.Clone == "" {
 			plan = result.Plan
 		}
-		if len(rbdNativeErrors(testcluster.FixtureRelease(t).Number, result.Process.Stderr)) != 0 {
+		if len(rbdNativeErrors(testcluster.ReleaseOf(t, "oracle").Number, result.Process.Stderr)) != 0 {
 			t.Fatalf("native RBD clone %s wrote to stderr: %s", action, result.Process.Stderr)
 		}
-		evidence.NativeActions = append(evidence.NativeActions, rbdNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID, ElapsedMS: result.ElapsedMS, StderrBytes: len(result.Process.Stderr)})
+		evidence.NativeActions = append(evidence.NativeActions, result.evidence(n.NativeGlobalID))
 		evidence.Timings["native_"+action] = time.Since(actionStarted).String()
 		return n
 	}
@@ -941,104 +890,21 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		RequireMinCompatClient string `json:"require_min_compat_client"`
 		MinCompatClient        string `json:"min_compat_client"`
 	}
-	if err := json.Unmarshal(dump.Data, &releases); err != nil || releases.RequireOSDRelease != testcluster.FixtureRelease(t).Family {
+	if err := json.Unmarshal(dump.Data, &releases); err != nil || releases.RequireOSDRelease != testcluster.ObservedReleases(t).RequiredOSD {
 		t.Fatal("osd dump release gates", releases, err)
 	}
 	evidence.RequireOSDRelease, evidence.RequireMinCompat, evidence.MinCompatClient = releases.RequireOSDRelease, releases.RequireMinCompatClient, releases.MinCompatClient
 
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		p, err := recoveryObjectPlacement(ctx, c, plan.Pool, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != oracle.Pool.ID || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
-	request := func(r rbdRoute, ops ...osd.Operation) osd.Request {
-		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
-	}
+	router := newRBDRouter(t, ctx, c, map[int64]string{oracle.Pool.ID: plan.Pool})
+	defer router.close()
+	route := router.inPool(oracle.Pool.ID)
 	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
-		e := rbdWriteRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
-			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.SnapContext.Sequence != 0 || len(req.SnapContext.Snapshots) != 0 {
-			snapc := req.SnapContext
-			e.SnapContext = &snapc
-		}
-		if req.ModificationTime != (osd.Time{}) {
-			mtime := req.ModificationTime
-			e.ModificationTime = &mtime
-		}
-		for _, op := range req.Operations {
-			sum := sha256.Sum256(op.Data)
-			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
-				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if len(op.Data) <= 512 {
-				in.DataHex = hex.EncodeToString(op.Data)
-			} else if op.Code == osd.Call {
-				// The copy-up input's extent map and data length prefix.
-				in.DataHex = hex.EncodeToString(op.Data[:min(len(op.Data), 4+16*int(binary.LittleEndian.Uint32(op.Data))+4)])
-			}
-			if op.Code == osd.SetAllocHint {
-				hint := op.AllocHint
-				in.AllocHint = &hint
-			}
-			e.Inputs = append(e.Inputs, in)
-		}
-		for _, op := range reply.Operations {
-			sum := sha256.Sum256(op.Data)
-			o := rbdOperationEvidence{Code: uint16(op.Code), Result: op.Result, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]), Extents: op.SparseRead.Extents}
-			if len(op.Data) <= 512 {
-				o.DataHex = hex.EncodeToString(op.Data)
-			}
-			if op.Code == osd.Call {
-				o.ClassOutput = op.Class.OutputLength
-			}
-			if op.Code == osd.ListSnapshots {
-				list := op.Snapshots
-				o.Snapshots = &list
-			}
-			e.Operations = append(e.Operations, o)
-		}
-		if err != nil {
-			e.Error = err.Error()
-		}
+		e := rbdCloneRecord.writeEvidence(label, r, req, reply, err)
 		evidence.Requests = append(evidence.Requests, e)
-	}
-	// checkReply asserts request identity, the raw-hash PG echo and the epoch;
-	// a successful mutation also carries ONDISK and a user version.
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
-		t.Helper()
-		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
-			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
-			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
-		}
 	}
 	enoent := func(err error) bool {
 		var server *osd.Error
 		return errors.As(err, &server) && server.Code == -2
-	}
-	now := func() osd.Time {
-		t := time.Now()
-		return osd.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
 	}
 	results := func(reply osd.Reply) []int32 {
 		var codes []int32
@@ -1068,16 +934,16 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			ops = append(ops, osd.Operation{Code: osd.Call, Data: s.input, Class: osd.ClassInput{Class: s.class, Method: s.method, Mode: s.mode, MaxOutputBytes: 4096}})
 			write = write || s.mode == osd.CallWrite
 		}
-		req := request(r, ops...)
+		req := rbdRequest(r, ops...)
 		if write {
-			req.ModificationTime = now()
+			req.ModificationTime = rbdNow()
 		}
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err != nil {
 			t.Fatalf("Go CALL vector %s: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, write)
+		checkRBDReply(t, gid, r, reply, 0, write)
 		var outputs [][]byte
 		for i, got := range reply.Operations {
 			s := specs[i]
@@ -1090,14 +956,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		return outputs
 	}
-	// sameAsNative compares a Go input and raw output with one native
-	// librados exec of the same method on the same object.
-	sameAsNative := func(t *testing.T, action string, e nativeRBDWriteClassCall, object, class, method string, input, output []byte) {
-		t.Helper()
-		if e.Object != object || e.Class != class || e.Method != method || e.InputHex != hex.EncodeToString(input) || e.Code != 0 || e.OutputHex != hex.EncodeToString(output) {
-			t.Fatalf("Go CALL %s.%s differs from native librados exec (%s): native=%+v go_input=%x go_output=%x", class, method, action, e, input, output)
-		}
-	}
+
 	// sparseRead sends one SPARSE_READ alone (the product admits it only
 	// alone), at the head (snap 0) or at a read snapshot, as librbd does for
 	// whole-object reads of the clone, of the clone at a clone snapshot and
@@ -1108,18 +967,18 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		t.Helper()
 		r, o := route(t, object)
 		op := osd.Operation{Code: osd.SparseRead, Offset: offset, Length: length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 1 << 20}}
-		req := request(r, op)
+		req := rbdRequest(r, op)
 		req.ReadSnapshot = snap
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 			return cephosd.SparseReadResult{}, false
 		}
 		if err != nil {
 			t.Fatalf("%s read: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		got := reply.Operations[0]
 		if got.Result != 0 || got.Offset != offset || got.Length != uint64(len(got.SparseRead.Data)) || len(got.Data) != 8+16*len(got.SparseRead.Extents)+len(got.SparseRead.Data) {
 			t.Fatalf("%s SPARSE_READ echo or encoding differs: %+v", label, got.SparseRead.Extents)
@@ -1131,18 +990,18 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	objectState := func(t *testing.T, label, object string, snap uint64) ([]byte, bool) {
 		t.Helper()
 		r, o := route(t, object)
-		req := request(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
+		req := rbdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
 		req.ReadSnapshot = snap
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 			return nil, false
 		}
 		if err != nil {
 			t.Fatalf("%s STAT+READ: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		data := reply.Operations[1].Data
 		if len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(data)) {
 			t.Fatalf("%s stat size differs from the read length", label)
@@ -1152,21 +1011,21 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	listSnaps := func(t *testing.T, label, object string) (osd.SnapshotList, bool) {
 		t.Helper()
 		r, o := route(t, object)
-		req := request(r, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
+		req := rbdRequest(r, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if evidence.ListSnaps[label] == nil {
 			evidence.ListSnaps[label] = map[string]any{}
 		}
 		if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 			evidence.ListSnaps[label][object] = "ENOENT"
 			return osd.SnapshotList{}, false
 		}
 		if err != nil {
 			t.Fatalf("%s LIST_SNAPS: %v", label, err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		evidence.ListSnaps[label][object] = reply.Operations[0].Snapshots
 		return reply.Operations[0].Snapshots, true
 	}
@@ -1270,14 +1129,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	guardedWrite := func(t *testing.T, label string, number uint64, w cephosd.Extent, data []byte, snapc osd.SnapContext) (osd.Reply, error) {
 		t.Helper()
 		r, o := route(t, cloneNames[number])
-		req := request(r, osd.Operation{Code: osd.Stat}, allocHint, osd.Operation{Code: osd.Write, Offset: w.Offset, Length: w.Length, Data: data})
-		req.SnapContext, req.ModificationTime = snapc, now()
+		req := rbdRequest(r, osd.Operation{Code: osd.Stat}, allocHint, osd.Operation{Code: osd.Write, Offset: w.Offset, Length: w.Length, Data: data})
+		req.SnapContext, req.ModificationTime = snapc, rbdNow()
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err == nil {
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 		} else if enoent(err) {
-			checkReply(t, r, reply, -2, false)
+			checkRBDReply(t, gid, r, reply, -2, false)
 		}
 		return reply, err
 	}
@@ -1348,12 +1207,12 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		// send_v2_get_parent), each one compound read.
 		idObject := "rbd_id." + plan.Clone
 		id := calls(t, "clone_get_id", idObject, read("rbd", "get_id", nil))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[0], idObject, "rbd", "get_id", nil, id)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecID], idObject, "rbd", "get_id", nil, id)
 		if d := (&rbdDecoder{data: id}); d.str() != cloneID || d.done() != nil {
 			t.Fatal("rbd_id get_id differs from the native clone id", id)
 		}
 		prefix := calls(t, "clone_get_object_prefix", cloneHeader, read("rbd", "get_object_prefix", nil))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[9], cloneHeader, "rbd", "get_object_prefix", nil, prefix)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecPrefix], cloneHeader, "rbd", "get_object_prefix", nil, prefix)
 		if d := (&rbdDecoder{data: prefix}); d.str() != "rbd_data."+cloneID || d.done() != nil {
 			t.Fatal("clone object prefix differs", prefix)
 		}
@@ -1366,7 +1225,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			if method == "get_info" {
 				class = "lock"
 			}
-			sameAsNative(t, "setup", setup.CloneCalls[1+i], cloneHeader, class, method, mutableInputs[i], mutable[i])
+			checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecSize+i], cloneHeader, class, method, mutableInputs[i], mutable[i])
 		}
 		d := &rbdDecoder{data: mutable[0]}
 		if headOrder, size := d.u8(), d.u64(); d.done() != nil || int(headOrder) != order || size != plan.Size {
@@ -1389,8 +1248,8 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatal("clone header is locked", info, err)
 		}
 		parent := calls(t, "clone_parent", cloneHeader, read("rbd", "parent_get", nil), read("rbd", "parent_overlap_get", rbdLE64(rbdNoSnap)))
-		sameAsNative(t, "setup", setup.CloneCalls[6], cloneHeader, "rbd", "parent_get", nil, parent[0])
-		sameAsNative(t, "setup", setup.CloneCalls[7], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecParent], cloneHeader, "rbd", "parent_get", nil, parent[0])
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecOverlap], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
 		spec, err := decodeRBDParentSpec(parent[0])
 		if err != nil || spec != (rbdParentSpec{PoolID: oracle.Pool.ID, ImageID: parentID, SnapID: parentSnapID}) {
 			t.Fatal("parent_get differs from the native librbd parent spec", spec, err)
@@ -1401,19 +1260,19 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		evidence.ParentSpec, evidence.HeadOverlap = spec, headOverlap
 		legacy := calls(t, "clone_get_parent", cloneHeader, read("rbd", "get_parent", rbdLE64(rbdNoSnap)))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[8], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecLegacyParent], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
 		if got, err := decodeRBDLegacyParent(legacy); err != nil || got != (rbdLegacyParent{PoolID: spec.PoolID, ImageID: spec.ImageID, SnapID: spec.SnapID, Overlap: *headOverlap}) {
 			t.Fatal("legacy get_parent differs from parent_get", got, err)
 		}
 		opFeatures := calls(t, "clone_op_features", cloneHeader, read("rbd", "op_features_get", nil))[0]
-		sameAsNative(t, "setup", setup.CloneCalls[10], cloneHeader, "rbd", "op_features_get", nil, opFeatures)
+		checkRBDNativeCall(t, "setup", setup.CloneCalls[rbdCloneExecOpFeatures], cloneHeader, "rbd", "op_features_get", nil, opFeatures)
 		if d = (&rbdDecoder{data: opFeatures}); d.u64() != rbdOpFeatureCloneChild || d.done() != nil {
 			t.Fatal("clone op features differ", opFeatures)
 		}
 		// The parent: its id object names the spec's image id; the header at
 		// the parent snapshot gives the layout and the clone v2 child link.
 		pid := calls(t, "parent_get_id", "rbd_id."+plan.Parent, read("rbd", "get_id", nil))[0]
-		sameAsNative(t, "setup", setup.ParentCalls[0], "rbd_id."+plan.Parent, "rbd", "get_id", nil, pid)
+		checkRBDNativeCall(t, "setup", setup.ParentCalls[rbdParentExecID], "rbd_id."+plan.Parent, "rbd", "get_id", nil, pid)
 		if d = (&rbdDecoder{data: pid}); d.str() != spec.ImageID || d.done() != nil {
 			t.Fatal("parent id object differs from the parent spec", pid)
 		}
@@ -1425,7 +1284,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		out := calls(t, "parent_header", parentHeader, specs...)
 		for i, method := range parentMethods {
-			sameAsNative(t, "setup", setup.ParentCalls[1+i], parentHeader, "rbd", method, parentInputs[i], out[i])
+			checkRBDNativeCall(t, "setup", setup.ParentCalls[rbdParentExecPrefix+i], parentHeader, "rbd", method, parentInputs[i], out[i])
 		}
 		if d = (&rbdDecoder{data: out[0]}); d.str() != "rbd_data."+parentID || d.done() != nil {
 			t.Fatal("parent object prefix differs", out[0])
@@ -1478,22 +1337,22 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		small := cephosd.Extent{Offset: objectSize - 4*k, Length: 4 * k}
 		last := objects - 1
 		r, o := route(t, cloneNames[last])
-		req := request(r, osd.Operation{Code: osd.Read, Offset: small.Offset, Length: small.Length})
+		req := rbdRequest(r, osd.Operation{Code: osd.Read, Offset: small.Offset, Length: small.Length})
 		reply, err := o.Request(ctx, req)
 		record("small_read_clone", r, req, reply, err)
 		if !enoent(err) {
 			t.Fatal("never-written clone object read did not fail with ENOENT", err)
 		}
-		checkReply(t, r, reply, -2, false)
+		checkRBDReply(t, gid, r, reply, -2, false)
 		r, o = route(t, parentNames[last])
-		req = request(r, osd.Operation{Code: osd.Read, Offset: small.Offset, Length: small.Length})
+		req = rbdRequest(r, osd.Operation{Code: osd.Read, Offset: small.Offset, Length: small.Length})
 		req.ReadSnapshot = parentSnapID
 		reply, err = o.Request(ctx, req)
 		record("small_read_parent", r, req, reply, err)
 		if err != nil {
 			t.Fatal("parent snapshot read", err)
 		}
-		checkReply(t, r, reply, 0, false)
+		checkRBDReply(t, gid, r, reply, 0, false)
 		lo := last*objectSize + small.Offset
 		if !bytes.Equal(reply.Operations[0].Data, setupViews["clone_head"][lo:lo+small.Length]) || bytes.Equal(reply.Operations[0].Data, parentHead[lo:lo+small.Length]) {
 			t.Fatal("small parent read differs from the native clone extent")
@@ -1538,14 +1397,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		call := osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: "rbd", Method: "sparse_copyup", Mode: osd.CallWrite, MaxOutputBytes: 64}}
 		writeOp := osd.Operation{Code: osd.Write, Offset: w.Offset, Length: w.Length, Data: data}
 		if !full {
-			req := request(r, call, allocHint, writeOp)
-			req.SnapContext, req.ModificationTime = snapc, now()
+			req := rbdRequest(r, call, allocHint, writeOp)
+			req.SnapContext, req.ModificationTime = snapc, rbdNow()
 			reply, err := o.Request(ctx, req)
 			record(label+"_copyup_write", r, req, reply, err)
 			if err != nil {
 				t.Fatalf("%s: copy-up vector: %v", label, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			ev.CopyupResults, ev.UserVersion = results(reply), reply.UserVersion
 			got := reply.Operations
 			if len(got) != 3 || got[0].Result != 0 || got[0].Class.InputLength != uint32(len(input)) || got[0].Class.OutputLength != 0 || len(got[0].Data) != 0 ||
@@ -1553,26 +1412,26 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 				t.Fatalf("%s: copy-up vector per-op results differ: %+v", label, ev.CopyupResults)
 			}
 		} else {
-			req := request(r, call, allocHint)
-			req.ModificationTime = now()
+			req := rbdRequest(r, call, allocHint)
+			req.ModificationTime = rbdNow()
 			reply, err := o.Request(ctx, req)
 			record(label+"_copyup", r, req, reply, err)
 			if err != nil {
 				t.Fatalf("%s: copy-up under an empty SnapContext: %v", label, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			ev.CopyupResults = results(reply)
 			if got := reply.Operations; len(got) != 2 || got[0].Result != 0 || got[0].Class.InputLength != uint32(len(input)) || len(got[0].Data) != 0 || got[1].Result != 0 {
 				t.Fatalf("%s: copy-up per-op results differ: %+v", label, ev.CopyupResults)
 			}
-			req = request(r, writeOp)
-			req.SnapContext, req.ModificationTime = snapc, now()
+			req = rbdRequest(r, writeOp)
+			req.SnapContext, req.ModificationTime = snapc, rbdNow()
 			reply, err = o.Request(ctx, req)
 			record(label+"_write", r, req, reply, err)
 			if err != nil {
 				t.Fatalf("%s: write after the copy-up: %v", label, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			ev.WriteResults, ev.UserVersion = results(reply), reply.UserVersion
 			if reply.Operations[0].Result != 0 || reply.Operations[0].Length != w.Length {
 				t.Fatalf("%s: write per-op result differs: %+v", label, ev.WriteResults)
@@ -1681,14 +1540,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			{"sparse_copyup", rbdSparseCopyupInput([]cephosd.Extent{{Offset: 0, Length: objectSize}}, marker)},
 			{"copyup", marker},
 		} {
-			req := request(r, osd.Operation{Code: osd.Call, Data: form.input, Class: osd.ClassInput{Class: "rbd", Method: form.method, Mode: osd.CallWrite, MaxOutputBytes: 64}})
-			req.ModificationTime = now()
+			req := rbdRequest(r, osd.Operation{Code: osd.Call, Data: form.input, Class: osd.ClassInput{Class: "rbd", Method: form.method, Mode: osd.CallWrite, MaxOutputBytes: 64}})
+			req.ModificationTime = rbdNow()
 			reply, err := o.Request(ctx, req)
 			record("second_"+form.method, r, req, reply, err)
 			if err != nil {
 				t.Fatalf("second %s on the existing object: %v", form.method, err)
 			}
-			checkReply(t, r, reply, 0, true)
+			checkRBDReply(t, gid, r, reply, 0, true)
 			after, _ := objectState(t, "second_"+form.method+"_readback", cloneNames[number], 0)
 			noop := rbdNoopCopyupEvidence{Label: "second_" + form.method, Method: form.method, InputLength: len(form.input), Result: reply.Operations[0].Result,
 				UserVersionBefore: ev.UserVersion, UserVersionAfter: reply.UserVersion, ReplayVersion: reply.ReplayVersion, ObjectUnchanged: bytes.Equal(after, data), ReplyFlags: reply.Flags}
@@ -1808,7 +1667,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		mutableInputs := [][]byte{rbdLE64(rbdNoSnap), append(rbdLE64(rbdNoSnap), 0), rbdLE64(rbdNoSnap), nil, rbdLockGetInfoInput()}
 		mutable := calls(t, "snapshot_mutable_metadata", cloneHeader, read("rbd", "get_size", mutableInputs[0]), read("rbd", "get_features", mutableInputs[1]),
 			read("rbd", "get_flags", mutableInputs[2]), read("rbd", "get_snapcontext", nil), read("lock", "get_info", mutableInputs[4]))
-		sameAsNative(t, "snapshot", snapped.CloneCalls[4], cloneHeader, "rbd", "get_snapcontext", nil, mutable[3])
+		checkRBDNativeCall(t, "snapshot", snapped.CloneCalls[rbdCloneExecSnapContext], cloneHeader, "rbd", "get_snapcontext", nil, mutable[3])
 		var err error
 		if snapc, err = decodeRBDSnapContext(mutable[3]); err != nil || snapc.Sequence != snapID || !reflect.DeepEqual(snapc.Snapshots, []uint64{snapID}) || snapID <= parentSnapID {
 			t.Fatal("clone SnapContext after the snapshot differs", snapc, err)
@@ -1817,7 +1676,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		perSnapshot := calls(t, "clone_snapshot", cloneHeader, read("rbd", "snapshot_get", snapInputs), read("rbd", "parent_overlap_get", snapInputs),
 			read("rbd", "get_flags", snapInputs), read("rbd", "get_protection_status", snapInputs))
 		for i, method := range []string{"snapshot_get", "parent_overlap_get", "get_flags", "get_protection_status"} {
-			sameAsNative(t, "snapshot", snapped.CloneSnapshotCalls[i], cloneHeader, "rbd", method, snapInputs, perSnapshot[i])
+			checkRBDNativeCall(t, "snapshot", snapped.CloneSnapshotCalls[rbdCloneSnapExecSnapshot+i], cloneHeader, "rbd", method, snapInputs, perSnapshot[i])
 		}
 		info, err := decodeRBDSnapshotInfo(perSnapshot[0])
 		if err != nil || info.ID != snapID || info.Name != plan.CloneSnapshot || info.ImageSize != plan.Size || info.ChildCount != 0 {
@@ -1835,7 +1694,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatal("clone snapshot protection differs (unprotected expected)", perSnapshot[3])
 		}
 		legacy := calls(t, "clone_snapshot_get_parent", cloneHeader, read("rbd", "get_parent", snapInputs))[0]
-		sameAsNative(t, "snapshot", snapped.CloneSnapshotCalls[4], cloneHeader, "rbd", "get_parent", snapInputs, legacy)
+		checkRBDNativeCall(t, "snapshot", snapped.CloneSnapshotCalls[rbdCloneSnapExecLegacyParent], cloneHeader, "rbd", "get_parent", snapInputs, legacy)
 		if got, err := decodeRBDLegacyParent(legacy); err != nil || got != (rbdLegacyParent{PoolID: oracle.Pool.ID, ImageID: parentID, SnapID: parentSnapID, Overlap: plan.Size}) {
 			t.Fatal("legacy get_parent(snapshot) differs", got, err)
 		}
@@ -1898,8 +1757,8 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatal("native flatten parent state differs", flattened.CloneView.Parent, flattened.CloneView.Overlap, flattened.CloneSnapshotView.Parent, flattened.Children)
 		}
 		parent := calls(t, "flattened_parent", cloneHeader, read("rbd", "parent_get", nil), read("rbd", "parent_overlap_get", rbdLE64(rbdNoSnap)))
-		sameAsNative(t, "flatten", flattened.CloneCalls[6], cloneHeader, "rbd", "parent_get", nil, parent[0])
-		sameAsNative(t, "flatten", flattened.CloneCalls[7], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
+		checkRBDNativeCall(t, "flatten", flattened.CloneCalls[rbdCloneExecParent], cloneHeader, "rbd", "parent_get", nil, parent[0])
+		checkRBDNativeCall(t, "flatten", flattened.CloneCalls[rbdCloneExecOverlap], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(rbdNoSnap), parent[1])
 		spec, err := decodeRBDParentSpec(parent[0])
 		if err != nil || spec != evidence.ParentSpec {
 			t.Fatal("parent_get after the flatten differs", spec, err)
@@ -1910,14 +1769,14 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		evidence.FlattenedHeadOverlap = overlap
 		legacy := calls(t, "flattened_get_parent", cloneHeader, read("rbd", "get_parent", rbdLE64(rbdNoSnap)))[0]
-		sameAsNative(t, "flatten", flattened.CloneCalls[8], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
+		checkRBDNativeCall(t, "flatten", flattened.CloneCalls[rbdCloneExecLegacyParent], cloneHeader, "rbd", "get_parent", rbdLE64(rbdNoSnap), legacy)
 		got, err := decodeRBDLegacyParent(legacy)
 		if err != nil || got.ImageID != parentID || got.Overlap != 0 {
 			t.Fatal("legacy get_parent after the flatten differs", got, err)
 		}
 		evidence.FlattenedLegacyParent = &got
 		snapOverlap := calls(t, "flattened_snapshot_overlap", cloneHeader, read("rbd", "parent_overlap_get", rbdLE64(snapID)))[0]
-		sameAsNative(t, "flatten", flattened.CloneSnapshotCalls[1], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(snapID), snapOverlap)
+		checkRBDNativeCall(t, "flatten", flattened.CloneSnapshotCalls[rbdCloneSnapExecOverlap], cloneHeader, "rbd", "parent_overlap_get", rbdLE64(snapID), snapOverlap)
 		if o, err := decodeRBDOptionalU64(snapOverlap); err != nil || o == nil || *o != plan.Size {
 			t.Fatal("snapshot parent overlap after the flatten differs", o, err)
 		}

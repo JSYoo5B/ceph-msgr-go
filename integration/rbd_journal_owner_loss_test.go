@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"regexp"
 	"slices"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // TestCephRBDJournalOwnerLossIntegration loses the lock owner of a
@@ -568,8 +569,21 @@ func rbdJournalForcedBreakClaims(r *rbdJournalLostAppendRecord, stage string) []
 	held("observe-appended", appended)
 	unmoved("observe-appended", appended)
 	blocked("observe-appended", appended.Blocklist, false)
-	if g := r.Gate; g != nil && (g.Bound || g.Connections != 1) {
+	// The gate is never armed. It still counts the original append and,
+	// after the break, one more append of the same size on the fenced connection.
+	large := 1
+	if reached >= 1 {
+		large++
+	}
+	switch g := r.Gate; {
+	case g == nil:
+		fail("transmission: gate state missing")
+	case g.Error != "" || g.Decoded != (r.ConnectionMode == "crc") || g.Threshold != rbdJournalLostAppendThreshold:
+		fail("transmission: invalid gate observation: %s", text(g))
+	case g.Bound || g.Connections != 1 || g.Held != nil || g.BoundConnection != 0 || g.BoundWriteBytes != 0:
 		fail("transmission: the subject's requests did not stay on one unwithheld connection: gate %s", text(g))
+	case g.LargeWrites != large:
+		fail("transmission: counted %d large writes, want %d", g.LargeWrites, large)
 	}
 	if reached < 1 {
 		return problems
@@ -690,13 +704,10 @@ type rbdJournalForcedBreakSteps struct {
 // observation and the native takeover.
 func runRBDJournalForcedBreak(t *testing.T, s rbdJournalForcedBreakSteps) {
 	r, e, ol := s.record, s.entry, s.record.OwnerLoss
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	ctx := s.ctx
 
 	// The append, answered: the subject neither applies nor commits it.
-	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, classOp("journal", "append", osd.CallWrite, s.appendInput))
+	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, rbdJournalClassOp("journal", "append", osd.CallWrite, s.appendInput))
 	r.Outcome = &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "applied", Submission: reply.Submission, ReplyTransaction: reply.Transaction,
 		ReplyCode: reply.Code, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 	s.done("append")
@@ -751,10 +762,10 @@ func runRBDJournalForcedBreak(t *testing.T, s rbdJournalForcedBreakSteps) {
 	probeRoute := s.route(t, ol.Probe.ObjectName)
 	// journal.append input: the journal object's soft limit, as for the
 	// owned entry, then the entry bytes.
-	probe := s.request(probeRoute, classOp("journal", "append", osd.CallWrite, append(slices.Clone(s.appendInput[:8]), rbdJournalBL(probeBytes)...)))
+	probe := s.request(probeRoute, rbdJournalClassOp("journal", "append", osd.CallWrite, append(slices.Clone(s.appendInput[:8]), rbdJournalBL(probeBytes)...)))
 	probe.ModificationTime = s.now()
 	fence("journal_append_fenced", probeRoute, probe, func() (osd.Reply, error) { return s.conn.Request(ctx, probe) })
-	unlock := s.request(headerRoute, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
+	unlock := s.request(headerRoute, rbdJournalClassOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 	unlock.ModificationTime = s.now()
 	fence("lock_unlock_fenced", headerRoute, unlock, func() (osd.Reply, error) { return s.conn.Request(ctx, unlock) })
 	s.done("fenced")

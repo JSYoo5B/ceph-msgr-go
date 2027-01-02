@@ -9,9 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,6 +16,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 )
 
 // MON-role native vectors (testdata/mon-role-native-provenance.json).
@@ -371,21 +372,9 @@ type monRoleProvenance struct {
 	} `json:"fixtures"`
 }
 
-// MonRoleVectors loads testdata/mon-role-native-provenance.json. Regenerate
-// on a Linux amd64 Docker host: build this package's test binary for
-// linux/amd64 (CGO_ENABLED=0 go test -c -o <dir>/cephx.test ./internal/cephx),
-// put copies of tools/mon_role_native_encoder.{py,cc} and
-// tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} in a writable directory mounted at /tools, the binary
-// at /oracle and a cache or empty directory at /work:
+// MonRoleVectors loads testdata/mon-role-native-provenance.json. Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work -v <dir>:/oracle \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/mon_role_native_encoder.py --work /work \
-//	  --wrapper /tools/mon_role_native_encoder.cc --oracle /oracle/cephx.test
-//
-// The last JSON line of its output is the provenance file (stored
-// indented).
+//	python3 tools/native_vectors.py compare mon_role 20.2.4
 func monRoleVectors(t *testing.T) monRoleProvenance {
 	t.Helper()
 	var proof monRoleProvenance

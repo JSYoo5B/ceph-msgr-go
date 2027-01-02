@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -397,6 +398,9 @@ func TestRBDMirrorJournalStatusProjection(t *testing.T) {
 // sampleWindow starts its own clock, so neither a loaded host nor a delayed
 // first sample can fail it.
 func TestRBDMirrorSampleWindowTakesTheMinimum(t *testing.T) {
+	synctest.Test(t, testRBDMirrorSampleWindowTakesTheMinimum)
+}
+func testRBDMirrorSampleWindowTakesTheMinimum(t *testing.T) {
 	const window, every = 60 * time.Millisecond, 15 * time.Millisecond
 	var origin time.Time
 	var starts []time.Time

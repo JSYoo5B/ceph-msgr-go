@@ -7,11 +7,7 @@ Keep the final JSON line as the scrub native proof. No Go bytes are inputs.
 import argparse
 import json
 from pathlib import Path
-
-from native_builder import COMMIT, build_role, digest
-import struct
-
-HEADER = struct.Struct("<QQHHHIHQBHH")
+from native_builder import COMMIT, HEADER, build_role, digest
 
 
 def main():

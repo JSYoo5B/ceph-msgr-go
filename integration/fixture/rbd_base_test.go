@@ -387,11 +387,8 @@ func TestRBDBaseJournalIsOneShotAndCleanupIsCached(t *testing.T) {
 // The embedded driver must at least be valid Python where an interpreter is
 // available; the live acceptance runs it against native librbd.
 func TestRBDBaseNativeDriverParses(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-c", "import ast, sys; ast.parse(sys.stdin.read())")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import ast, sys; ast.parse(sys.stdin.read())")
 	cmd.Stdin = strings.NewReader(rbdBaseNativePython)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD driver is not valid Python", err, string(output))

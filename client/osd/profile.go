@@ -2,11 +2,12 @@ package osd
 
 import (
 	"fmt"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // Placement is selected by the caller from its applied map.
@@ -37,11 +38,11 @@ import (
 // the same way: the pinned native client sends such a read to a replica only
 // on a replicated pool (osdc/Objecter.cc _calc_target), while the OSD would
 // serve it on any shard that is not the primary, a path this client keeps
-// away from. The
-// object-hash profile sends no shard and the OSD maps the raw hash to the
-// primary shard itself; it names no placement, so the client cannot refuse
-// either shape there. The request-v9 profile refuses every erasure-coded
-// placement with cephosd.ErrOperation before submission.
+// away from. The object-hash profile sends no shard and the OSD maps the
+// raw hash to the primary shard itself. Without explicit placement, the
+// client cannot refuse either shape there. Both request v8 and v9 carry an explicit shard.
+// Zero is the first EC shard. The NO_SHARD byte (255) and every other
+// value above 127 are invalid for an erasure-coded placement.
 type Placement struct {
 	PG      PG
 	Primary int32
@@ -99,17 +100,17 @@ func cloneOSDPrimaryFirst(f *PrimaryFirst) *PrimaryFirst {
 	if f == nil {
 		return nil
 	}
-	copy := *f
-	return &copy
+	cloned := *f
+	return &cloned
 }
 
 func cloneOSDPlacement(p *Placement) *Placement {
 	if p == nil {
 		return nil
 	}
-	copy := *p
-	copy.PrimaryFirst = cloneOSDPrimaryFirst(p.PrimaryFirst)
-	return &copy
+	cloned := *p
+	cloned.PrimaryFirst = cloneOSDPrimaryFirst(p.PrimaryFirst)
+	return &cloned
 }
 
 func (o *Connection) validatePlacement(request Request) error {
@@ -121,10 +122,7 @@ func (o *Connection) validatePlacement(request Request) error {
 	}
 	p := request.Placement
 	if p != nil && !validShardPlacement(p.Erasure, p.Shard, p.PrimaryFirst) {
-		return fmt.Errorf("%w: a shard is meaningful only for erasure-coded placement", osdproto.ErrRequest)
-	}
-	if p != nil && p.Erasure && o.client.options.OSDProfile.RequestV9() {
-		return fmt.Errorf("%w: the request-v9 profile has no erasure-coded placement", cephosd.ErrOperation)
+		return fmt.Errorf("%w: invalid shard or primary-first placement", osdproto.ErrRequest)
 	}
 	if p != nil && p.Erasure && (request.BalanceReads || request.LocalizeReads) {
 		return fmt.Errorf("%w: BalanceReads and LocalizeReads are refused for an erasure-coded placement", cephosd.ErrOperation)
@@ -156,7 +154,7 @@ func (o *Connection) decodeObjectReply(m message.Message, owned bool) (osdproto.
 		return osdproto.Reply{}, fmt.Errorf("%w: unknown OSD profile", osdproto.ErrFeatures)
 	}
 	if profile.ReplyV8() {
-		if o.features&(1<<58) == 0 {
+		if o.features&(1<<ceph.FeatureNewOSDOpReplyEncoding) == 0 {
 			return osdproto.Reply{}, fmt.Errorf("%w: v8 replies require negotiated NEW_OSDOPREPLY_ENCODING", osdproto.ErrFeatures)
 		}
 		if !owned {

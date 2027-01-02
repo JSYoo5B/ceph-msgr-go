@@ -3,11 +3,11 @@ package presence
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"testing"
 
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )

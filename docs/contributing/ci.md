@@ -19,7 +19,7 @@ One script, `.github/scripts/tests.py`, does this in CI and on your machine:
 | Code checks | `code.yml` | Everything that needs no Docker, for every pull request. The vulnerability scan also runs weekly |
 | Tests | `tests.yml` | Native tests for every pull request, a weekly ARM64 sample, and any selection by hand |
 | CI command | `ci-command.yml`, `ci-command-run.yml` | Tests that a `/ci` comment names |
-| Periodic | `periodic.yml` | Three times a day, up to two hours of the tests and Ceph patches that ran least |
+| Periodic | `periodic.yml` | Three times a day, failed cases first and then the least tested cases |
 | Weekly | `weekly.yml` | Unit tests on macOS and Windows, Windows programs with a real cluster, and fuzzing |
 | Structural review, Benchmark comparison | `structural-*.yml`, `benchmark-*.yml` | Reports that block nothing |
 
@@ -34,7 +34,7 @@ To see what your branch would run, which file selected each case and what the pl
 python3 .github/scripts/tests.py list --changed origin/develop
 ```
 
-A pull request to `develop` uses the default release, the first of the
+Apart from [mixed cases](#mixed-releases), a pull request to `develop` uses the default release, the first of the
 [tested releases](#tested-releases). The changed paths decide:
 
 | Changed path | Tests |
@@ -92,7 +92,7 @@ per line:
 /ci drop osd                         stop requiring it
 ```
 
-- A selection is `smoke`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
+- A selection is `smoke`, `mixed`, `all`, an area (`mon`, `mgr`, `osd`, `mds`, `rbd`,
   `rgw`), a test name or a name pattern. Patterns also reach manual tests, such
   as the 60-minute soak runs. The name of a test that only runs with others
   chooses every cluster that runs it.
@@ -137,6 +137,44 @@ edited one: delete it and write a new comment.
 
 If GitHub fails while the comments or results are read, the status becomes an error,
 even if it had passed. It links to the run that failed: run its failed job again.
+
+## Mixed releases
+
+`/ci run mixed on 21.2.2` chooses all automatic mixed cases whose MONs
+run that patch. Use `python3 .github/scripts/tests.py list mixed --release 21.2.2`
+to see their names. A selection with no matching pair fails. The comment
+planner uses the base branch's script to read declarations on the pull
+request. Older planners see the single-release cases and ignore
+`//mixed:cluster` lines. They can run the ordinary cases of shared tests
+without scheduling a pair for the wrong MON patch. The `mixed` keyword
+needs a base branch that understands the pair declarations.
+
+A change to a declaring file or a test in its shared `run=` adds the
+affected mixed cases beyond smoke. A fixture change adds all automatic
+pairs. Periodic samples them under their full case names. A pull request
+to `main` runs all automatic pairs and release evidence requires their job
+titles. The runner pulls both pins. Automatic cases follow the full CI
+patch of each family. Manual cases keep their declared patches.
+
+The table gives job counts from the release plan and elapsed times from
+a Linux amd64 run with cached images. Times include cluster setup and
+teardown and sum the cases in a job. The release plan can run jobs in
+parallel. The timings below used Squid 19.2.8 before the addition of
+`TestCephOSDEnforceSnapContextIntegration` to the mixed OSD client cases.
+Use `tests.py list mixed` with `--release` to see the current patches.
+
+| MON or source | Other build | Jobs | Measured time per job |
+| --- | --- | ---: | --- |
+| 21.2.2 | 19.2.8 peers | 4 | Control 94 s, OSD about 100 s, MDS 134 s, RBD 127 s |
+| 19.2.8 | 17.2.8 peers | 4 | Control 84 s, OSD about 80 s, MDS 121 s, RBD 121 s |
+| 21.2.2 | 20.2.6 peers | 4 | OSD 459 s, MGR 148 s, MDS 288 s, MON 162 s |
+| 19.2.8 | 20.2.6 mirror site | 1 | 486 s |
+| 20.2.6 | 19.2.8 gateway | 1 | 57 s |
+
+For the upgrade, use `python3 .github/scripts/tests.py run TestCephRollingUpgradeIntegration --release 17.2.8`
+or select source 19.2.8 for the upgrade to 21.2.2. To reverse the mirror,
+list `TestCephRBDMirrorPathRecoveryIntegration` on 20.2.6 and pass the full
+quoted case name to `run` with the same `--release`.
 
 ## Reading a failing run
 
@@ -185,76 +223,157 @@ early for it, such as `without TestX, which needs Ceph 20`.
 Run a failed job again only to learn whether the failure repeats. A test that
 passes on the second attempt is flaky and needs an issue.
 
-Each job saves an artifact with its own name, such as
-`20.2.6 osd role (crc)`, for 14 days. It holds `results.json` with the result and
+Each job saves an artifact such as `attempt-1-20.2.6 osd role (crc)` for
+14 days. A retry writes a new artifact and preserves the first attempt. It holds `results.json` with the result and
 time of every case, and one directory per case with the logs and observations
-that the fixture kept.
+that the fixture kept. Before a job can pass, it downloads its own upload by
+artifact ID and checks the job details, finish time and a timed pass for
+every planned case. A failed upload leaves the job failed even when the
+tests passed. If finalization failed, look in the job log for that attempt.
+A retry cannot recover an artifact that was never finalized.
+
+If the log says the artifact was successfully finalized but the readback
+cannot find its ID, the artifact list may be behind. The downloader can
+miss the ID in the initial list or in a second lookup after creating the
+destination. If no file arrived, the job retries the same ID after two
+seconds and then after eight more seconds. A third failure fails the job.
+The job downloads the ZIP intact. A partial file, a digest mismatch, a
+damaged ZIP or an invalid result fails the job without another read.
+Use the ID in the upload log to check the archive separately.
 
 ## Tested releases
 
-CI tests the [first supported patch](../../SPEC.md#reference-and-release-admission) of
-every release: Umbrella 21.2.2, Tentacle 20.2.4, Squid 19.2.8, Reef 18.2.7 and Quincy
-17.2.8.
+The [support policy](../../SPEC.md#reference-and-release-admission) sets
+the first supported patch. CI chooses representatives on either side of
+a change to a wire format or authentication rule. Patches without a
+relevant change are covered by comparison with their neighbor. Only a
+run on the exact image provides runtime evidence.
 
-| Release | Areas |
-| --- | --- |
-| Tentacle 20.2.6, the default and the reference of [SPEC.md](../../SPEC.md#reference-and-release-admission) | All |
-| Tentacle 20.2.4 | All |
-| Umbrella 21.2.2 | All |
-| Squid 19.2.8 | All, without the tests that start with Tentacle, such as those of the daemon roles and of optimized erasure-coded pools |
-| Reef 18.2.7 | All but `rgw`, without the tests that start with Squid or Tentacle, such as those with v9 requests. All `rgw` tests start with Squid |
-| Quincy 17.2.8 | All but `rgw`, without the tests that start with Reef, Squid or Tentacle |
+| Supported family | Roles | First supported | Full release check | Advisory client probe |
+| --- | --- | --- | --- | --- |
+| Tentacle | Client and daemon | 20.2.4 | 20.2.6 (default) | 20.2.3 |
+| Umbrella | Client and daemon | 21.2.2 | 21.2.2 | None |
+| Squid | Client | 19.2.8 | 19.2.9 | 19.2.2 |
+| Reef | Client | 18.2.7 | 18.2.8 | 18.2.2 |
+| Quincy | Client | 17.2.8 | 17.2.8 | 17.2.6 |
 
-On a release that does not run every area, `all` and `smoke` mean their tests in its
-areas, and a selection that names another area or test is refused. So is a pattern that
-reaches one. `RELEASES` in `.github/scripts/tests.py` holds this table. Each area runs every
-cluster that its tests declare, except those that start with a later release.
-`tests.py list rbd --release 19.2.8` shows what is left.
+For each line the probe precedes the first change below. The full run
+covers the newer side, without a separate run for each intermediate form.
 
-Reef and Quincy use AES for both keys and service tickets.
+- Quincy 17.2.7 and 17.2.8 change the client MgrMap (11 to 12 to 13)
+  and CephFS request head (2 then 3, sent by clients to the MDS).
+- Reef 18.2.4 changes the client MDSMap extension (17 to 18),
+  MClientSession (5 to 7) and MgrMap (12 to 13). Clients read MgrMap 14
+  from 18.2.8.
+- Squid changes client MgrMap in 19.2.3 (13 to 14) and MonMap in 19.2.6
+  (9 to 10). The 19.2.9 service ticket checks and MOSDECSubOpRead 4/1
+  affect daemon receivers. Squid runs clients only.
+- Tentacle 20.2.4 changes MonMap (9 to 10) and CephX for clients and
+  daemons. Service ticket checks change on the daemon side in 20.2.5.
+  The first patch retains its earlier evidence and vectors. The full
+  run on 20.2.6 exercises the newer checks.
+- Umbrella has no earlier client wire boundary in the comparison through 21.2.2.
 
-On Reef and Quincy, `smoke` runs the smoke tests of `mon`, `mgr`, `osd` and `mds`. The
-MDS of these releases knows fewer CephFS features, so some tests leave out a step
-there. They ask the MON of the cluster which features exist.
+Earlier runs and comparison with the newer side support the Reef and
+Squid floors. Keep producer commits and images in `releases` in
+`tools/ceph_releases.json`. In `integration/fixture/ci_patches.json`, the `ci`
+entries override them for full runs and `probes` names the earlier images.
+Every full run takes all automatic cases applicable to that family.
+Quincy and Reef have AES only and no RGW case. Daemon roles and optimized
+erasure-coded pools start with Tentacle.
 
 ### Later patches
 
-A patch that Ceph publishes after a tested one can be chosen without a change of this
-repository, in a `/ci` command, in the workflow Tests and on your machine. It runs the
-areas of the last tested patch before it. The tags in the Ceph registry tell which
-patches exist, and the fixture checks that the image has the version of its tag.
-`all` does not include these patches, so a release pull request does not wait for them.
+Compare a new stable tag with its neighbor before changing either list.
+Check message and map versions, feature negotiation and the behavior of
+CephX and Messenger even when versions are unchanged. Record the tags,
+paths, affected readers and decision in the comparison issue or pull
+request, including when no change is needed. Add or replace a representative
+only for a relevant change. Verify the new image against the tag.
 
-A patch that the registry does not have is refused. If the registry cannot be read, the
-answer says so, and only the tested releases can be chosen until it can.
+A supported patch outside the full list can still be named explicitly.
+The fixture checks the version of an unpinned image against its tag.
+The first supported and full patches are known locally. Other selections
+need a published tag and fail if the registry cannot confirm it.
+`--release all` and `/ci ... on all` expand only the full column.
 
 ### Earlier patches
 
-A patch before the first supported one of its release is refused. The library may work
-there, but no test covers it, and some tests fail for reasons of their own: they expect
-what Ceph added to the release in a later patch.
+Only release checks, their manual rehearsal and Periodic automatically
+probe the four unsupported images. `python3 .github/scripts/tests.py probes`
+prints the jobs. Each uses AES for client dial, map progress, replicated v8 reads
+and writes with native readback, and a CephFS session. To reproduce a job,
+pass its JSON entry to `tests.py job`. A failed probe needs an issue and
+does not block publication. Separate fixture startup errors from product
+failures. A probe cannot establish support or a mixed cluster result.
 
-The native tests also need Python 3.9 or later and `ceph-dencoder` in the Ceph image.
+Some native oracles need Python 3.9 or later or `ceph-dencoder` in the Ceph image.
+The 17.2.6 and 18.2.2 probes must start with Python 3.6. They expect
+MgrMap versions 11 and 12 respectively. On 17.2.6 the MDS cannot filter
+sessions by auth name. Check the client's GlobalID before OPEN, while
+open and after confirmed CLOSE. This observation does not authorize
+evictions or other session mutations.
 The image of 17.2.8 has Python 3.9 but lacks `ceph-dencoder`, so a test that decodes
 stored structures or encodes maps with it cannot run there. The tests in `mon`, `mgr`,
 `osd` and `rbd` that need it start with Reef, or leave out that comparison on Quincy.
-No `mds` test needs it. The other first patches that CI tests and the later ones
+No `mds` test needs it. The other full patches and the later ones
 published so far have both. The images of 18.2.0 to 18.2.4 and 19.2.0 lack
 `ceph-dencoder` too, and those of 18.2.0 to 18.2.2 have Python 3.6.
 
+## Native vector comparisons
+
+When a pull request changes an encoder, run **Native vectors** on its
+branch with the suite and producer from a `compare` row of
+`python3 tools/native_vectors.py list`. The same
+[command](testing.md#native-vectors) works locally. On Wednesdays the
+workflow rotates through the declared pairs, one per week. A missing pair
+fails before compilation. A byte mismatch names the first differing segment,
+offset, lengths and bytes.
+
+Cold Linux amd64 Docker builds took 7 min 47 s for allocation hints (20.2.4),
+7 min 50 s for v8 requests (17.2.8), 9 min 24 s for the OSD role (20.2.4)
+and 12 min 9 s for IgnoreCache (20.2.6). A cold MON role run (20.2.4) on
+12 cores took 20 min 19 s just to reach the verifier. The compilation step
+includes the Boost download and has a 30-minute timeout. The 35-minute job
+limit also covers package installation, configuration and the comparison.
+
+Weekly also runs `python3 tools/ceph_diff.py --weekly` and writes the
+comparison of the newest supported stable tag with Ceph main and the
+latest patches of earlier supported lines to its job summary. It reads source
+files without building Ceph. Neither workflow gates pull requests.
+
 ## Periodic runs
 
-Periodic runs three times a day, each time one job for each tested release and each later
-patch, one after another, so it uses one runner at a time. If the registry cannot be
-read, a warning says so and the later patches wait for the next run.
+Three times a day Periodic plans up to six sequential jobs on one
+runner, each on a different patch from the same two columns as the
+release check. A newly published tag never enters the rotation on its own.
 
-It covers every automatic case in the areas of the release. That is far more than a day
-allows, so each job takes the cases with the fewest runs on its patch, then those with
-the fewest runs anywhere, until 20 minutes of tests are planned. The remaining ties are
-broken by a shuffle that depends on the date.
-
-New patches and tests have run zero times, so they come first by themselves. With more
-than six patches, the six with the fewest runs per case get the jobs of a run.
+Patches with failed cases come first, then those with the fewest runs
+per case. Within a patch, retry failures first until they pass, then
+prefer the fewest runs on this patch and across patches. The date
+breaks ties by a repeatable shuffle. The first case always fits, even
+a long suite. Fill the remaining 20-minute budget with cases that fit,
+using the longest observed time per case, four minutes for an unknown
+case and 20 for an unknown suite. The report shows the age of the
+oldest recorded run per patch and flags cases that have never run.
+Record reads retained results from every attempt of the same workflow run.
+It compares the plan with the run's jobs across all attempts. A reused job
+keeps its start and end times, so its first appearance identifies the upload.
+If Plan runs again and chooses different cases, Record still counts complete
+earlier reports. It checks each earlier rotation against its own case list,
+including the peer patches in the job name.
+Record also lists the run's artifacts independently of the download. Each
+unrecorded upload must have a nonempty download directory. An interrupted
+job can upload diagnostics before it writes `results.json`. Those diagnostics
+stay available but add no observation when a later execution supplies the
+report. A missing download, an invalid report from any unrecorded attempt
+or a missing report for a planned job's latest execution leaves the ledger
+and checkpoint unchanged.
+A recorded failure is a valid observation and keeps its retry priority.
+Record commits the last native attempt counted for that run in `attempts.json`
+alongside the ledger. Retrying Record alone recovers unpublished results.
+A partial native rerun adds only new observations. A late result increments
+the count and preserves any more recent outcome and date.
 
 The branch `scenario-history` holds the counts in `periodic.json` and
 [the same numbers as a table](https://github.com/JSYoo5B/ceph-msgr-go/blob/scenario-history/README.md).
@@ -264,25 +383,29 @@ none.
 ## Release pull requests
 
 A pull request to `main` or `support/*` runs every automatic test on every
-tested release in its areas. Its required check is `Release tests` instead
+full patch, plus the separate advisory probes. Its required check is `Release tests` instead
 of `Integration tests`, so the smaller run of a pull request to `develop` with the
 same commit cannot satisfy it.
 
 GitHub accepts 256 jobs in one matrix. Each release is a matrix of its own, and so is
 each selection of a `/ci` comment (`native-jobs.yml`), so even this run or
-`/ci require all on all` has the same short jobs. All of them together take up to 32
-runners at a time, which each release shares by its number of jobs. That decides how
+`/ci require all on all` has the same short jobs. A release pull request shares up to 32
+runners among the full patches in proportion to their job counts. That decides how
 long the whole takes.
 
-The matrices get only the names of the jobs. The artifact `Plan` of the run has their
-cases, because GitHub limits the outputs of a job to 1 MB. A `/ci` comment that needs
-more jobs than one run can have is refused.
+GitHub limits job outputs to 1 MB. Matrices carry job names and runners.
+The `Plan-attempt-N` artifact holds the cases. Jobs use its artifact ID
+even on a partial rerun. A `/ci` comment that needs more jobs than one
+run can have is refused.
 
 After the merge nothing runs again. `git_flow.py evidence` proves that this pull
 request tested the tree of the merge, with every job of every release (see
 [Check the evidence](releasing.md#check-the-evidence)).
 
-To rehearse, run the workflow Tests by hand with `all` and release `all`.
+On a work branch, run Tests by hand with `all` on 21.2.2. Rehearse
+the release plan with `all` and release `all` on the same commit. Record
+the start and end times, elapsed time including queueing, attempts,
+failed jobs and issue links. A dispatch alone supplies no result.
 Manual and scheduled runs report `Selected tests`. Code checks prefixes the
 names of jobs that run on these events with `Extra`. A skipped job may show
 its unexpanded name. On documentation-only pull requests, Race detector, Lint
@@ -319,8 +442,10 @@ catches new advisories without a source change.
 - No workflow has a `push` trigger or starts when a pull request is merged.
 - No workflow uses `pull_request_target`. `ci-command.yml` learns of a new commit
   from the start of Code checks.
-- Only Periodic saves the Go caches and the C++ clients, from the default branch.
-  Every other job restores them.
+- Only Periodic saves the Go module and build caches and the C++ clients, from the default branch.
+  Every other job restores them. Weekly saves the generated Go fuzz corpus
+  separately on the default branch. Its next run restores that corpus before
+  running each registered target for 30 seconds.
 - `ci-command.yml` and the two workflows that comment reports hold write
   permissions and run only code of the default branch. The single job that runs
   the pull request has a read-only token and `cache-mode: read`.
@@ -331,8 +456,12 @@ catches new advisories without a source change.
 - The names of the required checks exist. `git_flow.py verify` compares the branch
   rules with the same names.
 
-`RUNNERS` in `tests.py` is how many of the account's runners one run of native tests takes.
-Every group of its jobs gets a share, the `max-parallel` of `native-jobs.yml`.
+Manual Tests and `/ci` have separate repository-wide queues. Each
+admits one group at a time with up to 12 native jobs. The 24 slots
+together leave room for automatic checks within the 32-runner budget.
+Advisory probes share one additional slot. Pull request matrices keep
+their own shares and cancel superseded runs. These limits apply to
+native jobs here. Other workflows and repositories can still cause waits.
 
 A change to `ci-command.yml` or `ci_command.py` takes effect after it reaches the
 default branch, because GitHub reads comment workflows from there.

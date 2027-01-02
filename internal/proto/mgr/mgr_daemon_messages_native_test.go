@@ -36,17 +36,11 @@ type mgrMessageVector struct {
 // 7f793731f1b39eb4f465e960113d2363c311b964) objects through the canonical
 // Message::encode, each checked by a separate native decoder, MPGStats also
 // dumped by its native formatter, and two truncated fronts the native
-// decoder refused. Regenerate on a Linux amd64 Docker host with copies of
-// tools/mgr_messages_native_encoder.{py,cc} and
-// tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} in a writable directory mounted at /tools and an empty
-// /work:
+// decoder refused. Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  /tools/mgr_messages_native_encoder.py --work /work --wrapper /tools/mgr_messages_native_encoder.cc
+//	python3 tools/native_vectors.py compare mgr_messages 20.2.4
 //
-// The last JSON line of its output is the provenance file. Headers are an
+// Headers are an
 // offline MessageFrame projection (sequence 1, ACK 3, default priority), not
 // a ProtocolV2 capture.
 func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
@@ -74,7 +68,7 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 	}
 	// Only the collector changed since these messages were generated.
 	driver := filepath.Join("..", "..", "..", "tools", "mgr_messages_native_encoder.py")
-	if prototest.CurrentEncoderDigest(t, driver) != proof.Driver {
+	if prototest.EncoderDigest(t, driver) != proof.Driver {
 		t.Fatal("producer differs from retained proof", driver)
 	}
 	producers := map[string]string{"mgr_messages_native_encoder.cc": proof.Wrapper}
@@ -179,7 +173,7 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 		if name == "report-populated" {
 			schema = MgrCounterSchema{}
 		}
-		values, err := schema.Apply(r)
+		values, err := schema.Apply(r, 1<<20)
 		if err != nil || len(values) != len(fields.Values) {
 			t.Fatal(name, "packed counters", values, err)
 		}

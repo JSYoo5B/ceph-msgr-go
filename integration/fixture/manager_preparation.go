@@ -97,131 +97,39 @@ func prepareManagerFailoverWithBackend(parent context.Context, owned []string, b
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	names := map[string]bool{owned[0]: true, owned[1]: true}
-	type refusalState struct {
-		first           managerRefusal
-		observedPresent bool
-		stale           bool // The MONs refused the registered GID itself.
-		restarted       bool
-		gids            map[uint64]bool
-	}
-	refused := make(map[string]*refusalState)
-	retained := make(map[string]string)
+	tracker := managerRefusals{backend: backend, refused: map[string]*managerRefusalState{}, retained: map[string]string{}}
 	wait := backend.wait
 	if wait == nil {
-		wait = func(call context.Context) error {
-			timer := time.NewTimer(250 * time.Millisecond)
-			defer timer.Stop()
-			select {
-			case <-call.Done():
-				return call.Err()
-			case <-timer.C:
-				return nil
-			}
-		}
+		wait = func(call context.Context) error { return sleepContext(call, 250*time.Millisecond) }
 	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("native MGR preparation never restored unrefused active and standby: %w", err)
 		}
-		// A grace-retained map entry is not a live MonClient health observation.
-		// Read latest-process refusals before considering membership ready.
-		refusals := make(map[string]managerRefusal)
-		for _, name := range owned {
-			refusal, err := backend.rejection(ctx, name)
-			if err != nil {
-				return err
-			}
-			if refusal.Line == "" && len(refusal.Refused) != 0 || slices.Contains(refusal.Refused, 0) {
-				return fmt.Errorf("invalid native refusal attribution for mgr.%s", name)
-			}
-			refusals[name] = refusal
+
+		refusals, err := backend.readManagerRefusals(ctx, owned)
+		if err != nil {
+			return fmt.Errorf("read manager refusals: %w", err)
 		}
 		state, err := backend.observe(ctx)
 		if err != nil {
-			return err
+			return fmt.Errorf("observe manager membership: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return fmt.Errorf("observe manager membership: %w", err)
 		}
 		identities, err := managerPreparationIdentities(state, names)
 		if err != nil {
-			return err
+			return fmt.Errorf("observe manager membership: %w", err)
 		}
 		blocked := false
+
 		for _, name := range owned {
-			gid := identities[name]
-			refusal := refusals[name]
-			line := refusal.Line
-			entry := refused[name]
-			record := func(evidence managerRefusal, action string) error {
-				return backend.record(managerPreparationReceipt{
-					ObservedAt: time.Now().UTC(), Daemon: "mgr." + name, NativeRejection: evidence.Line,
-					RefusedGlobalIDs: evidence.Refused, Registered: gid != 0, GID: gid,
-					Action: action, ManagerStatus: state,
-				})
+			pending, err := tracker.reconcile(ctx, name, identities[name], refusals[name], state)
+			if err != nil {
+				return fmt.Errorf("reconcile mgr.%s: %w", name, err)
 			}
-			if line == "" {
-				// A clean respawn with an old map GID cannot claim restoration.
-				blocked = blocked || entry != nil && (gid == 0 || entry.gids[gid])
-				continue
-			}
-			registeredRefused := slices.Contains(refusal.Refused, gid)
-			// CephxServiceHandler.cc:111-143 names the global_id whose reclaim
-			// a MON refused. When every refused ID belongs to another MonClient
-			// of this process, the registered beacon client was not refused.
-			// Unattributed (empty) evidence never takes this branch, and neither
-			// does a slot already proven stale or a daemon already restarted.
-			if gid != 0 && len(refusal.Refused) != 0 && !registeredRefused && (entry == nil || !entry.stale && !entry.restarted) {
-				if key := fmt.Sprint(line, refusal.Refused); retained[name] != key {
-					retained[name] = key
-					if err := record(refusal, managerActionOtherClient); err != nil {
-						return err
-					}
-				}
-				continue
-			}
-			if entry == nil {
-				entry = &refusalState{first: refusal, observedPresent: gid != 0, gids: make(map[uint64]bool)}
-				refused[name] = entry
-				action := managerActionRegisteredRefusal
-				if gid == 0 {
-					action = managerActionRestoreMissing
-				}
-				if err := record(refusal, action); err != nil {
-					return err
-				}
-			}
-			entry.stale = entry.stale || registeredRefused
-			if gid != 0 {
-				entry.gids[gid] = true
-			}
-			// A registered GID the MONs refused, or a refusal they did not
-			// attribute, cannot satisfy readiness. A new GID in a process still
-			// carrying such a -13 cannot claim it either.
-			blocked = true
-			if gid != 0 || entry.restarted {
-				continue
-			}
-			// MgrMonitor.cc:747-798 retains registrations until beacon expiry.
-			// Actual map absence, rather than a fixed grace sleep, is the barrier.
-			if entry.observedPresent {
-				if err := record(entry.first, managerActionRestoreMissing); err != nil {
-					return err
-				}
-			}
-			entry.restarted = true // Never replay a failed or uncertain Stop/Start.
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := backend.stop(ctx, name); err != nil {
-				return fmt.Errorf("stop refused native mgr.%s: %w", name, err)
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := backend.start(ctx, name); err != nil {
-				return fmt.Errorf("start refused native mgr.%s: %w", name, err)
-			}
+			blocked = blocked || pending
 		}
 		if !blocked && managerFailoverReady(state, names) {
 			return nil
@@ -230,4 +138,114 @@ func prepareManagerFailoverWithBackend(parent context.Context, owned []string, b
 			return fmt.Errorf("native MGR preparation never restored unrefused active and standby: %w", err)
 		}
 	}
+}
+
+func (backend managerPreparationBackend) readManagerRefusals(ctx context.Context, owned []string) (map[string]managerRefusal, error) {
+	// A grace-retained map entry is not a live MonClient health observation.
+	// Read latest-process refusals before considering membership ready.
+	refusals := make(map[string]managerRefusal)
+	for _, name := range owned {
+		refusal, err := backend.rejection(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if refusal.Line == "" && len(refusal.Refused) != 0 || slices.Contains(refusal.Refused, 0) {
+			return nil, fmt.Errorf("invalid native refusal attribution for mgr.%s", name)
+		}
+		refusals[name] = refusal
+	}
+
+	return refusals, nil
+}
+
+type managerRefusals struct {
+	backend  managerPreparationBackend
+	refused  map[string]*managerRefusalState
+	retained map[string]string
+}
+type managerRefusalState struct {
+	first           managerRefusal
+	observedPresent bool
+	stale           bool // The MONs refused the registered GID itself.
+	restarted       bool
+	gids            map[uint64]bool
+}
+
+func (t managerRefusals) reconcile(ctx context.Context, name string, gid uint64, refusal managerRefusal, state ceph.ManagerStatus) (bool, error) {
+	backend, refused, retained := t.backend, t.refused, t.retained
+	line := refusal.Line
+	entry := refused[name]
+	record := func(evidence managerRefusal, action string) error {
+		return backend.record(managerPreparationReceipt{
+			ObservedAt: time.Now().UTC(), Daemon: "mgr." + name, NativeRejection: evidence.Line,
+			RefusedGlobalIDs: evidence.Refused, Registered: gid != 0, GID: gid,
+			Action: action, ManagerStatus: state,
+		})
+	}
+	if line == "" {
+		// A clean respawn with an old map GID cannot claim restoration.
+		return entry != nil && (gid == 0 || entry.gids[gid]), nil
+	}
+	registeredRefused := slices.Contains(refusal.Refused, gid)
+	// CephxServiceHandler.cc:111-143 names the global_id whose reclaim
+	// a MON refused. When every refused ID belongs to another MonClient
+	// of this process, the registered beacon client was not refused.
+	// Unattributed (empty) evidence never takes this branch, and neither
+	// does a slot already proven stale or a daemon already restarted.
+	if gid != 0 && len(refusal.Refused) != 0 && !registeredRefused && (entry == nil || !entry.stale && !entry.restarted) {
+		if key := fmt.Sprint(line, refusal.Refused); retained[name] != key {
+			retained[name] = key
+			if err := record(refusal, managerActionOtherClient); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	}
+	if entry == nil {
+		entry = &managerRefusalState{first: refusal, observedPresent: gid != 0, gids: make(map[uint64]bool)}
+		refused[name] = entry
+		action := managerActionRegisteredRefusal
+		if gid == 0 {
+			action = managerActionRestoreMissing
+		}
+		if err := record(refusal, action); err != nil {
+			return false, err
+		}
+	}
+	entry.stale = entry.stale || registeredRefused
+	if gid != 0 {
+		entry.gids[gid] = true
+	}
+	// A registered GID the MONs refused, or a refusal they did not
+	// attribute, cannot satisfy readiness. A new GID in a process still
+	// carrying such a -13 cannot claim it either.
+	if gid != 0 || entry.restarted {
+		return true, nil
+	}
+	// MgrMonitor.cc:747-798 retains registrations until beacon expiry.
+	// Actual map absence, rather than a fixed grace sleep, is the barrier.
+	if entry.observedPresent {
+		if err := record(entry.first, managerActionRestoreMissing); err != nil {
+			return true, err
+		}
+	}
+	entry.restarted = true // Never replay a failed or uncertain Stop/Start.
+
+	return true, backend.restartRefusedManager(ctx, name)
+}
+
+func (backend managerPreparationBackend) restartRefusedManager(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := backend.stop(ctx, name); err != nil {
+		return fmt.Errorf("stop refused native mgr.%s: %w", name, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := backend.start(ctx, name); err != nil {
+		return fmt.Errorf("start refused native mgr.%s: %w", name, err)
+	}
+	return nil
 }

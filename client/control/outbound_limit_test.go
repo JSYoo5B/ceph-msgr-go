@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -24,6 +24,9 @@ func publicLimitCalls(c *Client) []publicLimitCall {
 		{"MgrCommand", c.MgrCommand},
 		{"MonTell", c.MonTell},
 		{"MgrTell", c.MgrTell},
+		{"MgrTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
+			return c.MgrTellTo(ctx, "a", command)
+		}},
 		{"MonTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, "b", command)
 		}},
@@ -80,7 +83,8 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 				t.Run(command.name, func(t *testing.T) {
 					operation, cancel := context.WithCancel(f.ctx)
 					defer cancel()
-					waiter := &tellWaitingContext{Context: operation, waiting: make(chan struct{})}
+					waiterReady := make(chan struct{}, 1)
+					waiter := clienttest.ObserveWait(operation, waiterReady)
 					finished := make(chan publicLimitResult, 1)
 					go func() {
 						result, err := route.call(waiter, command.command)
@@ -92,14 +96,14 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 						if !errors.Is(outcome.err, wire.ErrLimit) {
 							t.Fatal("outbound limit lost its original wire cause", outcome.err)
 						}
-					case <-waiter.waiting:
+					case <-waiterReady:
 						cancel()
 						t.Fatal("oversized command entered the occupied-slot select")
 					case <-f.ctx.Done():
 						t.Fatal("size refusal did not finish", f.ctx.Err())
 					}
 					select {
-					case <-waiter.waiting:
+					case <-waiterReady:
 						t.Fatal("size refusal evaluated the admission wait context")
 					default:
 					}

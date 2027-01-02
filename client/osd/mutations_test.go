@@ -3,12 +3,13 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
@@ -42,12 +43,12 @@ func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 
 func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	ctx, cancel := context.WithCancel(context.Background())
+	peer := nextOSDPeer(t, peers)
+	ctx, cancel := context.WithCancel(osdTestContext(t))
 	type result struct {
 		reply Reply
 		err   error
@@ -59,7 +60,7 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	go func() { reply, err := o.Request(ctx, r); finished <- result{reply, err} }()
 	m := peer.next(t)
 	cancel()
-	got := <-finished
+	got := clienttest.Receive(t, finished)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != m.Transaction || got.reply.Submission.GlobalID != 42 || got.reply.Submission.ClientIncarnation != 9 || got.reply.Submission.MapEpoch != 5 || got.reply.Submission.Attempt != 0 || got.reply.Transaction != 0 || len(got.reply.RawFront) != 0 {
 		t.Fatalf("submission identity/reply distinction lost: %+v %v", got.reply, got.err)
@@ -70,11 +71,11 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 
 func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	r := osdTestRequest()
 	for _, write := range []Opcode{Write, WriteFull, Append} {
 		for _, read := range []Opcode{Read, CompareExtent} {
@@ -83,7 +84,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 				op.Data = []byte{99, 0, 254}
 			}
 			r.Operations = []Operation{{Code: write, Length: 3, Data: []byte{99, 0, 254}}, op}
-			reply, err := o.Request(context.Background(), r)
+			reply, err := o.Request(osdTestContext(t), r)
 			if !errors.Is(err, cephosd.ErrOperation) || reply.Submission.Transaction != 0 {
 				t.Fatal("unsafe compound reached submission", write, read, reply, err)
 			}
@@ -104,7 +105,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 					r.Operations = append(r.Operations, Operation{Code: Truncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2})
 				}
 				r.Operations = append(r.Operations, Operation{Code: Write, Flags: flags, Length: 12, Data: make([]byte, 12)}, op)
-				reply, err := o.Request(context.Background(), r)
+				reply, err := o.Request(osdTestContext(t), r)
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &unknown) || reply.Submission.Transaction != 0 || reply.Transaction != 0 || len(reply.RawFront) != 0 {
 					t.Fatal("possible clipped prefix read reached submission", reply, err)

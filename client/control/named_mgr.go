@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrManagerNotFound means the exact requested name is absent from the last
@@ -80,16 +80,12 @@ func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.
 			return nil, err
 		}
 		c.core.Mu.Lock()
-		if c.core.Closed {
-			c.core.Mu.Unlock()
-			return nil, messenger.ErrClosed
-		}
-		if c.core.AuthErr != nil {
-			err = c.core.AuthErr
+		current, err := c.checkPrimaryLocked(primary)
+		if err != nil {
 			c.core.Mu.Unlock()
 			return nil, err
 		}
-		if c.core.Mon != primary || !c.core.MonReady || primary.Err() != nil {
+		if !current {
 			c.core.Mu.Unlock()
 			continue
 		}

@@ -3,14 +3,15 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 type snapshotAuthenticationError struct {
@@ -49,7 +50,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 	}
 	defer cleanuptest.Close(c)
 	state := clienttest.AwaitState(t, ctx, c.Snapshot, func(s State) bool { return s.Manager.Available })
-	if state.Closed || state.FSID.String() != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.AuthRejection != nil {
+	if state.Closed || state.FSID.String() != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.Manager.PeerSupported != 0 || state.AuthRejection != nil {
 		t.Fatal("unexpected bootstrap state", state)
 	}
 	if state.Monitor.MapEpoch != 1 || state.Monitor.MinimumRelease != 20 || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.GlobalID != 99 || state.Manager.Name != "a" {
@@ -69,17 +70,18 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	state = c.Snapshot()
-	if !state.Manager.Ready || state.Manager.Endpoint == "" || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.Endpoints[0] != "192.0.2.1:6800" {
+	if !state.Manager.Ready || state.Manager.PeerSupported != clienttest.Profile(20).Supported || state.Manager.Endpoint == "" || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.Endpoints[0] != "192.0.2.1:6800" {
 		t.Fatal("snapshot mutation affected the client or MGR readiness", state)
 	}
 	blocked.Store(true)
-	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -13}))
+	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -cephEACCES, AllowedMethods: []uint32{2}, AllowedModes: []uint32{1}}))
 	state = c.Snapshot()
-	if state.AuthRejection == nil || state.AuthRejection.Code != -13 || state.Monitor.Ready || state.Manager.Ready || state.Closed {
+	if state.AuthRejection == nil || state.AuthRejection.Code != -cephEACCES || state.Monitor.Ready || state.Manager.Ready || state.Closed {
 		t.Fatal("rejected authentication was reported as ready", state)
 	}
 	state.AuthRejection.Code = 0
-	if c.Snapshot().AuthRejection.Code != -13 {
+	state.AuthRejection.AllowedMethods[0], state.AuthRejection.AllowedModes[0] = 0, 0
+	if got := c.Snapshot().AuthRejection; got.Code != -cephEACCES || got.AllowedMethods[0] != 2 || got.AllowedModes[0] != 1 {
 		t.Fatal("snapshot altered the published authentication rejection")
 	}
 	_ = c.Close()
@@ -169,7 +171,7 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = c.Close() // Stop other lock owners before testing the custom callback.
-	c.core.AuthErr = snapshotAuthenticationError{err: &ceph.AuthenticationError{Method: 2, Code: -13}, onAs: func() {
+	c.core.AuthErr = snapshotAuthenticationError{err: &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}, onAs: func() {
 		if !c.core.Mu.TryLock() {
 			t.Error("Snapshot invoked a custom authentication error under its client lock")
 			return
@@ -177,7 +179,7 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 		c.core.Mu.Unlock()
 	}}
 	state := c.Snapshot()
-	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -13 {
+	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -cephEACCES {
 		t.Fatal("custom authentication error lost its typed rejection", state)
 	}
 }

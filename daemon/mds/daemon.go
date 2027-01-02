@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"math"
 	"net"
 	"slices"
@@ -14,20 +13,20 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/objectsession"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -36,7 +35,7 @@ import (
 // whose own queue did.
 var ErrInboundOverflow = fmt.Errorf("ceph: MDS role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
 
-// ErrMonitorExpired refuses a send through an MonitorSession whose MON
+// ErrMonitorExpired refuses a send through a MonitorSession whose MON
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: MDS daemon MON session handle expired")
 
@@ -52,6 +51,13 @@ const RankNone = math.MaxUint64
 // control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
+	// EnableOSDDefaultCrush offers default CRUSH features on OSD
+	// object sessions. Set it only when the consumer
+	// evaluates straw2, the retry and chooseleaf tunables and primary
+	// affinity. Otherwise a stock OSD requiring these features refuses
+	// identification with ceph.ErrFeatures. Placement stays with the caller.
+	// Negotiating chooseleaf_stable selects v8 replies to v6 requests.
+	EnableOSDDefaultCrush bool
 	// Identity is the programmatic mds.<name> principal (a name not
 	// starting with a digit, as ceph_mds requires); Key is its secret.
 	Identity       string
@@ -66,7 +72,8 @@ type Options struct {
 	Addresses        []ceph.Address
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
-	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
+	// from MaxFrameSize to 1 GiB. Zero selects the larger of 64 MiB and
+	// MaxFrameSize. Each message counts
 	// 256 bytes plus twice its segments, for its raw and decoded copies.
 	// The bound refuses a message only behind others: one MaxFrameSize
 	// admitted is always queued when nothing is undelivered. See
@@ -88,7 +95,7 @@ type Options struct {
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
-// Identity is the identity an Daemon was admitted with.
+// Identity is the identity a Daemon was admitted with.
 type Identity struct {
 	Entity   string    // The principal, mds.<name>.
 	Name     string    // The bare <name> a beacon and the MDSMap carry.
@@ -121,6 +128,7 @@ type State struct {
 
 // presenceRole is the MDS role's part of a MON control channel.
 type presenceRole struct {
+	osdCrush        uint64
 	addresses       []ceph.Address
 	naming          atomic.Pointer[mdsNaming]
 	maxInboundBytes uint64
@@ -215,7 +223,7 @@ func checkMDSAddresses(addresses []ceph.Address) error {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
 	for _, a := range addresses {
-		if a.Type != 2 || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() || a.Endpoint.Port() == 0 {
+		if a.Type != ceph.AddressMsgr2 || !a.Endpoint.IsValid() || a.Endpoint.Addr().IsUnspecified() || a.Endpoint.Port() == 0 {
 			return errors.New("ceph: an MDS address needs type 2, a specific IP and a nonzero port")
 		}
 	}
@@ -260,7 +268,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	role := &presenceRole{addresses: slices.Clone(options.Addresses), maxInboundBytes: limit}
+	role := &presenceRole{osdCrush: policy.DaemonOSDCrush(options.EnableOSDDefaultCrush), addresses: slices.Clone(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: RankNone})
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
@@ -366,12 +374,12 @@ type RoleMap struct {
 	NullEpoch bool
 }
 
-// ControlMessage is one inbound message of an MDS-role MON, MGR or OSD
-// session, in arrival order. Peer is the sender's entity type (1 MON, 0x10
-// MGR, 4 OSD: an OSD session delivers only messages that answer no pending
-// request, such as an OSDMap, and all of them raw); Transaction is the header TID; Front, Middle and Data are owned
-// copies of the raw segments. At most one decoded field is set, by Type;
-// none for a type delivered raw.
+// ControlMessage is one inbound message in arrival order on an MDS-role MON,
+// MGR or OSD session. Peer identifies the sender (1 MON, 0x10 MGR, 4 OSD).
+// OSD sessions deliver only raw messages that answer no pending request,
+// such as an OSDMap. Transaction is the header TID. Front, Middle and Data
+// are owned copies of the raw segments. Type selects at most one decoded
+// field. Raw messages have none.
 type ControlMessage struct {
 	Peer                   uint8
 	Generation             uint64
@@ -399,12 +407,12 @@ type ControlMessage struct {
 // daemon's global ID and limit the session's frame limit.
 func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, limit uint32) (ControlMessage, error) {
 	out := ControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+		Front: m.Front, Middle: m.Middle, Data: m.Data}
 	var err error
 	switch {
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSMapMessage:
 		var decoded mdsproto.MDSMapMessage
-		if decoded, err = mdsproto.DecodeMDSMapMessage(m, limit); err == nil {
+		if decoded, err = mdsproto.DecodePeerMDSMapMessage(m, limit); err == nil {
 			update := mdsConversions.MapUpdate(decoded, -1, generation)
 			role := &RoleMap{Update: update, NullEpoch: decoded.Epoch == math.MaxUint32}
 			for i := range update.Map.Daemons {

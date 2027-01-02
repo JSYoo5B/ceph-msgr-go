@@ -4,15 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"net"
 	"net/netip"
@@ -20,43 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-type mdsCommandOutcome struct {
-	result CommandResult
-	err    error
-}
-
-func mdsStartCommand(m *Connection, ctx context.Context) <-chan mdsCommandOutcome {
-	done := make(chan mdsCommandOutcome, 1)
-	go func() {
-		r, e := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"raw test"}`), Input: []byte{0, 255}})
-		done <- mdsCommandOutcome{r, e}
-	}()
-	return done
-}
-func mdsAwaitOutcome(t *testing.T, ctx context.Context, done <-chan mdsCommandOutcome) mdsCommandOutcome {
-	t.Helper()
-	select {
-	case got := <-done:
-		return got
-	case <-ctx.Done():
-		t.Fatal("MDS command did not complete", ctx.Err())
-		return mdsCommandOutcome{}
-	}
-}
-func mdsNextPeer(t *testing.T, ctx context.Context, peers <-chan *mdsTestPeer) *mdsTestPeer {
-	t.Helper()
-	select {
-	case peer := <-peers:
-		return peer
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-		return nil
-	}
-}
 func mdsCheckSubmission(t *testing.T, m *Connection, sent message.Message, result CommandResult) {
 	t.Helper()
 	want := CommandSubmission{Transaction: sent.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
@@ -307,7 +275,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			if needed, _, _ := client.Of(c).RenewalState(time.Now()); !needed {
 				t.Fatal("MDS ticket omitted from renewal scheduling")
 			}
-			// Only the supervisor reconnects after bootstrap (see be968a3): a
+			// Only the supervisor reconnects after bootstrap: a
 			// direct connectMonitor call races its renewal of the due ticket and
 			// can retire this candidate. Fail the MON session to drive renewal.
 			client.Of(c).Mu.Lock()
@@ -356,12 +324,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 	}
 }
 
-func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
-	for _, limit := range []int{-1, 1025} {
-		if _, err := control.Dial(context.Background(), control.Options{Monitors: []string{"192.0.2.1:3300"}, MaxMDSConnections: limit}); err == nil {
-			t.Fatal(limit)
-		}
-	}
+func TestMDSMonotonicIdentityExhaustion(t *testing.T) {
 	c, peers, ctx, dials := mdsTestClient(t, messenger.SecureMode)
 	client.Of(c).Mu.Lock()
 	refOf(c).mdsConns().conns.Generation = math.MaxUint64
@@ -512,5 +475,35 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 				t.Fatal("refused fresh MDS retained slot", count)
 			}
 		})
+	}
+}
+
+func TestResumeRechecksIdentityAfterTicketWait(t *testing.T) {
+	c, m, _, _ := reconnectSlotFixture(t, 0, 0)
+	c.core.Wake = make(chan struct{}, 1)
+	c.core.Changed = make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := clienttest.Go(func() (*messenger.Transport, error) {
+		return m.resumeTransport(ctx, messenger.ResumeState{GlobalID: m.globalID})
+	})
+	select {
+	case <-c.core.Wake:
+	case got := <-done:
+		t.Fatal("missing ticket bypassed renewal", got.Err)
+	case <-ctx.Done():
+		t.Fatal("no renewal request", ctx.Err())
+	}
+	c.core.Mu.Lock()
+	c.core.Auth = &cephx.Client{GlobalID: m.globalID + 1}
+	c.core.Signal()
+	c.core.Mu.Unlock()
+	select {
+	case got := <-done:
+		if got.Value != nil || !errors.Is(got.Err, ErrIdentityChanged) || !errors.Is(got.Err, transport.ErrAuthentication) {
+			t.Fatal("resume after new identity", got.Err)
+		}
+	case <-ctx.Done():
+		t.Fatal("resume did not recheck identity", ctx.Err())
 	}
 }

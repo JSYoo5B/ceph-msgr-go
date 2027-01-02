@@ -4,27 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
-
-// copyFromAdmittedFeatures are the default implemented features of each
-// request version of the native vectors; the copy flags need no request bit.
-var copyFromAdmittedFeatures = map[uint16]uint64{
-	6: 3026423347916342070,
-	8: 3386711319181820726,
-	9: 3387274269135242038,
-}
 
 // copyFromAdmittedShapes are the closed COPY_FROM/COPY_FROM2 inputs of
 // testdata/copy-from-admitted-native-provenance.json, one per shape the Go
@@ -50,7 +38,7 @@ var copyFromAdmittedShapes = []struct {
 }
 
 type copyFromAdmittedFixture struct {
-	ignoreCacheNativeFixture
+	nativeRequestFixture
 	Shape   string `json:"shape"`
 	Decoded struct {
 		Features   uint64   `json:"features"`
@@ -86,7 +74,7 @@ type copyFromAdmittedFixture struct {
 }
 
 type copyFromAdmittedProof struct {
-	ignoreCacheNativeProof
+	nativeRequestReceipt
 	Fixtures map[string]copyFromAdmittedFixture `json:"fixtures"`
 }
 
@@ -116,8 +104,7 @@ func copyFromAdmittedRequest(i int) Request {
 // source-read copy flags, read flags with truncate, truncate with a
 // SETXATTR/RMXATTR suffix under a write SnapContext and an erasure-coded shard
 // in spg_t) and, for the three shapes copy-from-native.json lacks, a v6
-// request. The v9 shard vector is retained as a codec fact for a request the
-// Go v9 codec refuses with ErrRequest: that profile is replicated only. Each is a fresh native ObjectOperation and MOSDOp of Ceph v20.2.4
+// request. Each is a fresh native ObjectOperation and MOSDOp of Ceph v20.2.4
 // through one canonical Message::encode, decoded into a separate object.
 //
 // The flagless COPY_FROM2 vectors keep the documented difference of
@@ -130,14 +117,7 @@ func copyFromAdmittedRequest(i int) Request {
 // no segment length and stays identical. These vectors are request codec
 // evidence, not copy execution: daemon success is separate.
 func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "copy-from-admitted-native-provenance.json"))
-	if err != nil {
-		t.Fatal("requires actual fresh pinned native 21-request evidence; no skip or Go-generated substitute", err)
-	}
-	var proof copyFromAdmittedProof
-	if err := json.Unmarshal(raw, &proof); err != nil {
-		t.Fatal(err)
-	}
+	proof := loadRequestProof[copyFromAdmittedProof](t, "copy-from-admitted")
 	if len(proof.Fixtures) != 21 || proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" || proof.Architecture != "x86_64" ||
 		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
 		!proof.Canonical || !proof.Decoder || !proof.Header || proof.SDK.Option != "WITH_JAEGER=OFF" || proof.SDK.HaveJaeger {
@@ -162,15 +142,12 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				if !ok || f.Version != version || f.Shape != shape.name {
 					t.Fatal("native COPY_FROM inventory/identity differs")
 				}
-				header := ignoreCacheNativeBytes(t, f.Header, f.HeaderHash)
-				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
-				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
-				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
+				header, front, middle, data := f.segments(t)
 				msg, err := message.Decode([][]byte{header, front, middle, data})
 				if err != nil || msg.Type != ceph.OSDOpMessage || uint16(msg.Version) != version || msg.CompatVersion != 3 || len(middle) != 0 {
 					t.Fatal("native COPY_FROM envelope differs", err)
 				}
-				features := copyFromAdmittedFeatures[version]
+				features := nativeRequestFeatures[version]
 				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagWrite
 				d := f.Decoded
 				if d.Features != features || d.Flags != flags || d.Shard != shape.shard || d.Final != (version >= 8) || d.Seconds != 1700000000 || d.Nanos != 5 {
@@ -193,22 +170,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				if len(d.Operations) != len(r.Operations) || d.Operations[0].Code != shape.code || d.Operations[0].Flags != 0 {
 					t.Fatal("native operation vector differs")
 				}
-				var got message.Message
-				switch version {
-				case 6:
-					got, err = EncodeRequest(r, features, wire.DefaultLimit)
-				case 8:
-					got, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
-				case 9:
-					got, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shape.shard}, features, wire.DefaultLimit)
-				}
-				if version == 9 && shape.shard >= 0 {
-					// Retained codec fact: the v9 profile is replicated only.
-					if !errors.Is(err, ErrRequest) || len(got.Front) != 0 {
-						t.Fatal("the v9 codec encoded an erasure-coded shard", err)
-					}
-					return
-				}
+				got, err := encodeNativeRequest(version, r, features, shape.shard)
 				if err != nil {
 					t.Fatal(err)
 				}

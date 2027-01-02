@@ -3,13 +3,13 @@ package osd
 import (
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -147,63 +147,53 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 	return 0, cephosd.ErrOperation
 }
 
-func canonicalOmapKeys(keys []string) ([]string, error) {
-	ordered := append([]string(nil), keys...)
-	sort.Strings(ordered)
-	for i := 1; i < len(ordered); i++ {
-		if ordered[i] == ordered[i-1] {
-			return nil, ErrRequest
+// Native map order is unsigned byte order. Borrow ordered input, and
+// copy only on an inversion. Never resolve duplicate keys by position.
+func canonicalOmap[T any](items []T, key func(T) string) ([]T, bool, error) {
+	for i := 1; i < len(items); i++ {
+		prev, next := key(items[i-1]), key(items[i])
+		if prev == next {
+			return nil, false, ErrRequest
 		}
+		if prev < next {
+			continue
+		}
+		ordered := slices.Clone(items)
+		slices.SortFunc(ordered, func(a, b T) int { return strings.Compare(key(a), key(b)) })
+		for j := 1; j < len(ordered); j++ {
+			if key(ordered[j-1]) == key(ordered[j]) {
+				return nil, false, ErrRequest
+			}
+		}
+		return ordered, true, nil
 	}
-	return ordered, nil
+	return items, false, nil
 }
 
-// Native std::map<std::string> order is unsigned byte order, as is Go string
-// comparison. Duplicate keys are refused rather than resolved by position.
-func canonicalOmapEntries(entries []cephosd.OmapEntry) ([]cephosd.OmapEntry, error) {
-	ordered := append([]cephosd.OmapEntry(nil), entries...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
-	for i := 1; i < len(ordered); i++ {
-		if ordered[i].Key == ordered[i-1].Key {
-			return nil, ErrRequest
-		}
-	}
-	return ordered, nil
+func canonicalOmapKeys(keys []string) ([]string, bool, error) {
+	return canonicalOmap(keys, func(k string) string { return k })
 }
 
-// The native decoder keeps only the first duplicate map key, so duplicates are
-// refused.
-func canonicalOmapAssertions(assertions []cephosd.OmapAssertion) ([]cephosd.OmapAssertion, error) {
-	ordered := append([]cephosd.OmapAssertion(nil), assertions...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
-	for i := range ordered {
-		if i > 0 && ordered[i].Key == ordered[i-1].Key {
-			return nil, ErrRequest
-		}
-	}
-	return ordered, nil
-}
-
-func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
+// prepareOmap checks sizes before sorting and returns a replacement input
+// only when the request needs a private, sorted slice.
+func prepareOmap(op Operation, limit uint32) (uint64, *cephosd.OmapInput, error) {
 	size, err := omapInputBytes(op, limit)
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
+	in := op.Omap
+	var copied bool
 	switch op.Code {
 	case ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapRemoveKeys:
-		if _, err := canonicalOmapKeys(op.Omap.Keys); err != nil {
-			return 0, 0, err
-		}
+		in.Keys, copied, err = canonicalOmapKeys(in.Keys)
 	case ceph.OSDOpOmapSetValues:
-		if _, err := canonicalOmapEntries(op.Omap.Entries); err != nil {
-			return 0, 0, err
-		}
+		in.Entries, copied, err = canonicalOmap(in.Entries, func(e cephosd.OmapEntry) string { return e.Key })
 	case ceph.OSDOpOmapRemoveKeyRange:
 		// Small backends iterate [begin, end) and treat a reversed range as
 		// empty, but past rocksdb_delete_range_threshold keys the pinned
 		// RocksDBStore passes it to DeleteRange unchanged. Refuse it locally.
 		if op.Omap.RangeBegin > op.Omap.RangeEnd {
-			return 0, 0, ErrRequest
+			return 0, nil, ErrRequest
 		}
 	case ceph.OSDOpOmapCompare:
 		// Admit only comparisons evaluated by OMAP_CMP in Ceph v20.2.4
@@ -212,17 +202,17 @@ func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
 			switch assertion.Comparison {
 			case cephosd.OmapEqual, cephosd.OmapGreater, cephosd.OmapLess:
 			default:
-				return 0, 0, cephosd.ErrOperation
+				return 0, nil, cephosd.ErrOperation
 			}
 		}
-		if _, err := canonicalOmapAssertions(op.Omap.Assertions); err != nil {
-			return 0, 0, err
-		}
+		in.Assertions, copied, err = canonicalOmap(in.Assertions, func(a cephosd.OmapAssertion) string { return a.Key })
 	}
-	if isOmapMutation(op.Code) {
-		return FlagWrite, size, nil
+	if !copied {
+		return size, nil, err
 	}
-	return FlagRead, size, nil
+	// Only the reordered input escapes preparation.
+	ordered := in
+	return size, &ordered, nil
 }
 
 // Native Objecter.h 953/992/1062/1065/1359-1394 derives the extent length from
@@ -232,20 +222,20 @@ func appendOmapInput(data []byte, op Operation) []byte {
 	e := wire.Encoder{Data: data}
 	switch op.Code {
 	case ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapRemoveKeys:
-		keys, _ := canonicalOmapKeys(op.Omap.Keys) // already admitted before allocation
+		keys := op.Omap.Keys
 		e.U32(uint32(len(keys)))
 		for _, key := range keys {
 			e.String(key)
 		}
 	case ceph.OSDOpOmapSetValues:
-		entries, _ := canonicalOmapEntries(op.Omap.Entries) // already admitted
+		entries := op.Omap.Entries
 		e.U32(uint32(len(entries)))
 		for _, entry := range entries {
 			e.String(entry.Key)
 			e.Bytes(entry.Value)
 		}
 	case ceph.OSDOpOmapCompare:
-		assertions, _ := canonicalOmapAssertions(op.Omap.Assertions) // already admitted
+		assertions := op.Omap.Assertions
 		e.U32(uint32(len(assertions)))
 		for _, assertion := range assertions {
 			e.String(assertion.Key)
@@ -307,7 +297,7 @@ func validateOmapReply(requested Operation, reply OperationResult, policy output
 	switch requested.Code {
 	case ceph.OSDOpOmapGetValuesByKeys:
 		minimum, itemMinimum = 4, 8
-		keys, err = canonicalOmapKeys(requested.Omap.Keys)
+		keys, _, err = canonicalOmapKeys(requested.Omap.Keys)
 		if err != nil {
 			return err
 		}

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"strings"
@@ -14,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type monitorPeerAddressConn struct {
@@ -62,7 +62,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 					select {
 					case err := <-finished:
 						if err != nil {
-							t.Logf("worker exited with %v", err)
+							t.Logf("mock peer exited with %v", err)
 						}
 					case <-time.After(3 * time.Second):
 						t.Error("monitor peer did not stop after cleanup")

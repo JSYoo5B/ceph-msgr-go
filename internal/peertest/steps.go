@@ -79,7 +79,7 @@ func (s *Script) Hello(role uint8, address ceph.Address, check func([]byte) erro
 }
 
 func (s *Script) Accept(c Steps) error {
-	if err := s.Hello(c.Role, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}, c.Hello); err != nil {
+	if err := s.Hello(c.Role, ceph.Address{Type: ceph.AddressMsgr2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}, c.Hello); err != nil {
 		return err
 	}
 	proceed, err := c.Auth()
@@ -164,7 +164,7 @@ func (s *Script) compress(accept, refuse transport.CompressionAlgorithm) error {
 	if err := s.R.EnableCompression(accept); err != nil {
 		return err
 	}
-	return s.W.EnableCompression(accept, 0)
+	return s.W.EnableCompression(accept)
 }
 
 // WriteIdent supports deliberately malformed address vectors in refusal tests.

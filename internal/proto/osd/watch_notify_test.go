@@ -3,12 +3,15 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"io"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -31,7 +34,12 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 	if err != nil || e.Cookie != 71 || e.NotifyID != 99 || e.NotifierGlobalID != 42 || !bytes.Equal(e.Payload, []byte{0, 1, 255}) {
 		t.Fatal(e, err)
 	}
-	m.Front[30] = 20
+	const (
+		formatOffset  = 0
+		opcodeOffset  = formatOffset + 1
+		payloadOffset = opcodeOffset + 1 + 8 + 8 + 8 + 4 // cookie, version, notify ID, length
+	)
+	m.Front[payloadOffset] = 20
 	if !bytes.Equal(e.Payload, []byte{0, 1, 255}) {
 		t.Fatal("decoder retained source bytes")
 	}
@@ -39,22 +47,35 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 	for n := 0; n < len(m.Front); n++ {
 		invalid := m
 		invalid.Front = m.Front[:n]
-		if _, err := DecodeWatchEvent(invalid, 1024); err == nil {
-			t.Fatal("truncation accepted", n)
+		if _, err := DecodeWatchEvent(invalid, 1024); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal("front prefix", n, err)
 		}
 	}
-	for _, edit := range []func(*message.Message){
-		func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 2 }, func(m *message.Message) { m.Type = 43 },
-		func(m *message.Message) { m.Front = append(m.Front, 0) }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Middle = []byte{0} },
-		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 8 },
+	for _, tc := range []struct {
+		name string
+		edit func(*message.Message)
+		want error
+	}{
+		{"version", func(m *message.Message) { m.Version = 2 }, wire.ErrVersion},
+		{"compatibility", func(m *message.Message) { m.CompatVersion = 4 }, wire.ErrVersion},
+		{"message type", func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage }, message.ErrFrame},
+		{"notify data", func(m *message.Message) { m.Data = []byte{0} }, message.ErrFrame},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, message.ErrFrame},
+		{"format", func(m *message.Message) { m.Front[formatOffset] = 2 }, wire.ErrVersion},
+		{"opcode", func(m *message.Message) { m.Front[opcodeOffset] = 8 }, cephosd.ErrOperation},
 	} {
 		invalid := m
 		invalid.Front = bytes.Clone(m.Front)
-		edit(&invalid)
-		if _, err := DecodeWatchEvent(invalid, 1024); err == nil {
-			t.Fatal("invalid event accepted")
+		tc.edit(&invalid)
+		if event, err := DecodeWatchEvent(invalid, 1024); !errors.Is(err, tc.want) || !reflect.DeepEqual(event, WatchEvent{}) {
+			t.Fatalf("%s: got %+v, %v, want empty event and %v", tc.name, event, err, tc.want)
 		}
 	}
+	m.Front = append(m.Front, 0)
+	if _, err := DecodeWatchEvent(m, 1024); !errors.Is(err, message.ErrFrame) || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal("front trailer", err)
+	}
+
 }
 
 func TestWatchCompletionCollectionBounds(t *testing.T) {
@@ -70,7 +91,8 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	d.U64(53)
 	d.U64(83)
 	m := watchEventInput(cephosd.WatchEventComplete, nil, d.Data)
-	binary.LittleEndian.PutUint32(m.Front[len(m.Front)-12:], uint32(0xffffff92))
+	const returnAndNotifier = 4 + 8
+	binary.LittleEndian.PutUint32(m.Front[len(m.Front)-returnAndNotifier:], uint32(0xffffff92))
 	e, err := DecodeWatchEvent(m, 1024)
 	if err != nil || e.ReturnCode != -110 || len(e.Replies) != 2 || !bytes.Equal(e.Replies[0].Data, []byte{0, 255}) || len(e.Missed) != 1 || e.Missed[0] != (cephosd.NotifyIdentity{GlobalID: 53, Cookie: 83}) {
 		t.Fatal(e, err)
@@ -78,21 +100,30 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	for n := 0; n < len(m.Data); n++ {
 		invalid := m
 		invalid.Data = m.Data[:n]
-		if _, err := DecodeWatchEvent(invalid, 1024); err == nil {
-			t.Fatal("truncated completion accepted", n)
+		// A complete count must fit at least the fixed fields of its entries.
+		const replyCountEnd = 4
+		const minRepliesEnd = replyCountEnd + 2*NotifyReplyWireSize
+		const missedCountEnd = minRepliesEnd + 2 + 4 // first reply payload and missed count
+		want := io.ErrUnexpectedEOF
+		if n >= replyCountEnd && n < minRepliesEnd || n >= missedCountEnd {
+			want = wire.ErrLimit
+		}
+		if event, err := DecodeWatchEvent(invalid, 1024); !errors.Is(err, want) || !reflect.DeepEqual(event, WatchEvent{}) {
+			t.Fatalf("data prefix %d: got %+v, %v, want empty event and %v", n, event, err, want)
 		}
 	}
 	bad := m
 	bad.Data = bytes.Clone(m.Data)
 	binary.LittleEndian.PutUint32(bad.Data, ^uint32(0))
-	if _, err := DecodeWatchEvent(bad, 1024); err == nil {
-		t.Fatal("unbounded reply count")
+	if _, err := DecodeWatchEvent(bad, 1024); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("unbounded reply count", err)
 	}
 	bad = m
 	bad.Data = bytes.Clone(m.Data)
-	binary.LittleEndian.PutUint64(bad.Data[26:], 50)
-	if _, err := DecodeWatchEvent(bad, 1024); err == nil {
-		t.Fatal("unordered/duplicate map identity")
+	const secondReply = 4 + NotifyReplyWireSize + 2
+	binary.LittleEndian.PutUint64(bad.Data[secondReply:], 50)
+	if _, err := DecodeWatchEvent(bad, 1024); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("unordered map identity", err)
 	}
 }
 
@@ -125,12 +156,12 @@ func TestWatchOperationsMatchFreshNative(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			native := xattrNativeMessage(t, "watch-notify-native-request-v6-"+name)
+			native := nativeV6Message(t, "watch-notify-native-request-v6-"+name)
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
 			if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 				t.Fatal("watch wire differs from fresh native encoder")
 			}
-			reply, err := DecodeReply(xattrNativeMessage(t, "watch-notify-native-reply-v6-"+name), wire.DefaultLimit)
+			reply, err := DecodeReply(nativeV6Message(t, "watch-notify-native-reply-v6-"+name), wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,6 +205,110 @@ func FuzzDecodeWatchEvent(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		_, _ = DecodeWatchEvent(message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
+		event, err := DecodeWatchEvent(message.Message{Type: ceph.WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
+		if err != nil {
+			return
+		}
+		if len(event.Payload) > len(front) || len(event.Replies)*20+len(event.Missed)*16 > len(data) {
+			t.Fatal("event exceeds input")
+		}
+		m, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: event.Opcode, Cookie: event.Cookie, Version: event.Version, NotifyID: event.NotifyID, Payload: event.Payload, ReturnCode: event.ReturnCode, NotifierGlobalID: event.NotifierGlobalID, Replies: event.Replies, Missed: event.Missed}, 65536)
+		if err != nil || !bytes.Equal(m.Front, front) || !bytes.Equal(m.Data, data) {
+			t.Fatal("watch event round trip", err)
+		}
 	})
+}
+
+func TestNotifyCompletionIdentityAndLimits(t *testing.T) {
+	event := cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []cephosd.NotifyReply{
+		{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 11, Cookie: 1}},
+		{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 11, Cookie: 2}},
+	}}
+	m, err := EncodeWatchNotify(event, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecodeWatchEvent(m, 0); err != nil {
+		t.Fatal(err)
+	}
+	withPayload := watchEventInput(event.Opcode, []byte("x"), m.Data)
+	if _, err := DecodeWatchEvent(withPayload, 0); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("completion payload", err)
+	}
+	const secondCookie = 4 + NotifyReplyWireSize + 8
+	binary.LittleEndian.PutUint64(m.Data[secondCookie:], 1)
+	if _, err := DecodeWatchEvent(m, 0); !errors.Is(err, message.ErrFrame) {
+		t.Fatal("duplicate cookie", err)
+	}
+	event.Replies[1].Cookie = 1
+	if _, err := EncodeWatchNotify(event, 0); !errors.Is(err, cephosd.ErrOperation) {
+		t.Fatal("duplicate encoded cookie", err)
+	}
+	event.Replies = nil
+	event.Missed = make([]cephosd.NotifyIdentity, 65536)
+	if _, err := EncodeWatchNotify(event, 0); err != nil {
+		t.Fatal(err)
+	}
+	event.Missed = append(event.Missed, cephosd.NotifyIdentity{})
+	if _, err := EncodeWatchNotify(event, 0); !errors.Is(err, cephosd.ErrOperation) {
+		t.Fatal("missed count", err)
+	}
+}
+
+func TestWatchRequestAndReplyFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		change     func(*Operation)
+	}{
+		{"offset", "register", func(op *Operation) { op.Offset = 1 }},
+		{"length", "register", func(op *Operation) { op.Length = 1 }},
+		{"register payload", "register", func(op *Operation) { op.Data = []byte{1} }},
+		{"register protocol", "register", func(op *Operation) { op.Watch.ProtocolVersion = 1 }},
+		{"register version", "register", func(op *Operation) { op.Watch.Version = 1 }},
+		{"register notification", "register", func(op *Operation) { op.Watch.NotifyID = 1 }},
+		{"notify generation", "notify", func(op *Operation) { op.Watch.Generation = 1 }},
+		{"notify action", "notify", func(op *Operation) { op.Watch.Action = cephosd.WatchRegister }},
+		{"notify id", "notify", func(op *Operation) { op.Watch.NotifyID = 1 }},
+		{"notify version", "notify", func(op *Operation) { op.Watch.Version = 1 }},
+		{"ack generation", "ack", func(op *Operation) { op.Watch.Generation = 1 }},
+		{"ack action", "ack", func(op *Operation) { op.Watch.Action = cephosd.WatchRegister }},
+		{"ack protocol", "ack", func(op *Operation) { op.Watch.ProtocolVersion = 1 }},
+		{"ack timeout", "ack", func(op *Operation) { op.Watch.TimeoutSeconds = 1 }},
+		{"ack version", "ack", func(op *Operation) { op.Watch.Version = 1 }},
+		{"protocol", "notify", func(op *Operation) { op.Watch.ProtocolVersion = 0 }},
+		{"missing id", "ack", func(op *Operation) { op.Watch.NotifyID = 0 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			op := watchNativeOperation(tc.kind)
+			if _, _, err := ValidateOperations([]Operation{op}, 1024); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(&op)
+			if _, _, err := ValidateOperations([]Operation{op}, 1024); !errors.Is(err, ErrRequest) {
+				t.Fatal(err)
+			}
+		})
+	}
+	op := watchNativeOperation("notify")
+	if _, _, err := validateWatchOperation(op, 1); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+	r := OperationResult{Code: op.Code, Watch: cephosd.WatchInput{Cookie: op.Watch.Cookie}, PayloadLength: 8, Data: make([]byte, 8)}
+	ok := outputPolicy{success: true}
+	if err := validateWatchReply(op, r, ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWatchReply(op, r, outputPolicy{}); !errors.Is(err, errFailedOutput) {
+		t.Fatal(err)
+	}
+	bad := r
+	bad.Watch.Cookie++
+	if err := validateWatchReply(op, bad, ok); err == nil || !strings.Contains(err.Error(), "differs from request") {
+		t.Fatal("cookie", err)
+	}
+	bad = r
+	bad.Data = bad.Data[:7]
+	if err := validateWatchReply(op, bad, ok); err == nil || !strings.Contains(err.Error(), "invalid output") {
+		t.Fatal("output", err)
+	}
 }

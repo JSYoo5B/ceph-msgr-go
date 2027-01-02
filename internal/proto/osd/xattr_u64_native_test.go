@@ -6,7 +6,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -27,7 +26,7 @@ func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
-		native := xattrNativeMessage(t, name)
+		native := nativeV6Message(t, name)
 		if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 			t.Fatal("U64 request differs from fresh native encoder", name)
 		}
@@ -36,7 +35,7 @@ func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 		name string
 		code int32
 	}{{"true", 1}, {"false", -125}, {"invalid", -22}} {
-		native := xattrNativeMessage(t, "u64-xattr-native-reply-v6-"+tc.name)
+		native := nativeV6Message(t, "u64-xattr-native-reply-v6-"+tc.name)
 		if native.Version != 6 || native.CompatVersion != 2 {
 			t.Fatal("native reply envelope differs")
 		}

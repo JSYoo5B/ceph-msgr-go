@@ -5,11 +5,11 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -45,18 +45,11 @@ type nativeExchange struct {
 // 7f793731f1b39eb4f465e960113d2363c311b964) against a native
 // CephXTicketHandler authorizer, native refusals of altered authorizers,
 // native plaintext and aes encodings, and natively assembled CRC-mode
-// msgr2.1 control frames (used by messenger). Regenerate on a Linux
-// amd64 Docker host with copies of tools/mgr_acceptor_native_encoder.{py,cc}
-// and tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} in a writable directory mounted at /tools and a cache
-// or empty directory at /work:
+// msgr2.1 control frames (used by messenger). Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/mgr_acceptor_native_encoder.py --work /work --wrapper /tools/mgr_acceptor_native_encoder.cc
+//	python3 tools/native_vectors.py compare mgr_acceptor 20.2.4
 //
-// The last JSON line of its output is the provenance file (stored
-// indented). All keys in it are synthetic constants; the random server
+// All keys in the receipt are synthetic constants; the random server
 // challenges and connection secrets come from the native verifier.
 func mgrAcceptorVectors(t *testing.T) (exchanges map[string]nativeExchange, plaintexts, frames map[string]string) {
 	t.Helper()
@@ -171,11 +164,11 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			if e.KeyType == AES && !bytes.Equal(challenge, native) {
 				t.Fatal(name, mode, "challenge ciphertext differs")
 			}
-			goPlain, err := session.Open(usageAuthorizeChallenge, challenge)
+			goPlain, err := session.Open(UsageAuthorizeChallenge, challenge)
 			if err != nil {
 				t.Fatal(err)
 			}
-			nativePlain, err := session.Open(usageAuthorizeChallenge, native)
+			nativePlain, err := session.Open(UsageAuthorizeChallenge, native)
 			if err != nil || !bytes.Equal(goPlain, nativePlain) {
 				t.Fatal(name, mode, "challenge plaintext differs", err)
 			}
@@ -189,7 +182,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			}
 			for _, r := range [][]byte{reply, nativeReply} {
 				d := wire.NewDecoder(r)
-				plain, err := session.Open(usageAuthorizeReply, d.Bytes())
+				plain, err := session.Open(UsageAuthorizeReply, d.Bytes())
 				want := wire.Encoder{}
 				if secure {
 					want.U8(2)
@@ -262,7 +255,7 @@ func TestServiceStructuresMatchNativeEncodings(t *testing.T) {
 	challenge := wire.Encoder{}
 	challenge.U8(1)
 	challenge.U64(0x1122334455667788)
-	sealedChallenge, _ := aes.Seal(usageAuthorizeChallenge, challenge.Data)
+	sealedChallenge, _ := aes.Seal(UsageAuthorizeChallenge, challenge.Data)
 	if !bytes.Equal(challenge.Data, nativeHex(t, plaintexts["challenge_plain"])) || !bytes.Equal(sealedChallenge, nativeHex(t, plaintexts["challenge_aes"])) {
 		t.Fatal("challenge encoding differs")
 	}
@@ -276,7 +269,7 @@ func TestServiceStructuresMatchNativeEncodings(t *testing.T) {
 			e.U64(0x0102030405060709)
 			e.Bytes(secret)
 		}
-		sealed, _ := aes.Seal(usageAuthorizeReply, e.Data)
+		sealed, _ := aes.Seal(UsageAuthorizeReply, e.Data)
 		framed := wire.Encoder{}
 		framed.Bytes(sealed)
 		if !bytes.Equal(e.Data, nativeHex(t, plaintexts[name+"_plain"])) || !bytes.Equal(framed.Data, nativeHex(t, plaintexts[name+"_aes"])) {

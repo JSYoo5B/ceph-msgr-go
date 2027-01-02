@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,20 +14,14 @@ import (
 // nativeCrashTimeout bounds the crash metadata read on a control failure.
 const nativeCrashTimeout = 20 * time.Second
 
-// Pinned ProtocolV2.cc:2277 dereferences messenger->auth_server without a
-// check, and DaemonServer::init starts its messenger before
-// set_auth_server(monc) (DaemonServer.cc:219-224). Any authenticating peer in
-// that activation window crashes the native ceph-mgr; its fatal-signal handler
-// may then fail to terminate the process, leaving native CLI calls hanging.
-const nativeMgrAuthServerFrame = "ProtocolV2::handle_auth_request"
-
+// A symbol in a backtrace identifies a frame. Even a manager's
+// handle_auth_request frame alone cannot identify the signal or cause.
 type nativeCrash struct {
 	Daemon    string `json:"daemon"`
 	Process   string `json:"process,omitempty"`
 	CrashID   string `json:"crash_id"`
 	Timestamp string `json:"timestamp,omitempty"`
 	Frame     string `json:"frame,omitempty"`
-	Known     string `json:"known,omitempty"`
 }
 
 // nativeCrashes selects owned Ceph daemon crash records. The messenger-oracles
@@ -49,12 +42,8 @@ func nativeCrashes(report *ctdiagnostics.CrashMetadataReport) []nativeCrash {
 				crash.Daemon = container.Role + "." + container.Name
 			}
 			for _, frame := range crashBacktrace(record.Fields["backtrace"]) {
-				if strings.HasPrefix(frame, "(") && crash.Frame == "" {
+				if strings.HasPrefix(frame, "(") {
 					crash.Frame = frame
-				}
-				if strings.Contains(frame, nativeMgrAuthServerFrame) && strings.HasPrefix(crash.Daemon, "mgr.") {
-					crash.Frame = frame
-					crash.Known = "native ceph-mgr null auth_server during DaemonServer activation"
 					break
 				}
 			}
@@ -93,9 +82,6 @@ func classifyNativeCrash(cause error, crashes []nativeCrash) error {
 		if crash.Frame != "" {
 			part += " in " + crash.Frame
 		}
-		if crash.Known != "" {
-			part += " (" + crash.Known + ")"
-		}
 		parts = append(parts, part)
 	}
 	return fmt.Errorf("native daemon crash fixture error: %s; control failure: %w", strings.Join(parts, "; "), cause)
@@ -111,15 +97,18 @@ func (c *fixtureCluster) classifyControlFailure(out string, cause error) error {
 	defer cancel()
 	report, err := ctdiagnostics.CollectCrashMetadata(ctx, c.cluster, ctdiagnostics.CrashMetadataConfig{Timeout: nativeCrashTimeout})
 	crashes := nativeCrashes(report)
-	if err != nil && len(crashes) == 0 {
-		return cause
+	if err != nil {
+		err = fmt.Errorf("collect crash metadata: %w", err)
 	}
+	var saveErr error
 	if len(crashes) != 0 {
-		if data, encodeErr := json.Marshal(crashes); encodeErr == nil {
-			_ = os.WriteFile(filepath.Join(out, "native-crash.json"), data, 0644)
+		data, encodeErr := json.Marshal(crashes)
+		saveErr = encodeErr
+		if saveErr == nil {
+			saveErr = publishAckData(out, "native-crash.json", data)
 		}
 	}
-	return classifyNativeCrash(cause, crashes)
+	return errors.Join(classifyNativeCrash(cause, crashes), err, saveErr)
 }
 
 // saveMetadata collects these public receipts of this

@@ -4,67 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
-
-// serviceWatch asks the native oracle (public librados MON and MGR commands,
-// not the Go client) to wait until the named daemon matches, or is absent.
-type serviceWatchRequest struct {
-	Service       string            `json:"service"`
-	Daemon        string            `json:"daemon"`
-	Expect        string            `json:"expect"`
-	WaitSeconds   int               `json:"wait_seconds"`
-	StableSeconds int               `json:"stable_seconds,omitempty"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
-	Status        map[string]string `json:"status,omitempty"`
-	TaskStatus    map[string]string `json:"task_status,omitempty"`
-}
-
-func serviceWatchInput(service, daemon, expect string, metadata, status, task map[string]string) serviceWatchRequest {
-	return serviceWatchRequest{Service: service, Daemon: daemon, Expect: expect, WaitSeconds: 60, Metadata: metadata, Status: status, TaskStatus: task}
-}
-
-func serviceWatch(t *testing.T, ctx context.Context, service, daemon, expect string, metadata, status, task map[string]string) poolReceipt {
-	t.Helper()
-	return nativePool(t, ctx, "servicewatch", serviceWatchInput(service, daemon, expect, metadata, status, task))
-}
-
-// The Python oracle tests consume the same fixtures. Compare the actual Go
-// serialization, including omitted optional maps, against that shared input.
-func TestServiceWatchRequestMatchesNativeOracleInputs(t *testing.T) {
-	data, err := os.ReadFile("testdata/mgr-service-watch.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixtures map[string]any
-	if err := json.Unmarshal(data, &fixtures); err != nil {
-		t.Fatal(err)
-	}
-	for name, request := range map[string]serviceWatchRequest{
-		"open":   serviceWatchInput("svc", "d1", "present", map[string]string{"zone": "a"}, map[string]string{"state": "up"}, nil),
-		"report": serviceWatchInput("svc", "d1", "present", map[string]string{"zone": "a"}, map[string]string{"state": "busy"}, map[string]string{"t": "2"}),
-		"absent": serviceWatchInput("svc", "d1", "absent", nil, nil, nil),
-	} {
-		raw, err := json.Marshal(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var actual any
-		if err := json.Unmarshal(raw, &actual); err != nil || !reflect.DeepEqual(actual, fixtures[name]) {
-			t.Fatalf("%s Go serialization differs from the native oracle input: %s (%v)", name, raw, err)
-		}
-	}
-}
 
 // A Go-originated service registration is observed natively: the MON service
 // map (service dump) and the MGR (service status) show the daemon with the

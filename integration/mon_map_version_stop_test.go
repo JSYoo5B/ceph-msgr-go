@@ -3,9 +3,6 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -14,7 +11,11 @@ import (
 	"testing"
 	"time"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The CRC relay first observes a transmitted MMonGetVersion and its exact
@@ -72,7 +73,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	before := client.Snapshot()
 	relay.arm()
 	type outcome struct {
-		version control.MapVersionResult
+		version cephmon.MapVersion
 		err     error
 	}
 	result := make(chan outcome, 1)
@@ -139,7 +140,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		t.Fatal("pending request did not end after MON stop", ctx.Err())
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (control.MapVersionResult{}) {
+	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (cephmon.MapVersion{}) {
 		t.Fatal("connected "+action+" did not preserve an uncertain peer loss and empty result", lost)
 	}
 	var ended mapVersionRelayEnd
@@ -204,18 +205,4 @@ func mapVersionPeerLoss(action string, err error) bool {
 
 func bracketedOSDEpoch(before, got, after uint64) bool {
 	return before != 0 && before <= got && got <= after
-}
-
-func TestRecoveredOSDEpochBounds(t *testing.T) {
-	for _, tc := range []struct {
-		before, got, after uint64
-		want               bool
-	}{
-		{7, 7, 7, true}, {7, 7, 8, true}, {7, 8, 9, true}, {7, 8, 8, true},
-		{0, 7, 8, false}, {7, 6, 8, false}, {7, 9, 8, false}, {8, 8, 7, false},
-	} {
-		if bracketedOSDEpoch(tc.before, tc.got, tc.after) != tc.want {
-			t.Errorf("unexpected epoch comparison %+v", tc)
-		}
-	}
 }

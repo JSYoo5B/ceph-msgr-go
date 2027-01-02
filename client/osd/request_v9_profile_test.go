@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,11 +13,16 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
+
+const (
+	v9TraceStart = 87
+	v9TraceEnd   = v9TraceStart + 7
 )
 
 func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.T) {
@@ -48,7 +54,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		input.Operations = []Operation{{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: action, Generation: generation}}}
 		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 		reply.Transaction = req.Transaction
-		if err := osdMapsWrite(peer, reply); err != nil {
+		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -63,18 +69,22 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	if err := next.preflightWatchReconnect(nextRoute, cookie); err != nil {
 		t.Fatal("v9 preflight refused", err)
 	}
-	for _, edit := range []func(*Request){
-		func(r *Request) { r.MapEpoch = 0 },
-		func(r *Request) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
-		func(r *Request) { r.Placement.PG.Pool++ },
+	for name, edit := range map[string]func(*Request){
+		"epoch":   func(r *Request) { r.MapEpoch = 0 },
+		"time":    func(r *Request) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
+		"pool":    func(r *Request) { r.Placement.PG.Pool++ },
+		"primary": func(r *Request) { r.Placement.Primary++ },
 	} {
 		bad := nextRoute
 		bad.Placement = cloneOSDPlacement(nextRoute.Placement)
 		edit(&bad)
 		before := refOf(c).osdConns().next.Load()
 		w, result, err := next.ReconnectWatch(ctx, watch.w, bad)
-		if w != nil || err == nil || result.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
-			t.Fatal("failed preflight submitted", result, err)
+		if w != nil || !errors.Is(err, cephosd.ErrRequest) || result.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
+			t.Fatal(name, "failed preflight submitted or returned wrong cause", result, err)
+		}
+		if (name == "pool" || name == "primary") && !strings.Contains(err.Error(), "explicit PG and connection primary") {
+			t.Fatal(name, err)
 		}
 		client.Of(c).Mu.Lock()
 		unchanged := watch.w.registration.owner == watch.w.WatchStream && watch.w.registration.generation == 7 && watch.w.terminal == nil && (next.watchState == nil || len(next.watchState.streams) == 0)
@@ -160,7 +170,7 @@ func assertReplicatedRequestProfile(t *testing.T, profile control.OSDProfile, m 
 		t.Fatal("profile selected another request envelope", profile, m)
 	}
 	if profile.RequestV9() {
-		if len(m.Front) < 94 || !bytes.Equal(m.Front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {
+		if len(m.Front) < v9TraceEnd || !bytes.Equal(m.Front[v9TraceStart:v9TraceEnd], []byte{1, 1, 1, 0, 0, 0, 0}) {
 			t.Fatal("public v9 did not emit canonical empty OTEL")
 		}
 		if binary.LittleEndian.Uint64(m.Front[len(m.Front)-8:])&(1<<49|1<<57|1<<58) != (1<<49 | 1<<57 | 1<<58) {
@@ -184,12 +194,6 @@ func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
 	if p != 3 || !p.Valid() || !p.ReplicatedPG() || !p.ReplyV8() || !p.RequestV9() {
 		t.Fatal("fixed v9 enum/capability changed")
 	}
-	if err := profileRefusal(control.Options{OSDProfile: p}); !errors.Is(err, control.ErrOSDDisabled) {
-		t.Fatal(err)
-	}
-	if err := profileRefusal(control.Options{EnableOSD: true, OSDProfile: p}); err != nil {
-		t.Fatal(err)
-	}
 	o := backoffUnitConnection()
 	o.client.options.OSDProfile = p
 	r := backoffTransportRequest()
@@ -198,8 +202,8 @@ func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Placement = nil
-	if err := o.validatePlacement(r); err == nil {
-		t.Fatal("v9 accepted missing actual PG")
+	if err := o.validatePlacement(r); !errors.Is(err, cephosd.ErrRequest) || !strings.Contains(err.Error(), "explicit PG") {
+		t.Fatal("missing actual PG", err)
 	}
 	o.features = 1<<49 | 1<<57
 	m := nativeReplyV8Message(t, "reply-v8-native-success")
@@ -261,65 +265,60 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 		t.Fatal("v9 backoff fell back to v8 parser", err)
 	}
 	m.Front = bytes.Clone(m.Front)
-	m.Front[93] = 1
+	m.Front[v9TraceEnd-1] = 1
 	if err := o.beforeWriteBackoff(m); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("nonempty trace escaped installed v9 writer gate", err)
 	}
 }
 
-// An erasure-coded placement is not a request-v9 shape (the v9 codec sends
-// only NO_SHARD). The refusal is local and public: it happens before the call
-// slot, the MON and the transaction counter, while the reply-v8 profile admits
-// the same placements. Synthetic transport only; no native v9 EC request is
-// claimed.
-func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T) {
-	placements := map[string]func(*Placement){
-		"shard 0":          func(p *Placement) { p.Erasure, p.Shard = true, 0 },
-		"nonprimary shard": func(p *Placement) { p.Erasure, p.Shard = true, 2 },
-		"primary-first pg_temp": func(p *Placement) {
-			p.Erasure, p.Shard, p.PrimaryFirst = true, 2, &PrimaryFirst{PoolSize: 4, NonprimaryShards: 1}
-		},
-	}
-	for name, edit := range placements {
+func TestOSDRequestV9InvalidShardBeforeSubmission(t *testing.T) {
+	const profile = control.OSDProfileReplicatedPGRequestV9ReplyV8
+	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, profile)
+	for name, shard := range map[string]uint8{"out-of-range": 128, "NO_SHARD": 255} {
 		t.Run(name, func(t *testing.T) {
-			o := backoffUnitConnection()
-			o.client.options.OSDProfile = control.OSDProfileReplicatedPGRequestV9ReplyV8
-			// A foreign owner holds the sole slot and the MON is unstarted, so
-			// a refusal that reached either would time out instead.
-			o.client.core.Calls = make(chan struct{}, 1)
-			o.client.core.Calls <- struct{}{}
 			r := backoffTransportRequest()
-			r.Placement.Primary = o.target.ID
-			edit(r.Placement)
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			result, err := o.Request(ctx, r)
-			if !errors.Is(err, cephosd.ErrOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
-				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
+			r.Placement.Erasure = true
+			unit := cachePreflightConnection(profile)
+			r.Placement.Primary = unit.target.ID
+			requirePreflightRefusal(t, unit, r, func(r *Request) { r.Placement.Shard = shard }, cephosd.ErrRequest)
+
+			r.Placement.Primary, r.Placement.Shard = o.target.ID, shard
+			reply, err := o.Request(ctx, r)
+			if !errors.Is(err, cephosd.ErrRequest) || !strings.Contains(err.Error(), "invalid shard") || reply.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 {
+				t.Fatal("invalid shard reached submission or failed for another reason", shard, reply.Submission, err)
 			}
-			o.client.options.OSDProfile = control.OSDProfileReplicatedPGReplyV8
-			if err := o.validatePlacement(r); err != nil {
-				t.Fatal("reply-v8 profile refused its erasure placement", err)
-			}
+			peer.requireNoRequest(t, o)
 		})
 	}
+}
 
-	// On a live v9 session the refused request sends nothing, and the next
-	// replicated request is the first frame and takes the first TID.
-	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
-	r := backoffTransportRequest()
-	r.Placement.Primary = o.target.ID
-	r.Operations = []Operation{{Code: Stat}}
-	erasure := r
-	erasure.Placement = &Placement{PG: r.Placement.PG, Primary: r.Placement.Primary, Erasure: true, Shard: 0}
-	if result, err := o.Request(ctx, erasure); !errors.Is(err, cephosd.ErrOperation) || result.Submission.Transaction != 0 {
-		t.Fatal("live v9 session sent an erasure placement", err, result.Submission)
-	}
-	pending, stop := context.WithCancel(ctx)
-	defer stop()
-	go func() { _, _ = o.Request(pending, r) }()
-	m := peer.next(t)
-	if m.Type != 42 || m.Version != 9 || m.Transaction != 1 || int8(m.Front[23]) != -1 {
-		t.Fatal("first frame after the refusal is not the replicated v9 request", m.Type, m.Version, m.Transaction, m.Front[23])
+func TestOSDRequestV9Placement(t *testing.T) {
+	const profile = control.OSDProfileReplicatedPGRequestV9ReplyV8
+	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, profile)
+	for _, tc := range []struct {
+		erasure bool
+		shard   uint8
+		first   *PrimaryFirst
+		wire    int8
+	}{{false, 0, nil, -1}, {true, 0, nil, 0}, {true, 2, nil, 2}, {true, 2, &PrimaryFirst{PoolSize: 4, NonprimaryShards: 1}, 1}} {
+		r := backoffTransportRequest()
+		r.Placement.Erasure, r.Placement.Shard, r.Placement.PrimaryFirst = tc.erasure, tc.shard, tc.first
+		done := clienttest.Go(func() (Reply, error) { return o.Request(ctx, r) })
+		sent := peer.next(t)
+		assertReplicatedRequestProfile(t, profile, sent)
+		target, err := osdproto.DecodeRequestV9AdmissionTarget(sent, 4096)
+		if err != nil || target.Shard != tc.wire || target.Object.Hash != r.Object.Hash {
+			t.Fatal("wire placement", tc, target, err)
+		}
+		reply := replyV8ProfileMessage(r, [][]byte{{42}}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
+		reply.Transaction = sent.Transaction
+		if err := peer.writeMessage(reply); err != nil {
+			t.Fatal(err)
+		}
+		got := <-done
+		placement := got.Value.Submission.Placement
+		if got.Err != nil || placement == nil || placement.Shard != tc.shard || placement.Erasure != tc.erasure || got.Value.Submission.Transaction != sent.Transaction || !bytes.Equal(got.Value.RawData, []byte{42}) {
+			t.Fatal(got)
+		}
 	}
 }

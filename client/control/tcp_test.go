@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -14,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // This exercises the default Go TCP dialer with synthetic authenticated peers.
@@ -75,7 +75,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 					select {
 					case err := <-peerDone:
 						if err != nil {
-							t.Logf("worker exited with %v", err)
+							t.Logf("mock peer exited with %v", err)
 						}
 					case <-time.After(3 * time.Second):
 						t.Error("TCP peer did not stop after connection cleanup")
@@ -110,7 +110,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 			}
 			result, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"deny"}`), Input: raw})
 			var rejected *ceph.CommandError
-			if result.Code != -13 || result.Message != "status text" || !bytes.Equal(result.Data, raw) || !errors.As(err, &rejected) || rejected.Code != -13 {
+			if result.Code != -cephEACCES || result.Message != "status text" || !bytes.Equal(result.Data, raw) || !errors.As(err, &rejected) || rejected.Code != -cephEACCES {
 				t.Fatal("TCP server rejection was not preserved", result, err)
 			}
 			call, cancel := context.WithCancel(ctx)

@@ -3,10 +3,11 @@ package osd
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -60,6 +61,31 @@ func TestScrubListResultDecodingAndReply(t *testing.T) {
 	op := OperationResult{Code: ceph.OSDOpScrubList, PayloadLength: uint32(len(e.Data)), Data: e.Data}
 	if err := ValidateScrubListReply(r, Reply{PG: r.PG, Operations: []OperationResult{op}}, false); err != nil {
 		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, reason string
+		change       func(*Reply)
+	}{
+		{"object", "identity", func(v *Reply) { v.Object = "object" }},
+		{"PG", "identity", func(v *Reply) { v.PG.Seed++ }},
+		{"retry", "identity", func(v *Reply) { v.RetryAttempt++ }},
+		{"operations", "identity", func(v *Reply) { v.Operations = nil }},
+		{"flags", "union", func(v *Reply) { v.Operations[0].Flags = 1 }},
+		{"offset", "union", func(v *Reply) { v.Operations[0].Offset = 1 }},
+		{"length", "union", func(v *Reply) { v.Operations[0].Length = 1 }},
+		{"truncate size", "union", func(v *Reply) { v.Operations[0].TruncateSize = 1 }},
+		{"truncate sequence", "union", func(v *Reply) { v.Operations[0].TruncateSequence = 1 }},
+		{"payload", "union", func(v *Reply) { v.Operations[0].PayloadLength++ }},
+		{"failure", "has output", func(v *Reply) { v.Result = -2 }},
+		{"positive result", "invalid OSD scrub", func(v *Reply) { v.Result = 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := Reply{PG: r.PG, Operations: []OperationResult{op}}
+			tc.change(&bad)
+			if err := ValidateScrubListReply(r, bad, false); err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatal(err)
+			}
+		})
 	}
 	refused := Reply{PG: r.PG, Result: -2, Operations: []OperationResult{{Code: ceph.OSDOpScrubList}}}
 	if err := ValidateScrubListReply(r, refused, false); err != nil {

@@ -27,9 +27,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // osdPeeringResult is the osdpeering oracle's receipt
@@ -307,7 +306,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 					return
 				}
 			}
-			s, err := m.ReplyRepOp(r.ctx, osd.RepOpResponse{From: self, Result: 0, MapEpoch: r.epoch(op.MapEpoch), AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: op.Version})
+			s, err := m.ReplyRepOp(r.ctx, osd.RepOpResponse{From: self, Result: 0, MapEpoch: r.epoch(op.MapEpoch), AckType: cephosd.FlagOnDisk, LastCompleteOnDisk: op.Version})
 			r.sent(s, err, "repop reply")
 		case m.UpdateLogMissing != nil:
 			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, ceph.EVersion{})
@@ -342,6 +341,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 // sender and applied range, and reports the resulting epoch.
 //
 //spec:live OSD daemon peering and replication messages
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults
 //ceph:cluster osd=1 capabilities=osd-role-peering
 //ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 capabilities=osd-peering-faults
@@ -637,7 +637,7 @@ func runOSDReplica(t *testing.T, fixture osdReplicaFixture, probe *osdHeartbeatP
 		old := osdRoleDump(t, ctx, admin)
 		// Hold a synthetic previous-interval reply in the consumer. A new
 		// peer cannot reuse the old generation's session-bound reply handle.
-		stale := cephosd.OSDRepOpReply{PG: cephosd.SPGID{PG: ceph.PGID{Pool: uint64(poolID)}, Shard: -1}, MapEpoch: old.Epoch, MinEpoch: old.Epoch, From: ceph.PGShard{OSD: int32(id), Shard: -1}, AckType: cephosd.OSDFlagOnDisk, TID: 77}
+		stale := cephosd.OSDRepOpReply{PG: cephosd.SPGID{PG: ceph.PGID{Pool: uint64(poolID)}, Shard: -1}, MapEpoch: old.Epoch, MinEpoch: old.Epoch, From: ceph.PGShard{OSD: int32(id), Shard: -1}, AckType: cephosd.FlagOnDisk, TID: 77}
 		shutdown()
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "osd down", "ids": []string{strconv.Itoa(id)}})
 		down := osdRoleUntil(t, ctx, admin, time.Minute, "Go down", func(d nativeOSDRoleDump) bool { e, ok := d.osd(id); return ok && e.Up == 0 })

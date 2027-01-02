@@ -5,19 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"sync/atomic"
 	"time"
 
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -71,7 +68,7 @@ func init() {
 }
 
 // Dial establishes and authenticates a MON connection and verifies a MonMap
-// whose configured minimum monitor release is Tentacle or later. ctx governs
+// whose minimum monitor release is Quincy (17) or later. ctx governs
 // setup only: canceling it after Dial returns does not affect the client.
 // Close owns the returned client's lifetime. Until then the client recovers
 // MON sessions and renews tickets in the background. On error no connection
@@ -93,7 +90,7 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxInFlightBytes: options.MaxInFlightBytes,
 		MaxFrameSize:     options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
-		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
+		MonProfile:     policy.Profile{MonFullOSDMap: options.EnableFullOSDMapEncoding, MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools},
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
 		EnableMgrService: options.EnableMgrService,
 	}, auth, options.MaxInFlight)
@@ -110,11 +107,11 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
 	}
-	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < 19 {
+	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.minimumRelease() < ceph.ReleaseSquid {
 		if options.OSDProfile.RequestV9() {
 			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
 		}
-		return nil, fmt.Errorf("%w: CephFS CHARMAP requires Squid or later", ceph.ErrRelease)
+		return nil, fmt.Errorf("%w: CephFS CHARMAP requires a minimum MON release of Squid or later", ceph.ErrRelease)
 	}
 	return c, nil
 }
@@ -157,7 +154,8 @@ func normalizeOptions(options *Options) error {
 		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
 	}
 	if options.MaxInFlight == 0 {
-		options.MaxInFlight = 64
+		const defaultMaxInFlight = 64
+		options.MaxInFlight = defaultMaxInFlight
 	}
 	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
 		return errors.New("ceph: MaxInFlight must be between 1 and 1024")
@@ -214,7 +212,7 @@ func clientAuth(options Options) (*cephx.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	requestBytes := max(largest.FrameSize(), 57+uint64(len(strings.TrimPrefix(auth.Name, "client."))))
+	requestBytes := max(largest.FrameSize(), mon.GetConfig(auth.Name, "").FrameSize())
 	if uint64(len(options.Hostname))+requestBytes > uint64(options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}

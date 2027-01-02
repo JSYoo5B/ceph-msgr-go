@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
@@ -67,7 +69,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}
 					var auth messenger.Authenticator
 					if role == 1 {
-						auth = replicatedPGV8MONHandshakeAuth{fixture: fixture}
+						auth = monHandshakeAuth{fixture: fixture}
 					} else {
 						auth = replicatedPGV8HandshakeAuth{fixture: fixture}
 					}
@@ -116,9 +118,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					_ = client.Close()
 					select {
 					case err := <-done:
-						if err != nil {
-							t.Logf("worker exited with %v", err)
-						}
+						peertest.Check(t, err)
 					case <-ctx.Done():
 						t.Fatal("peer handshake did not finish")
 					}

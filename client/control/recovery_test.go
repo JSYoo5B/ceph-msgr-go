@@ -3,17 +3,18 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -127,12 +128,14 @@ func TestContextCancellationWhileWaitingForMonitorRecovery(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	c, err := Dial(context.Background(), options)
+	setup, stopSetup := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stopSetup()
+	c, err := Dial(setup, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
-	_, _ = c.MonCommand(context.Background(), ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
+	_, _ = c.MonCommand(setup, ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, context.DeadlineExceeded) {
@@ -143,7 +146,7 @@ func TestContextCancellationWhileWaitingForMonitorRecovery(t *testing.T) {
 func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	started, release := make(chan struct{}), make(chan struct{})
-	defer close(release)
+	releasePeer := sync.OnceFunc(func() { close(release) })
 	var attempts atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
@@ -163,6 +166,7 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(c)
+	defer releasePeer()
 	result := make(chan error, 1)
 	go func() {
 		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"delay"}`)})
@@ -201,7 +205,7 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 		t.Fatal("renewal closed a monitor with an outstanding command", old.Err())
 	}
 	// Unblock before Close so the test peer can respond and shut down.
-	release <- struct{}{}
+	releasePeer()
 	select {
 	case err := <-result:
 		if err != nil {

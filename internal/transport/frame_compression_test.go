@@ -3,8 +3,10 @@ package transport
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"fmt"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // A frame written with compression enabled round-trips through the real
@@ -28,17 +30,17 @@ func TestFrameCompressionRoundTrip(t *testing.T) {
 		for _, tc := range cases {
 			var buf bytes.Buffer
 			w := NewWriter(&buf, 1<<20)
-			if err := w.EnableCompression(method, 512); err != nil {
+			if err := w.EnableCompression(method); err != nil {
 				t.Fatal(err)
 			}
 			if err := w.Write(tc.frame); err != nil {
 				t.Fatalf("method %d %s write: %v", method, tc.name, err)
 			}
 			onwire := buf.Bytes()
-			if len(onwire) < 32 {
+			if len(onwire) < preambleSize {
 				t.Fatalf("method %d %s: short onwire", method, tc.name)
 			}
-			gotComp := onwire[26]&FrameEarlyDataCompressed != 0
+			gotComp := onwire[flagsOffset]&FrameEarlyDataCompressed != 0
 			if gotComp != tc.wantComp {
 				t.Fatalf("method %d %s: compressed flag %v, want %v", method, tc.name, gotComp, tc.wantComp)
 			}
@@ -77,7 +79,7 @@ func TestFrameCompressionRoundTrip(t *testing.T) {
 func TestFrameCompressionUnexpected(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf, 1<<20)
-	if err := w.EnableCompression(CompAlgZstd, 1); err != nil {
+	if err := w.EnableCompression(CompAlgZstd); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Write(Frame{Tag: Message, Segments: [][]byte{bytes.Repeat([]byte("x"), 1000)}}); err != nil {
@@ -92,28 +94,36 @@ func TestFrameCompressionUnexpected(t *testing.T) {
 // With compression negotiated, an uncompressed frame (below min size, flag
 // clear) still round-trips: the receiver must handle a mix.
 func TestFrameCompressionMixed(t *testing.T) {
-	var buf bytes.Buffer
-	w := NewWriter(&buf, 1<<20)
-	if err := w.EnableCompression(CompAlgSnappy, 512); err != nil {
-		t.Fatal(err)
-	}
-	frames := []Frame{
-		{Tag: Message, Segments: [][]byte{[]byte("short")}},
-		{Tag: Message, Segments: [][]byte{bytes.Repeat([]byte("compress me "), 100)}},
-	}
-	for _, f := range frames {
-		if err := w.Write(f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r := NewReader(&buf, 1<<20)
-	if err := r.EnableCompression(CompAlgSnappy); err != nil {
-		t.Fatal(err)
-	}
-	for i, f := range frames {
-		got, err := r.Read()
-		if err != nil || !bytes.Equal(got.Segments[0], f.Segments[0]) {
-			t.Fatalf("frame %d mixed round trip: %v", i, err)
-		}
+	for _, method := range SupportedCompressionMethods {
+		t.Run(fmt.Sprintf("method-%d", method), func(t *testing.T) {
+			var buf bytes.Buffer
+			w := NewWriter(&buf, 1<<20)
+			if err := w.EnableCompression(method); err != nil {
+				t.Fatal(err)
+			}
+			frames := []Frame{
+				{Tag: Message, Segments: [][]byte{[]byte("short")}},
+				{Tag: Message, Segments: [][]byte{bytes.Repeat([]byte("compress me "), 100)}},
+			}
+			for i, f := range frames {
+				start := buf.Len()
+				if err := w.Write(f); err != nil {
+					t.Fatal(err)
+				}
+				if compressed := buf.Bytes()[start+flagsOffset]&FrameEarlyDataCompressed != 0; compressed != (i == 1) {
+					t.Fatalf("frame %d compressed %v", i, compressed)
+				}
+			}
+			r := NewReader(&buf, 1<<20)
+			if err := r.EnableCompression(method); err != nil {
+				t.Fatal(err)
+			}
+			for i, f := range frames {
+				got, err := r.Read()
+				if err != nil || !bytes.Equal(got.Segments[0], f.Segments[0]) {
+					t.Fatalf("frame %d mixed round trip: %v", i, err)
+				}
+			}
+		})
 	}
 }

@@ -5,18 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // These fixtures call private connectMonitor themselves. Keep the autonomous
@@ -191,13 +192,21 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 			}
 			admissionErr := c.core.ConnectMonitor(admissionCtx)
 			stopAdmission()
-			if admissionErr == nil {
-				t.Fatal("unverified candidate was admitted", failure)
+			want := map[string]error{"release": ceph.ErrRelease, "malformed": message.ErrFrame, "timeout": context.DeadlineExceeded}
+			if failure == "FSID" {
+				if !errors.Is(admissionErr, ceph.ErrFSIDMismatch) {
+					t.Fatal("expected candidate FSID mismatch", admissionErr)
+				}
+			} else if failure == "missing" {
+				// The peer closes its pipe after the MgrMap. Either the
+				// subscription write or the MonMap read sees the close first.
+				if !errors.Is(admissionErr, io.EOF) && !errors.Is(admissionErr, io.ErrClosedPipe) {
+					t.Fatal("expected peer close before MonMap", admissionErr)
+				}
+			} else if !errors.Is(admissionErr, want[failure]) {
+				t.Fatalf("expected %v, got %v", want[failure], admissionErr)
 			}
 			if failure == "timeout" {
-				if !errors.Is(admissionErr, context.DeadlineExceeded) {
-					t.Fatal("missing MonMap did not terminate at the candidate deadline", admissionErr)
-				}
 				select {
 				case <-missingMonMap:
 				default:
@@ -229,6 +238,10 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 }
 
 func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
+	synctest.Test(t, testMonitorAdmissionPublishesLatestBufferedManagerMap)
+}
+
+func testMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	early, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	c, ctx, started, mutations := monitorAdmissionClient(t, func(send func(message.Message) error) error {
@@ -256,10 +269,11 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("candidate did not send mgrmap-first subscriptions", ctx.Err())
 	}
+	synctest.Wait()
 	select {
 	case err := <-mutation:
 		t.Fatal("unverified early MGR maps interrupted a valid mutation", err)
-	case <-time.After(30 * time.Millisecond):
+	default:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}

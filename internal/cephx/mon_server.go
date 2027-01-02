@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -312,7 +312,7 @@ func (s *MonAuthServer) Handle(request []byte) ([]byte, int32) {
 		return s.authSessionKey(d, 0, false)
 	case requestPrincipalKey:
 		return s.principalSessionKey(d)
-	case requestRotatingKey:
+	case RequestRotatingKey:
 		return s.rotatingKey(d)
 	}
 	s.lastReason = "unknown request type"
@@ -561,7 +561,7 @@ func (s *MonAuthServer) rotatingKey(d *wire.Decoder) ([]byte, int32) {
 		return s.fail(CodeEPERM, "undecodable rotating request")
 	}
 	e := wire.Encoder{}
-	responseHeader(&e, requestRotatingKey, 0)
+	responseHeader(&e, RequestRotatingKey, 0)
 	secrets, ok := s.keys.Entity(s.entity)
 	set, found := s.keys.Rotating(s.entity)
 	if !ok || !found || len(set.Keys) > maxRotatingKeys {

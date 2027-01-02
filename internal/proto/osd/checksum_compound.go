@@ -3,7 +3,6 @@ package osd
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -24,7 +23,8 @@ func ChecksumCompound(ops []Operation) bool {
 	if len(ops) < 2 {
 		return false
 	}
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		if op.Code == ceph.OSDOpChecksum {
 			return true
 		}
@@ -33,7 +33,8 @@ func ChecksumCompound(ops []Operation) bool {
 }
 
 func validateChecksumCompoundShape(ops []Operation) error {
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		switch op.Code {
 		case ceph.OSDOpChecksum, ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent:
 		default:
@@ -59,7 +60,8 @@ func validateChecksumCompoundWork(ops []Operation, limit uint32) error {
 		return err
 	}
 	var work, input uint64
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		var read, bytes uint64
 		switch op.Code {
 		case ceph.OSDOpChecksum:

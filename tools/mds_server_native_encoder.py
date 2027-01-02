@@ -10,25 +10,17 @@ request head versions 1 and 2, MClientReconnect 3, MClientReclaim RESET and
 FINISH and MClientMetrics as a stock client sends them, and MClientCaps
 without MDS_INLINE_DATA and MClientReclaimReply as a stock MDS sends them.
 Each is checked with a
-fresh native decoder. Run it in an owned disposable container of the pinned
-image, with a writable tools mount (the bootstrap touches its wrapper):
+fresh native decoder. Replay on Linux amd64 with Docker.
 
-    docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
-        python3 /tools/mds_server_native_encoder.py --work /work \\
-        --wrapper /tools/mds_server_native_encoder.cc > proof.json
-
-The last stdout line is the proof; internal/mds/testdata keeps it as
-mds-server-native-provenance.json.
+    python3 tools/native_vectors.py compare mds_server 20.2.4
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 # name: (type, version, compat, priority, tid, segments present besides front)
 SHAPES = {
     "request-head-v1": (24, 6, 1, 127, 0x51, ()),

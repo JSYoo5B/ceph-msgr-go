@@ -1,12 +1,13 @@
 package integration_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdJournalLostAppendSample is a consistent record of one run in the given
@@ -63,6 +64,21 @@ func rbdJournalLostAppendSample(mode string) *rbdJournalLostAppendRecord {
 		r.Gate.WithheldBytesSeen, r.WithheldBeforeCancel, r.Barrier, r.BarrierPolls = flag(true), flag(true), "polled object size", n(2)
 	}
 	return r
+}
+
+func TestRBDJournalLostAppendRequiresDistinctClients(t *testing.T) {
+	for _, change := range []func(*rbdJournalLostAppendRecord){
+		func(r *rbdJournalLostAppendRecord) { r.ObserverGlobalID = 0 },
+		func(r *rbdJournalLostAppendRecord) { r.ObserverGlobalID = r.SubjectGlobalID },
+		func(r *rbdJournalLostAppendRecord) { r.WatchCookie = 0 },
+		func(r *rbdJournalLostAppendRecord) { r.Entry.SHA256 = "" },
+	} {
+		r := rbdJournalLostAppendSample("secure")
+		change(r)
+		if problems := rbdJournalLostAppendClaims(r, "replay"); !slices.Contains(problems, "identity: entry or client identity incomplete") {
+			t.Errorf("missing identity refusal: %v", problems)
+		}
+	}
 }
 
 // TestRBDJournalLostAppendClaims feeds the claims contradictory records. Each

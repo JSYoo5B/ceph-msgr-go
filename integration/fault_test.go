@@ -6,10 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"sync"
@@ -17,7 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephLostMutationReplyIntegration blocks the mutation reply and checks
@@ -80,7 +80,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 		var server *ceph.CommandError
 		var uncertain *messenger.OutcomeUnknownError
 		var connection *net.OpError
-		missing := errors.As(err, &server) && server.Code == -2
+		missing := errors.As(err, &server) && server.Code == -cephENOENT
 		transient := errors.As(err, &uncertain) || errors.As(err, &connection) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)
 		if !missing && !transient {
 			t.Fatal("independent client could not observe the server mutation", err, string(result.Data))

@@ -17,6 +17,7 @@
 //   redirect), MOSDBackoff BLOCK and UNBLOCK, MWatchNotify NOTIFY,
 //   NOTIFY_COMPLETE and DISCONNECT, MCommandReply and MOSDMap 4/3.
 // All values are synthetic constants; none belongs to a cluster.
+#include "native_bytes.h"
 #include "native_features.h"
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
@@ -46,11 +47,7 @@ const uint64_t all_features = CEPH_FEATURES_ALL;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
-}
+
 uuid_d fsid() {
   uuid_d u;
   require(u.parse(fsid_text), "fsid parse");
@@ -82,10 +79,10 @@ void emit(const std::filesystem::path& root, const std::string& name, Message* m
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   std::cout << name << " type=" << type << " v=" << version << " compat=" << compat
             << " front=" << uint32_t(h.front_len) << " data=" << uint32_t(h.data_len) << "\n";
 }

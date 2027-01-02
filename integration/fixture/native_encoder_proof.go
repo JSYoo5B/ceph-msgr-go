@@ -54,6 +54,41 @@ func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin ceph
 			return nil, fmt.Errorf("unsupported native MDS %s encoder specification", mds.label)
 		}
 	}
+
+	proof, err := scanReleaseProof(path)
+	if err != nil {
+		return nil, fmt.Errorf("scan native proof: %w", err)
+	}
+	if err := verifyReleaseHeader(proof, wrapperHash, spec, pin, live); err != nil {
+		return nil, fmt.Errorf("verify native proof header: %w", err)
+	}
+	fixtures, ok := proof["fixtures"].(map[string]any)
+	if !ok || len(fixtures) != len(spec.names) {
+		return nil, fmt.Errorf("native proof lacks its %d encoder vectors", len(spec.names))
+	}
+	for i, name := range spec.names {
+		fixture, ok := fixtures[name].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("native proof lacks %s", name)
+		}
+
+		segments, err := decodeProofSegments(name, fixture, spec)
+		if err != nil {
+			return nil, fmt.Errorf("decode vector %s: %w", name, err)
+		}
+		if spec.kind != osdEncoder {
+			err = verifyMDSVector(name, fixture, segments, spec, pin)
+		} else {
+			err = verifyOSDVector(name, fixture, segments, spec, i)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("verify vector %s: %w", name, err)
+		}
+	}
+	return proof, nil
+}
+
+func scanReleaseProof(path string) (map[string]any, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -73,100 +108,104 @@ func readReleaseProof(path, wrapperHash string, spec nativeEncoderSpec, pin ceph
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
+
+	return proof, nil
+}
+
+func verifyReleaseHeader(proof map[string]any, wrapperHash string, spec nativeEncoderSpec, pin cephRelease, live bool) error {
 	if (live || proof["ceph_release"] != nil) && proof["ceph_release"] != pin.Family {
-		return nil, errors.New("native proof release differs from the selected family")
+		return errors.New("native proof release differs from the selected family")
 	}
 	if proof["ceph_commit"] != pin.Commit || proof["image"] != pin.Image || proof["native_payload_encoder_verified"] != true || proof["native_message_header_verified"] != true || proof["wrapper_sha256"] != wrapperHash {
-		return nil, errors.New("native proof lacks the exact source, image, wrapper or successful payload/header encoding receipt")
+		return errors.New("native proof lacks the exact source, image, wrapper or successful payload/header encoding receipt")
 	}
 	if spec.command != mutationEncoderSpec.command && proof["native_payload_decoder_verified"] != true {
-		return nil, errors.New("native proof lacks its independent decoder receipt")
+		return errors.New("native proof lacks its independent decoder receipt")
 	}
 	if spec.kind != osdEncoder {
 		if err := validateNativeMDSMapSourceProof(proof, pin); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	fixtures, ok := proof["fixtures"].(map[string]any)
-	if !ok || len(fixtures) != len(spec.names) {
-		return nil, fmt.Errorf("native proof lacks its %d encoder vectors", len(spec.names))
+
+	return nil
+}
+
+func decodeProofSegments(name string, fixture map[string]any, spec nativeEncoderSpec) (map[string][]byte, error) {
+	// Only the capability suite carries a (possibly empty) middle segment,
+	// and only the reconnect suite an empty front (its payload is data).
+	names := []string{"header", "front", "data"}
+	if spec.kind == encodeMdsCaps {
+		names = []string{"header", "front", "middle", "data"}
 	}
-	for i, name := range spec.names {
-		fixture, ok := fixtures[name].(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("native proof lacks %s", name)
+	segments := make(map[string][]byte, len(names))
+	for _, segment := range names {
+		h, ok := fixture[segment+"_hex"].(string)
+		data, err := hex.DecodeString(h)
+		number, numeric := fixture[segment+"_bytes"].(json.Number)
+		count, countErr := number.Int64()
+		if !ok || err != nil || !numeric || countErr != nil || count != int64(len(data)) || segment == "front" && (len(data) == 0) != (spec.kind == encodeMdsReconnect) || segment == "header" && len(data) != 41 {
+			return nil, fmt.Errorf("native proof has invalid %s %s bytes", name, segment)
 		}
-		// Only the capability suite carries a (possibly empty) middle segment,
-		// and only the reconnect suite an empty front (its payload is data).
-		names := []string{"header", "front", "data"}
-		if spec.kind == encodeMdsCaps {
-			names = []string{"header", "front", "middle", "data"}
-		}
-		segments := make(map[string][]byte, len(names))
-		for _, segment := range names {
-			h, ok := fixture[segment+"_hex"].(string)
-			data, err := hex.DecodeString(h)
-			number, numeric := fixture[segment+"_bytes"].(json.Number)
-			count, countErr := number.Int64()
-			if !ok || err != nil || !numeric || countErr != nil || count != int64(len(data)) || segment == "front" && (len(data) == 0) != (spec.kind == encodeMdsReconnect) || segment == "header" && len(data) != 41 {
-				return nil, fmt.Errorf("native proof has invalid %s %s bytes", name, segment)
-			}
-			segments[segment] = data
-		}
-		if spec.kind != osdEncoder {
-			validate := mds.validate
-			if version := map[string]uint8{"quincy": 11, "umbrella": 13}[pin.Family]; spec.kind == encodeMdsCaps && version != 0 {
-				validate = func(name string, f map[string]any, s map[string][]byte) error {
-					return validateCapsVersion(name, f, s, version)
-				}
-			}
-			if spec.kind == encodeMdsSessions && pin.Family == "quincy" {
-				validate = func(name string, f map[string]any, s map[string][]byte) error {
-					return validateSessionVersion(name, f, s, 5)
-				}
-			}
-			if spec.kind == encodeMdsRequests && pin.Family != "tentacle" {
-				version := map[string]uint8{"quincy": 6, "reef": 7, "umbrella": 9}[pin.Family]
-				validate = func(name string, f map[string]any, s map[string][]byte) error {
-					return validateRequestVersion(name, f, s, version)
-				}
-			}
-			if err := validate(name, fixture, segments); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		requestVersion := spec.requestVersion
-		if spec.replyVersion != 0 && (spec.replyVersion != 8 || spec.requests != 0 || spec.events != 0 || spec.controls || spec.requestVersion != 0 || spec.mixedV8) {
-			return nil, errors.New("native proof has unsupported all-reply v8 configuration")
-		}
-		if spec.mixedV8 && (requestVersion != 8 || spec.requests < 1 || spec.requests >= len(spec.names)) {
-			return nil, errors.New("native proof has unsupported mixed v8-request/v6-reply configuration")
-		}
-		if requestVersion != 0 && (requestVersion != 8 || !spec.mixedV8 && spec.requests != len(spec.names) || spec.events != 0 || spec.controls) {
-			return nil, errors.New("native proof has unsupported request-version suite configuration")
-		}
-		request := spec.replyVersion == 0 && (i == 0 || i < spec.requests)
-		if err := validateNativeEncoderHeaderVersions(name, fixture, segments, request, spec.events > 0 && i >= len(spec.names)-spec.events, spec.controls, requestVersion, spec.replyVersion); err != nil {
-			return nil, err
-		}
-		if spec.controls {
-			if err := validateNativeBackoffDecoder(name, fixture, segments["front"]); err != nil {
-				return nil, err
-			}
-		}
-		if requestVersion == 8 && (i == 0 || i < spec.requests) {
-			if err := validateNativeRequestV8Decoder(name, fixture, segments["front"]); err != nil {
-				return nil, err
-			}
-		}
-		if spec.replyVersion == 8 {
-			if err := validateNativeReplyV8Decoder(name, fixture, segments["data"]); err != nil {
-				return nil, err
-			}
+		segments[segment] = data
+	}
+
+	return segments, nil
+}
+
+func verifyMDSVector(name string, fixture map[string]any, segments map[string][]byte, spec nativeEncoderSpec, pin cephRelease) error {
+	validate := mdsProofs[spec.kind].validate
+	if version := map[string]uint8{"quincy": 11, "umbrella": 13}[pin.Family]; spec.kind == encodeMdsCaps && version != 0 {
+		validate = func(name string, f map[string]any, s map[string][]byte) error {
+			return validateCapsVersion(name, f, s, version)
 		}
 	}
-	return proof, nil
+	if spec.kind == encodeMdsSessions && pin.Family == "quincy" {
+		validate = func(name string, f map[string]any, s map[string][]byte) error {
+			return validateSessionVersion(name, f, s, 5)
+		}
+	}
+	if spec.kind == encodeMdsRequests && pin.Family != "tentacle" {
+		version := map[string]uint8{"quincy": 6, "reef": 7, "umbrella": 9}[pin.Family]
+		validate = func(name string, f map[string]any, s map[string][]byte) error {
+			return validateRequestVersion(name, f, s, version)
+		}
+	}
+
+	return validate(name, fixture, segments)
+}
+
+func verifyOSDVector(name string, fixture map[string]any, segments map[string][]byte, spec nativeEncoderSpec, i int) error {
+	requestVersion := spec.requestVersion
+	if spec.replyVersion != 0 && (spec.replyVersion != 8 || spec.requests != 0 || spec.events != 0 || spec.controls || spec.requestVersion != 0 || spec.mixedV8) {
+		return errors.New("native proof has unsupported all-reply v8 configuration")
+	}
+	if spec.mixedV8 && (requestVersion != 8 || spec.requests < 1 || spec.requests >= len(spec.names)) {
+		return errors.New("native proof has unsupported mixed v8-request/v6-reply configuration")
+	}
+	if requestVersion != 0 && (requestVersion != 8 || !spec.mixedV8 && spec.requests != len(spec.names) || spec.events != 0 || spec.controls) {
+		return errors.New("native proof has unsupported request-version suite configuration")
+	}
+	request := spec.replyVersion == 0 && (i == 0 || i < spec.requests)
+	if err := validateNativeEncoderHeaderVersions(name, fixture, segments, request, spec.events > 0 && i >= len(spec.names)-spec.events, spec.controls, requestVersion, spec.replyVersion); err != nil {
+		return err
+	}
+	if spec.controls {
+		if err := validateNativeBackoffDecoder(name, fixture, segments["front"]); err != nil {
+			return err
+		}
+	}
+	if requestVersion == 8 && (i == 0 || i < spec.requests) {
+		if err := validateNativeRequestV8Decoder(name, fixture, segments["front"]); err != nil {
+			return err
+		}
+	}
+	if spec.replyVersion == 8 {
+		if err := validateNativeReplyV8Decoder(name, fixture, segments["data"]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func validateNativeMDSMapSourceProof(proof map[string]any, pin cephRelease) error {

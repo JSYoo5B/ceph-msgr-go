@@ -1,6 +1,7 @@
 // Offline Tentacle v20.2.4 oracle, 7f793731f1b39eb4f465e960113d2363c311b964.
 // Invoke the LGPL-2.1 Ceph library for the MGR command objecter. The
 // messenger supplies the source, and MCommand has no client_inc field.
+#include "native_bytes.h"
 #include "messages/MCommand.h"
 #include "messages/MCommandReply.h"
 #include "msg/async/frames_v2.h"
@@ -16,12 +17,7 @@ constexpr uint64_t gid = 4242;
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-void write(const std::filesystem::path& path, const ceph::buffer::list& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  const std::string bytes = value.to_str();
-  out.write(bytes.data(), bytes.size());
-}
+
 ceph::buffer::list value(const std::string& bytes) {
   ceph::buffer::list result;
   result.append(bytes);
@@ -44,10 +40,10 @@ ceph::ref_t<T> emit(const std::filesystem::path& root, const std::string& name,
   auto frame = ceph::msgr::v2::MessageFrame::Encode(h2, req->get_payload(), req->get_middle(), req->get_data());
   ceph::buffer::list header;
   header.append(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header()));
-  write(root / (name + ".header.bin"), header);
-  write(root / (name + ".front.bin"), req->get_payload());
-  write(root / (name + ".middle.bin"), req->get_middle());
-  write(root / (name + ".data.bin"), req->get_data());
+  native_vector::write_segment(root / (name + ".header.bin"), header);
+  native_vector::write_segment(root / (name + ".front.bin"), req->get_payload());
+  native_vector::write_segment(root / (name + ".middle.bin"), req->get_middle());
+  native_vector::write_segment(root / (name + ".data.bin"), req->get_data());
 
   auto decoded = ceph::make_message<T>();
   auto decoded_header = h;
@@ -77,7 +73,7 @@ int main(int argc, char** argv) {
   auto identity = HelloFrame::Encode(CEPH_ENTITY_TYPE_MGR, peer.front()).get_buffer(assembler);
   identity.append(ClientIdentFrame::Encode(self, peer.front(), gid, 11, features,
                   required, 0, 0x1111222233334444ULL).get_buffer(assembler));
-  write(root / "ident.bin", identity);
+  native_vector::write_segment(root / "ident.bin", identity);
 
   uuid_d fsid;
   require(fsid.parse("01000000-0000-0000-0000-000000000000"), "fsid");

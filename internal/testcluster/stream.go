@@ -1,13 +1,13 @@
 package testcluster
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"bytes"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // StreamRelay forwards opaque bytes through a net.Pipe, preserving its real

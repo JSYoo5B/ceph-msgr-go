@@ -1,12 +1,12 @@
 package osd
 
 import (
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -32,10 +32,8 @@ func DecodeRequestV8AdmissionTarget(m message.Message, limit uint32) (decoded Re
 
 func decodeReplicatedAdmissionTarget(m message.Message, limit uint32, version uint16) (RequestAdmissionTarget, error) {
 	var target RequestAdmissionTarget
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	limit = codec.Limit(limit)
+	if _, err := boundedBytes(limit, m.FrameSize()); err != nil {
 		return target, err
 	}
 	if m.Type != ceph.OSDOpMessage || len(m.Middle) != 0 {
@@ -70,9 +68,6 @@ func decodeReplicatedAdmissionTarget(m message.Message, limit uint32, version ui
 			d.Fail(wire.ErrVersion)
 		}
 		if valid != 0 {
-			d.Fail(ErrRequest)
-		}
-		if target.Shard != -1 {
 			d.Fail(ErrRequest)
 		}
 	}

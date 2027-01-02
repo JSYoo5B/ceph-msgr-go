@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"io"
 	"net"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -123,7 +123,10 @@ func peerAuth(script *peertest.Script, a FixtureAuth, cfg PeerConfig) (bool, err
 		return false, nil
 	}
 	f, err := r.Read()
-	if err != nil || f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
+	if err != nil {
+		return false, fmt.Errorf("read auth request: %w", err)
+	}
+	if f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
 		return false, errors.New("auth request")
 	}
 	offer := wire.NewDecoder(f.Segments[0])
@@ -383,7 +386,7 @@ func freshAuth(script *peertest.Script, fixture FixtureAuth, mode uint32, cfg Fr
 	challenge := wire.Encoder{}
 	challenge.U8(1)
 	challenge.U64(57)
-	cipher, err := fixture.Key.Seal(0x11, challenge.Data)
+	cipher, err := fixture.Key.Seal(cephx.UsageAuthorizeChallenge, challenge.Data)
 	if err != nil {
 		return false, err
 	}
@@ -420,7 +423,7 @@ func freshAuth(script *peertest.Script, fixture FixtureAuth, mode uint32, cfg Fr
 	if !cfg.LegacyReply {
 		reply.Bytes(fixture.Secret)
 	}
-	cipher, err = fixture.Key.Seal(0x12, reply.Data)
+	cipher, err = fixture.Key.Seal(cephx.UsageAuthorizeReply, reply.Data)
 	if err != nil {
 		return false, err
 	}

@@ -3,17 +3,23 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
+	synctest.Test(t, testConcurrentCloseWaitsForHandshakeCancellationCleanup)
+}
+
+func testConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	options := mockOptions(t, 20, [16]byte{1})
@@ -22,7 +28,7 @@ func TestConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	held := &clienttest.DetachedCleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
+	held := &clienttest.CleanupConn{Detached: true, Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	started := make(chan struct{})
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") {
@@ -55,11 +61,12 @@ func TestConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
 	go func() { second <- c.Close() }()
 	returned := make(map[<-chan error]bool)
 	for _, done := range []<-chan error{first, second} {
+		synctest.Wait()
 		select {
 		case err := <-done:
 			returned[done] = true
 			t.Error("Close returned before handshake cancellation callback cleanup", err)
-		case <-time.After(20 * time.Millisecond):
+		default:
 		}
 	}
 	finish()

@@ -3,140 +3,144 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 	for _, mode := range []string{"current source", "replacement before worker", "replacement before cleanup", "old source after replacement"} {
 		t.Run(mode, func(t *testing.T) {
-			c, ctx, peers, held, releaseClose := logFrameLimitFixture(t, mode)
-			p := logTestNextPeer(t, ctx, peers)
-			stream, gate := logFrameLimitWatch(t, c, ctx, mode != "current source")
-			p.subscription(t, ctx, "log-info", 0)
-			entry := logTestRawEntry("accepted before the frame limit")
-			p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
-			logTestBarrier(t, ctx, c)
-			c.core.Mu.Lock()
-			source := c.core.Mon
-			c.core.Mu.Unlock()
-			if gate != nil {
-				pauseWatchWorker(t, ctx, c, gate)
-			}
-			finished := make(chan error, 1)
-			go func() {
-				_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
-				finished <- err
-			}()
-			// Drain the earlier status barrier and require receipt of this exact
-			// mutation before the peer injects its authenticated oversized frame.
-			for received := false; !received; {
-				select {
-				case command := <-p.commands:
-					received = strings.Contains(string(command.Front), "hold mutation")
-				case <-ctx.Done():
-					t.Fatal("mutation was not received", ctx.Err())
-				}
-			}
-			var replacement *logTestPeer
-			if mode == "old source after replacement" {
-				if err := c.core.ConnectMonitor(ctx); err != nil {
-					t.Fatal("healthy MON replacement failed", err)
-				}
-				replacement = logTestNextPeer(t, ctx, peers)
-			}
-			request := logTestSend{message: logTestMessage([16]byte{1}, 8, logTestRawEntry(strings.Repeat("x", 64<<10))), result: make(chan error, 1)}
-			select {
-			case p.sends <- request:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			clienttest.AwaitCleanup(t, ctx, p.done)
-			if !errors.Is(source.Err(), wire.ErrLimit) {
-				t.Fatal("secure Reader lost its frame-limit refusal", source.Err())
-			}
-			var unknown *messenger.OutcomeUnknownError
-			if err := admissionResult(t, ctx, finished); !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) {
-				t.Fatal("received mutation lost its raw refusal or unknown outcome", err)
-			}
-			if gate != nil && replacement == nil {
-				if held != nil {
-					clienttest.AwaitCleanup(t, ctx, held.Closing)
-				}
-				if err := c.WaitMonReady(ctx); err != nil {
-					t.Fatal("ordinary MON recovery failed", err)
-				}
-				replacement = logTestNextPeer(t, ctx, peers)
-			}
-			if replacement != nil {
-				c.core.Mu.Lock()
-				replaced := c.core.Mon != source && c.core.MonReady
-				c.core.Mu.Unlock()
-				if !replaced {
-					t.Fatal("the replacement did not precede the worker")
-				}
-				gate.Unblock()
+			synctest.Test(t, func(t *testing.T) {
+				c, ctx, peers, held, releaseClose := logFrameLimitFixture(t, mode)
+				p := logTestNextPeer(t, ctx, peers)
+				stream, gate := logFrameLimitWatch(t, c, ctx, mode != "current source")
+				p.subscription(t, ctx, "log-info", 0)
+				entry := logTestRawEntry("accepted before the frame limit")
+				p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
 				logTestBarrier(t, ctx, c)
-				for len(replacement.commands) != 0 {
-					if command := <-replacement.commands; strings.Contains(string(command.Front), "hold mutation") {
-						t.Fatal("recovery replayed the uncertain mutation")
+				c.core.Mu.Lock()
+				source := c.core.Mon
+				c.core.Mu.Unlock()
+				if gate != nil {
+					pauseWatchWorker(t, ctx, c, gate)
+				}
+				finished := make(chan error, 1)
+				go func() {
+					_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+					finished <- err
+				}()
+				// Drain the earlier status barrier and require receipt of this exact
+				// mutation before the peer injects its authenticated oversized frame.
+				for received := false; !received; {
+					select {
+					case command := <-p.commands:
+						received = strings.Contains(string(command.Front), "hold mutation")
+					case <-ctx.Done():
+						t.Fatal("mutation was not received", ctx.Err())
 					}
 				}
-			}
-			if held != nil {
-				closed := make(chan error, 1)
-				go func() { closed <- c.Close() }()
-				clienttest.AwaitState(t, ctx, c.Snapshot, func(state State) bool { return state.Closed })
+				var replacement *logTestPeer
+				if mode == "old source after replacement" {
+					if err := c.core.ConnectMonitor(ctx); err != nil {
+						t.Fatal("healthy MON replacement failed", err)
+					}
+					replacement = logTestNextPeer(t, ctx, peers)
+				}
+				request := logTestSend{message: logTestMessage([16]byte{1}, 8, logTestRawEntry(strings.Repeat("x", 64<<10))), result: make(chan error, 1)}
 				select {
-				case err := <-closed:
-					t.Fatal("Close returned before the failed source finished cleanup", err)
-				case <-time.After(20 * time.Millisecond):
+				case p.sends <- request:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
 				}
-				releaseClose()
-				if err := admissionResult(t, ctx, closed); err != nil {
-					t.Fatal(err)
+				clienttest.AwaitCleanup(t, ctx, p.done)
+				if !errors.Is(source.Err(), wire.ErrLimit) {
+					t.Fatal("secure Reader lost its frame-limit refusal", source.Err())
 				}
-				clienttest.AwaitCleanup(t, ctx, held.Cleaned)
-				clienttest.AwaitCleanup(t, ctx, stream.done)
-			}
-			logTestBatch(t, ctx, stream, 7, entry)
-			if mode != "old source after replacement" {
-				bounded, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+				var unknown *messenger.OutcomeUnknownError
+				if err := admissionResult(t, ctx, finished); !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) {
+					t.Fatal("received mutation lost its raw refusal or unknown outcome", err)
+				}
+				if gate != nil && replacement == nil {
+					if held != nil {
+						clienttest.AwaitCleanup(t, ctx, held.Closing)
+					}
+					if err := c.WaitMonReady(ctx); err != nil {
+						t.Fatal("ordinary MON recovery failed", err)
+					}
+					replacement = logTestNextPeer(t, ctx, peers)
+				}
+				if replacement != nil {
+					c.core.Mu.Lock()
+					replaced := c.core.Mon != source && c.core.MonReady
+					c.core.Mu.Unlock()
+					if !replaced {
+						t.Fatal("the replacement did not precede the worker")
+					}
+					gate.Unblock()
+					logTestBarrier(t, ctx, c)
+					for len(replacement.commands) != 0 {
+						if command := <-replacement.commands; strings.Contains(string(command.Front), "hold mutation") {
+							t.Fatal("recovery replayed the uncertain mutation")
+						}
+					}
+				}
+				if held != nil {
+					closed := make(chan error, 1)
+					go func() { closed <- c.Close() }()
+					clienttest.AwaitState(t, ctx, c.Snapshot, func(state State) bool { return state.Closed })
+					synctest.Wait()
+					select {
+					case err := <-closed:
+						t.Fatal("Close returned before the failed source finished cleanup", err)
+					default:
+					}
+					releaseClose()
+					if err := admissionResult(t, ctx, closed); err != nil {
+						t.Fatal(err)
+					}
+					clienttest.AwaitCleanup(t, ctx, held.Cleaned)
+					clienttest.AwaitCleanup(t, ctx, stream.done)
+				}
+				logTestBatch(t, ctx, stream, 7, entry)
+				if mode != "old source after replacement" {
+					bounded, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+					defer cancel()
+					logTestTerminal(t, bounded, stream, wire.ErrLimit)
+					return
+				}
+				// A source that became stale while still draining a command must not
+				// terminate the new watch. Its accepted cursor still resumes at 8.
+				replacement.subscription(t, ctx, "log-info", 8)
+				continued := logTestRawEntry("new current source still streams")
+				replacement.send(t, ctx, logTestMessage([16]byte{1}, 8, continued))
+				logTestBarrier(t, ctx, c)
+				logTestBatch(t, ctx, stream, 8, continued)
+				c.core.Mu.Lock()
+				active := c.monWatches().log == stream && stream.terminal == nil
+				c.core.Mu.Unlock()
+				if !active {
+					t.Fatal("stale refusal released or terminated the replacement watch")
+				}
+				bounded, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 				defer cancel()
-				logTestTerminal(t, bounded, stream, wire.ErrLimit)
-				return
-			}
-			// A source that became stale while still draining a command must not
-			// terminate the new watch. Its accepted cursor still resumes at 8.
-			replacement.subscription(t, ctx, "log-info", 8)
-			continued := logTestRawEntry("new current source still streams")
-			replacement.send(t, ctx, logTestMessage([16]byte{1}, 8, continued))
-			logTestBarrier(t, ctx, c)
-			logTestBatch(t, ctx, stream, 8, continued)
-			c.core.Mu.Lock()
-			active := c.monWatches().log == stream && stream.terminal == nil
-			c.core.Mu.Unlock()
-			if !active {
-				t.Fatal("stale refusal released or terminated the replacement watch")
-			}
-			bounded, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-			defer cancel()
-			if _, err := stream.Next(bounded); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatal("stale source terminated the replacement watch", err)
-			}
-			if !c.Snapshot().Monitor.Ready {
-				t.Fatal("stale refusal damaged main readiness")
-			}
+				if _, err := stream.Next(bounded); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatal("stale source terminated the replacement watch", err)
+				}
+				if !c.Snapshot().Monitor.Ready {
+					t.Fatal("stale refusal damaged main readiness")
+				}
+			})
 		})
 	}
 }

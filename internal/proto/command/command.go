@@ -18,7 +18,7 @@ import (
 // version at least 1, compat at most 1, empty middle). Its data segment is
 // the command's bulk input; Transaction is the TID a reply must carry.
 func DecodeMgrCommandRequest(m message.Message, limit uint32) (c cephcommand.MgrCommandRequest, err error) {
-	defer codec.WrapDecode("command", &err)
+	defer codec.AbortDecode("command", &c, &err)
 	if m.Type != ceph.MgrCommandMessage && m.Type != ceph.TellCommandMessage {
 		return c, message.ErrFrame
 	}
@@ -53,7 +53,7 @@ func CommandReplyFor(request uint16, transaction uint64, result ceph.Result, lim
 	default:
 		return message.Message{}, fmt.Errorf("%w: type %d is not a command", message.ErrFrame, request)
 	}
-	if 41+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
+	if message.HeaderSize+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
@@ -95,8 +95,10 @@ func TellCommand(fsid ceph.FSID, commands []string, input []byte) message.Messag
 func CommandReply(m message.Message, limit uint32) (result ceph.Result, err error) {
 	defer codec.WrapDecode("command reply", &err)
 	result.Data = slices.Clone(m.Data)
-	limit = codec.Limit(limit)
-	d := wire.NewDecoderLimit(m.Front, limit)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: m.Type, Version: 1, Compat: 1, Data: true}, limit)
+	if err != nil {
+		return result, err
+	}
 	if m.Type == ceph.MonCommandReplyMessage {
 		d.U64()
 		d.U16()
@@ -104,9 +106,7 @@ func CommandReply(m message.Message, limit uint32) (result ceph.Result, err erro
 	} else if m.Type != ceph.MgrCommandReplyMessage && m.Type != ceph.TellCommandReplyMessage {
 		return result, message.ErrFrame
 	}
-	if m.CompatVersion > 1 {
-		return result, wire.ErrVersion
-	}
+
 	code, text := int32(d.U32()), d.String()
 	if m.Type == ceph.MonCommandReplyMessage {
 		n := d.Count(4, 1024)

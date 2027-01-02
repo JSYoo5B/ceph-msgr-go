@@ -4,7 +4,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strconv"
+	"strings"
 )
 
 func nativeProofNumber(m map[string]any, field string, want uint64) bool {
@@ -94,8 +96,6 @@ func (c *sessionCursor) done() bool { return c.ok && len(c.b) == 0 }
 
 // Every decoder receipt class of the MDS suites; a capability or reconnect
 // vector must carry exactly its own.
-var nativeMDSReceiptClasses = []string{"decoded_caps", "decoded_cap_release", "decoded_lease", "decoded_snap", "decoded_quota",
-	"decoded_request", "decoded_forward", "decoded_reply", "decoded_session", "decoded_map", "decoded_reconnect"}
 
 // nativeReceiptBinder collects receipt fields that differ from the bytes.
 type nativeReceiptBinder struct{ bad []string }
@@ -178,4 +178,16 @@ func (b *nativeReceiptBinder) realms(blob []byte, receipt any, want int, extende
 	if !sc.done() || count != len(realms) || count != want {
 		b.bad = append(b.bad, "snap realm count or trailing bytes")
 	}
+}
+
+func checkDecoderClass(name string, fixture map[string]any, want string) error {
+	if _, ok := fixture[want]; !ok {
+		return fmt.Errorf("native proof lacks %s decoder receipt %s", name, want)
+	}
+	for key := range fixture {
+		if strings.HasPrefix(key, "decoded_") && key != want {
+			return fmt.Errorf("native proof has a foreign %s decoder receipt class %s", name, key)
+		}
+	}
+	return nil
 }

@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -188,7 +188,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 			e := wire.Encoder{}
 			e.U32(0)
 			e.String("invalid reply")
-			reply := message.Message{Type: 98, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: []byte{0, 255, 8}}
+			reply := message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: []byte{0, 255, 8}}
 			tc.change(&reply)
 			peer.send(t, reply)
 			got := mdsCommandReceive(t, ctx, done)

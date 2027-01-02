@@ -365,11 +365,8 @@ func TestRBDGroupNativeDriverCompiles(t *testing.T) {
 	if strings.Contains(script, "group_snap_set") || strings.Contains(script, "write_full") || strings.Contains(script, "'lock', 'lock'") || calls-1 > reads {
 		t.Fatal("RBD group driver issues an unexpected class call", calls, reads)
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
 	cmd.Stdin = strings.NewReader(nativeKeyPrelude + script)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD group driver is not valid Python", err, string(output))

@@ -22,14 +22,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -288,6 +287,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc.
 //
 //spec:live MON daemon role
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 oracle_ceph=20.2.6
 //ceph:cluster
 //ceph:cluster ip_family=6
 //ceph:cluster key_type=aes connection_mode=crc ip_family=6

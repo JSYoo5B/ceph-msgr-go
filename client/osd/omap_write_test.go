@@ -5,25 +5,26 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	check := func(name string, want error, ops ...Operation) {
 		t.Helper()
 		input := osdValidationRequest()
@@ -40,11 +41,7 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		if !errors.Is(err, want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %+v %v", name, reply, err)
 		}
-		select {
-		case m := <-peer.requests:
-			t.Fatalf("%s sent object request %d", name, m.Transaction)
-		default:
-		}
+		peer.requireNoRequest(t, o)
 	}
 	header := Operation{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}}
 	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "a"}}}}
@@ -151,7 +148,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 		{name: "mutation returns data", ops: []Operation{setHeader}, flags: ondisk, lengths: []uint64{2}, outputs: []string{"00"}, invalid: true},
 		{name: "mutation reply changed input length", ops: []Operation{setHeader}, flags: ondisk, lengths: []uint64{3}, outputs: []string{""}, invalid: true},
 		{name: "clear reply invents input length", ops: []Operation{clear}, flags: ondisk, lengths: []uint64{1}, outputs: []string{""}, invalid: true},
-		{name: "header reply changed offset", ops: []Operation{header}, lengths: []uint64{0}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
+		{name: "header reply changed offset", ops: []Operation{header}, lengths: []uint64{0}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[replyFirstUnion:], 1) }},
 		{name: "header exceeds local budget", ops: []Operation{{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 2}}}, lengths: []uint64{0}, outputs: []string{"000102"}, invalid: true, limit: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -162,7 +159,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation, input.ModificationTime, input.Operations = 61, Time{Seconds: 1700000000, Nanoseconds: 7}, tc.ops
 			write := false
@@ -190,10 +187,10 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 					mode |= osdproto.FlagRead
 				}
 			}
-			if binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
+			if binary.LittleEndian.Uint32(request.Front[requestFlagsOffset:]) != uint32(mode|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 				t.Fatal("OMAP mutation request mode/completion flags differ")
 			}
-			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {
+			if tc.input != "" && !bytes.Equal(request.Data, prototest.Hex(t, tc.input)) {
 				t.Fatalf("source literal mutation bytes changed: %x", request.Data)
 			}
 			replyOps := make([]Operation, len(tc.ops))
@@ -202,17 +199,17 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			for i, op := range tc.ops {
 				replyOps[i] = op
 				replyOps[i].Length = tc.lengths[i]
-				outputs[i] = osdOmapLiteral(t, tc.outputs[i])
+				outputs[i] = prototest.Hex(t, tc.outputs[i])
 				if tc.results != nil {
 					results[i] = tc.results[i]
 				}
 			}
-			m := osdXattrSyntheticReply(t, replyOps, outputs, results, tc.code, tc.flags)
+			m := syntheticOSDReply(t, replyOps, outputs, results, tc.code, tc.flags)
 			if tc.edit != nil {
 				tc.edit(&m)
 			}
 			m.Transaction = request.Transaction
-			_ = osdMapsWrite(peer, m)
+			_ = peer.writeMessage(m)
 			var got response
 			select {
 			case got = <-finished:
@@ -276,18 +273,18 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 
 func TestOSDOmapMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	for _, op := range []Operation{
 		{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte{1}}}}},
 		{Code: SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte{2}}},
 		{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"k"}}},
 		{Code: ClearOmap},
 	} {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(osdTestContext(t))
 		type result struct {
 			reply Reply
 			err   error
@@ -309,9 +306,5 @@ func TestOSDOmapMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 		t.Fatal("local cancellation failed the shared OSD session", err)
 	}
 	_ = o.Close()
-	select {
-	case replay := <-peer.requests:
-		t.Fatal("uncertain OMAP mutation replayed", replay.Transaction)
-	default:
-	}
+	peer.requireNoRequest(t, o)
 }

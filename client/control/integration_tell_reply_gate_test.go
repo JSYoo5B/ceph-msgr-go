@@ -1,20 +1,15 @@
 package control_test
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
-	"io"
 	"net"
 	"sync"
 	"sync/atomic"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // tellReplyGate withholds exactly one incoming Tell reply (type 98) on an
@@ -114,165 +109,20 @@ func (g *tellReplyGate) withholds(c *tellReplyGateConn, message message.Message,
 	return true
 }
 
-// tellReplyGateFrameLimit bounds one decoded frame of the gated stream.
-const tellReplyGateFrameLimit = 4 << 20
-
 type tellReplyGateConn struct {
 	net.Conn
-	gate       *tellReplyGate
 	connection uint64
-	closed     chan struct{}
-	closeOnce  sync.Once
-	closeErr   error
-
-	readMu      sync.Mutex
-	bannerDone  bool
-	passthrough bool
-	// pending holds received bytes of a frame that is not complete yet; ready
-	// holds complete frames that are released to the reader unchanged.
-	pending, ready []byte
-	readErr        error
 }
 
 func newTellReplyGateConn(conn net.Conn, gate *tellReplyGate, connection uint64) *tellReplyGateConn {
-	return &tellReplyGateConn{Conn: conn, gate: gate, connection: connection, closed: make(chan struct{})}
-}
-
-func (c *tellReplyGateConn) Write(p []byte) (int, error) {
-	// Bind before the bytes leave, so the reply cannot arrive ahead of the
-	// binding. The session writes one complete frame per Write call.
-	if len(p) >= 32 && p[0] == byte(transport.Message) && wire.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32]) {
-		reader := bytes.NewReader(p)
-		if frame, err := transport.NewReader(reader, tellReplyGateFrameLimit).Read(); err == nil && reader.Len() == 0 {
-			if message, err := transport.DecodeMessage(frame); err == nil {
-				c.gate.bind(c, message)
-			}
-		}
-	}
-	return c.Conn.Write(p)
-}
-
-func (c *tellReplyGateConn) Read(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
-	c.readMu.Lock()
-	defer c.readMu.Unlock()
-	for {
-		if len(c.ready) > 0 {
-			n := copy(p, c.ready)
-			c.ready = c.ready[n:]
-			return n, nil
-		}
-		if !c.passthrough {
-			progressed, withheld := c.parse()
-			if len(c.ready) > 0 {
-				// Complete frames that precede the withheld reply, also in
-				// the same underlying read, are delivered first; a short
-				// caller read drains them over several calls. The reply
-				// and whatever follows it stay in pending.
-				continue
-			}
-			if withheld {
-				c.gate.heldOnce.Do(func() { close(c.gate.held) })
-				<-c.closed
-				return 0, net.ErrClosed
-			}
-			if progressed {
-				continue
-			}
-		}
-		if c.readErr != nil {
-			// The stream ended inside a frame: release the remaining bytes
-			// unchanged, then the original error.
-			if len(c.pending) > 0 {
-				c.ready, c.pending = c.pending, nil
-				continue
-			}
-			return 0, c.readErr
-		}
-		if c.passthrough {
-			return c.Conn.Read(p)
-		}
-		buffer := make([]byte, 32<<10)
-		n, err := c.Conn.Read(buffer)
-		c.pending = append(c.pending, buffer[:n]...)
-		if err != nil {
-			c.readErr = err
-		}
-	}
-}
-
-// parse moves every complete leading unit of pending (the banner, then whole
-// frames) to ready. It stops at an incomplete frame, or at the withheld reply,
-// which stays in pending and is never released.
-func (c *tellReplyGateConn) parse() (progressed, withheld bool) {
-	for len(c.pending) > 0 {
-		if !c.bannerDone {
-			if len(c.pending) < len(transport.BannerPrefix)+2 {
-				return progressed, false
-			}
-			if !bytes.HasPrefix(c.pending, []byte(transport.BannerPrefix)) {
-				c.abandon(errors.New("gated stream does not start with a msgr2 banner"))
-				return true, false
-			}
-			size := len(transport.BannerPrefix) + 2 + int(binary.LittleEndian.Uint16(c.pending[len(transport.BannerPrefix):]))
-			if len(c.pending) < size {
-				return progressed, false
-			}
-			c.release(size)
-			c.bannerDone, progressed = true, true
-			continue
-		}
-		input := bytes.NewReader(c.pending)
-		frame, err := transport.NewReader(input, tellReplyGateFrameLimit).Read()
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return progressed, false
-		}
-		if err != nil {
-			c.abandon(err)
-			return true, false
-		}
-		consumed := len(c.pending) - input.Len()
-		if frame.Tag == transport.Message {
-			message, err := transport.DecodeMessage(frame)
-			if err != nil {
-				c.abandon(err)
-				return true, false
-			}
-			if c.gate.withholds(c, message, consumed) {
-				return progressed, true
-			}
-		}
-		c.release(consumed)
-		progressed = true
-	}
-	return progressed, false
-}
-
-func (c *tellReplyGateConn) release(n int) {
-	c.ready = append(c.ready, c.pending[:n]...)
-	c.pending = c.pending[n:]
-}
-
-// abandon records why the stream can no longer be decoded and forwards the
-// remaining bytes unchanged. The gate then withholds nothing on this
-// connection, and the recorded error fails the test that relies on it.
-func (c *tellReplyGateConn) abandon(err error) {
-	c.gate.fail(err)
-	c.ready, c.pending, c.passthrough = append(c.ready, c.pending...), nil, true
-}
-
-// Close closes the underlying connection once and gives every caller that
-// result. The session also closes its connection as soon as its withheld read
-// is released, so a second underlying Close must not turn the test's own
-// close of the held connection into an error.
-func (c *tellReplyGateConn) Close() error {
-	c.closeOnce.Do(func() {
-		c.closeErr = c.Conn.Close()
-		close(c.closed)
+	c := &tellReplyGateConn{connection: connection}
+	c.Conn = testcluster.NewCRCReplyConn(conn, testcluster.CRCReplyHooks{
+		Written:  func(m message.Message, _ int) { gate.bind(c, m) },
+		Withhold: func(m message.Message, n int) bool { return gate.withholds(c, m, n) },
+		Held:     func() { gate.heldOnce.Do(func() { close(gate.held) }) },
+		Fail:     gate.fail,
 	})
-	return c.closeErr
+	return c
 }
 
 // paddedReplyGate is the gate for streams that cannot be decoded (secure
@@ -314,7 +164,7 @@ type paddedReplyGateConn struct {
 }
 
 // Close closes the wrapped connection once and gives every caller that
-// result, for the reason given at tellReplyGateConn.Close.
+// result, for the reason given at testcluster.NewCRCReplyConn.
 func (c *paddedReplyGateConn) Close() error {
 	c.closeOnce.Do(func() { c.closeErr = c.LostReplyConn.Close() })
 	return c.closeErr

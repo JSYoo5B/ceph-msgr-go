@@ -4,10 +4,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 )
 
 func cachePoolEncode(version int, r RoutedRequest, cacheFeature bool) (message.Message, error) {
@@ -77,9 +78,12 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 	edits := map[string]func(*RoutedRequest){
 		"compound": func(r *RoutedRequest) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
-		"opcode":   func(r *RoutedRequest) { r.Operations[0].Code = ceph.OSDOpAppend },
+		"opcode": func(r *RoutedRequest) {
+			r.Operations[0] = Operation{Code: ceph.OSDOpAppend, Length: 2, Data: []byte("ok")}
+		},
 		"snapshot": func(r *RoutedRequest) { r.ReadSnap = 1 }, "snap-seq": func(r *RoutedRequest) { r.SnapSeq = 1 },
-		"snap-context": func(r *RoutedRequest) { r.Snaps = []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
+		"enforce-snap-context": func(r *RoutedRequest) { r.EnforceSnapContext = true },
+		"snap-context":         func(r *RoutedRequest) { r.Snaps = []uint64{1} }, "order-snap": func(r *RoutedRequest) { r.OrderSnap = true },
 		"balance": func(r *RoutedRequest) { r.BalanceReads = true }, "localize": func(r *RoutedRequest) { r.LocalizeReads = true },
 		"skip-locks": func(r *RoutedRequest) { r.SkipRWLocks = true }, "redirect": func(r *RoutedRequest) { r.IgnoreRedirect = true },
 		"rw-order": func(r *RoutedRequest) { r.OrderReadsWrites = true }, "retry": func(r *RoutedRequest) { r.RetryAttempt = 1 },
@@ -92,8 +96,15 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 			t.Run(fmt.Sprintf("v%d/%s", version, name), func(t *testing.T) {
 				r := cachePoolInput(Operation{Code: ceph.OSDOpRead, Length: 2})
 				edit(&r)
-				if _, err := cachePoolEncode(version, r, true); err == nil {
-					t.Fatal("unsupported cache-bypass combination admitted")
+				want := ErrRequest
+				if name == "opcode" {
+					want = cephosd.ErrOperation
+				}
+				if err := ValidateIgnoreCache(r.Request, oracleFeatures|FeatureCachePool); !errors.Is(err, want) {
+					t.Fatalf("cache rule returned %v, want %v", err, want)
+				}
+				if _, err := cachePoolEncode(version, r, true); !errors.Is(err, want) {
+					t.Fatalf("encoder returned %v, want %v", err, want)
 				}
 			})
 		}

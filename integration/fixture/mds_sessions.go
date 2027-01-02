@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -258,8 +257,9 @@ func parseMDSSessionsList(data []byte) ([]mdsSessionsNative, error) {
 		Caps     *int64  `json:"num_caps"`
 		Leases   *int64  `json:"num_leases"`
 		AuthName struct {
-			Type string `json:"type_str"`
-			ID   string `json:"id"`
+			Type   string  `json:"type_str"`
+			Number *uint32 `json:"type"`
+			ID     string  `json:"id"`
 		} `json:"auth_name"`
 		Entity struct {
 			Name struct {
@@ -291,6 +291,14 @@ func parseMDSSessionsList(data []byte) ([]mdsSessionsNative, error) {
 		address, err := mdsSessionsAddress(n.Entity.Addr.Addr, *n.Entity.Addr.Nonce)
 		if err != nil {
 			return nil, err
+		}
+		// Tentacle 20.2.3 reports CEPH_ENTITY_TYPE_CLIENT (8) without
+		// type_str. Check both representations when the MDS sends both.
+		if n.AuthName.Number != nil {
+			if *n.AuthName.Number != 8 || n.AuthName.Type != "" && n.AuthName.Type != "client" {
+				return nil, errors.New("MDS session auth type differs from client")
+			}
+			n.AuthName.Type = "client"
 		}
 		entry := mdsSessionsNative{ID: *n.ID, State: n.State, AuthType: n.AuthName.Type, AuthID: n.AuthName.ID, EntityType: n.Entity.Name.Type, AddressType: n.Entity.Addr.Type, Address: address, Caps: *n.Caps, Leases: *n.Leases, Metadata: map[string]string{}}
 		for key, raw := range n.Metadata {
@@ -451,14 +459,14 @@ func (c *fixtureCluster) mdsSessionsJournal() error {
 		identity = "client.mds-sessions-foreign-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-sessions-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"foreign_identity": identity, "foreign_fs_name": x.foreignFS, "baseline": x.baseline, "mutations": x.mutations,
 		"owned_session_addresses": x.owned,
 	})
 }
 
 func (c *fixtureCluster) mdsSessionsDaemon(ctx context.Context, args ...string) ([]byte, error) {
-	return c.cluster.Ceph(ctx, append([]string{"tell", "mds." + c.mdsFresh.name + ":0"}, args...)...)
+	return c.cephCommand(ctx, append([]string{"tell", "mds." + c.mdsFresh.name + ":0"}, args...)...)
 }
 
 func (c *fixtureCluster) mdsSessionsDaemonConfig(ctx context.Context, name string) (string, error) {
@@ -471,7 +479,7 @@ func (c *fixtureCluster) mdsSessionsDaemonConfig(ctx context.Context, name strin
 
 func (c *fixtureCluster) mdsSessionsReadMap(ctx context.Context) (mdsSessionsMap, error) {
 	s := c.mdsFresh
-	data, err := c.cluster.Ceph(ctx, "fs", "get", s.name, "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "get", s.name, "--format", "json")
 	if err != nil {
 		return mdsSessionsMap{}, err
 	}
@@ -502,12 +510,20 @@ func mdsSessionsFindBlock(entries []mdsSessionsBlock, address string) *mdsSessio
 	return nil
 }
 
-func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
+func (c *fixtureCluster) readMDSSessions(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
 	data, err := c.mdsSessionsDaemon(ctx, "session", "ls", "--format", "json")
 	if err != nil {
 		return nil, nil, err
 	}
 	sessions, err := parseMDSSessionsList(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sessions, json.RawMessage(data), nil
+}
+
+func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNative, json.RawMessage, error) {
+	sessions, data, err := c.readMDSSessions(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -533,32 +549,42 @@ func (c *fixtureCluster) mdsSessionsList(ctx context.Context) ([]mdsSessionsNati
 // daemon has applied at least that MDSMap epoch. MON command completion alone
 // does not prove that the MDS evaluates the next session request with it.
 func (c *fixtureCluster) mdsSessionsSettle(ctx context.Context, check func(mdsSessionsMap) bool) (mdsSessionsMap, uint32, error) {
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		current, err := c.mdsSessionsReadMap(ctx)
+
+	return waitMDSMap(ctx, "MDS sessions native map", check, c.mdsSessionsReadMap, func(ctx context.Context) (uint32, error) {
+		data, err := c.mdsSessionsDaemon(ctx, "status", "--format", "json")
 		if err != nil {
-			return current, 0, err
+			return 0, err
 		}
+		return parseMDSSessionsDaemonEpoch(data)
+	})
+}
+
+func waitMDSMap(ctx context.Context, what string, check func(mdsSessionsMap) bool, read func(context.Context) (mdsSessionsMap, error), daemon func(context.Context) (uint32, error)) (mdsSessionsMap, uint32, error) {
+	var current mdsSessionsMap
+	var epoch uint32
+	seen := "not queried"
+	err := pollUntil(ctx, 250*time.Millisecond, what+" did not settle", func(last *pollEvidence) (bool, error) {
+		next, err := read(ctx)
+		if err != nil {
+			return false, fmt.Errorf("filesystem map: %w", err)
+		}
+		current = next
 		if check(current) {
-			data, err := c.mdsSessionsDaemon(ctx, "status", "--format", "json")
+			value, err := daemon(ctx)
 			if err != nil {
-				return current, 0, err
+				last.record(fmt.Sprintf("last daemon epoch=%s, map=%+v", seen, current), nil)
+				return false, fmt.Errorf("daemon status: %w", err)
 			}
-			epoch, err := parseMDSSessionsDaemonEpoch(data)
-			if err != nil {
-				return current, 0, err
-			}
+			epoch = value
+			seen = strconv.FormatUint(uint64(epoch), 10)
 			if epoch >= current.Epoch {
-				return current, epoch, nil
+				return true, nil
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return current, 0, fmt.Errorf("MDS sessions native map did not settle: %w", ctx.Err())
-		case <-tick.C:
-		}
-	}
+		last.record(fmt.Sprintf("last daemon epoch=%s, map=%+v", seen, current), nil)
+		return false, nil
+	})
+	return current, epoch, err
 }
 
 func (c *fixtureCluster) mdsSessionsWaitDaemonConfig(ctx context.Context, name, want string) (string, error) {
@@ -571,7 +597,7 @@ func (c *fixtureCluster) mdsSessionsWaitDaemonConfig(ctx context.Context, name, 
 		}
 		select {
 		case <-ctx.Done():
-			return value, fmt.Errorf("MDS daemon %s did not reach %s: %w", name, want, ctx.Err())
+			return value, fmt.Errorf("MDS daemon %s did not reach %s (last %q): %w", name, want, value, ctx.Err())
 		case <-tick.C:
 		}
 	}
@@ -624,27 +650,8 @@ func (c *fixtureCluster) prepareMDSSessions(ctx context.Context, out string) err
 	x.baseline.BlocklistObservedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	x.baselineReady = true
 	// Record the identity name before the provider mutation creates it.
-	x.identityCreateIntent = true
-	if err := c.mdsSessionsJournal(); err != nil {
-		return err
-	}
 	name := "mds-sessions-foreign-" + s.token
-	x.foreign, err = c.cluster.CreateClient(ctx, name, mdsSessionsForeignCaps(x.foreignFS))
-	if err != nil {
-		return fmt.Errorf("create dedicated MDS sessions foreign identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.foreign.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-sessions-foreign.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-sessions-foreign.keyring"), keyring, 0600); err != nil {
+	if err := c.provisionIdentities(ctx, c.mdsSessionsJournal, fixtureIdentity{name: name, caps: mdsSessionsForeignCaps(x.foreignFS), intent: &x.identityCreateIntent, client: &x.foreign, keyFile: filepath.Join(out, "mds-sessions-foreign.key"), keyring: true}); err != nil {
 		return err
 	}
 	c.profile.mdsSessionsForeignIdentity = "client." + name
@@ -652,7 +659,7 @@ func (c *fixtureCluster) prepareMDSSessions(ctx context.Context, out string) err
 		return err
 	}
 	return writeMDSFreshJSON(out, "mds-sessions-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds_gid": s.oracle.MDS.GID, "client_identity": s.oracle.ClientIdentity, "foreign_identity": c.profile.mdsSessionsForeignIdentity,
 		"foreign_fs_name": x.foreignFS, "baseline": x.baseline,
 		"stale_window": map[string]int64{"session_timeout": int64(mdsSessionsStaleWindow.Timeout / time.Second), "session_autoclose": int64(mdsSessionsStaleWindow.Autoclose / time.Second)},
@@ -688,9 +695,15 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	if err != nil {
 		return err
 	}
+	// Quincy 17.2.6 has neither auth_name in the listing nor its filter.
+	// A GlobalID can prove presence but never ownership for a mutation.
+	observeOnly := c.profile.release().Version == "17.2.6"
+	if observeOnly && action.name != "observe" {
+		return errors.New("the Quincy upgrade probe only observes MDS sessions")
+	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsSessionsResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, GlobalIDs: action.gids, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
+	result := mdsSessionsResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, GlobalIDs: action.gids, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
 		MDSGID: s.oracle.MDS.GID, MDSEndpoint: s.oracle.MDS.Endpoint, MDSNonce: s.oracle.MDS.Nonce, MDSIncarnation: s.oracle.MDS.Incarnation, Sessions: []mdsSessionsNative{}, Blocklist: []mdsSessionsBlock{}, BaselineBlocklist: x.baseline.Blocklist}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -738,11 +751,15 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 	if result.DaemonDeferStale, err = c.mdsSessionsDaemonConfig(ctx, mdsSessionsDeferOption); err != nil {
 		return err
 	}
-	if result.Sessions, result.RawSessions, err = c.mdsSessionsList(ctx); err != nil {
+	list := c.mdsSessionsList
+	if observeOnly {
+		list = c.readMDSSessions
+	}
+	if result.Sessions, result.RawSessions, err = list(ctx); err != nil {
 		return err
 	}
 	for _, session := range result.Sessions {
-		if slices.Contains(action.gids, session.ID) {
+		if !observeOnly && slices.Contains(action.gids, session.ID) {
 			// The test supplied this GlobalID; its address is owned evidence
 			// for cleanup of any blocklist entry it may later receive.
 			x.owned[session.Address] = session.ID
@@ -761,7 +778,7 @@ func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fie
 var _ = defineRequestControl("mds-sessions", frozenControlRank(6), (*fixtureCluster).mdsSessionsControl)
 
 func (c *fixtureCluster) mdsSessionsAct(ctx context.Context, id int64, action mdsSessionsAction, result *mdsSessionsResult) error {
-	s, x := c.mdsFresh, c.mdsSessions
+	x := c.mdsSessions
 	record := func(kind, target string) *mdsSessionsMutation {
 		m := &mdsSessionsMutation{Kind: kind, RequestID: id, Target: target, State: "intended"}
 		x.mutations = append(x.mutations, m)
@@ -781,218 +798,246 @@ func (c *fixtureCluster) mdsSessionsAct(ctx context.Context, id int64, action md
 	case "observe":
 		return nil
 	case "refuse-on", "require-on":
-		kind, state := "refuse_client_session", x.refuse
-		args := []string{"fs", "set", s.name, "refuse_client_session", "true"}
-		check := func(m mdsSessionsMap) bool { return m.Refuse }
-		requirement, requires := mdsSessionsRequirementFor(action.name)
-		if requires {
-			kind, state = requirement.kind, x.required[requirement.kind]
-			args = []string{"fs", "required_client_features", s.name, "add", requirement.feature}
-			check = func(m mdsSessionsMap) bool {
-				return m.Required[requirement.key] == requirement.feature
-			}
-		}
-		setState := func(value string) {
-			if requires {
-				x.required[kind] = value
-			} else {
-				x.refuse = value
-			}
-		}
-		current, err := c.mdsSessionsReadMap(ctx)
-		if err != nil {
-			return err
-		}
-		if state != "" || current.Refuse != x.baseline.Map.Refuse || !maps.Equal(current.Required, x.baseline.Map.Required) {
-			return fmt.Errorf("MDS sessions %s is not at its owned baseline", kind)
-		}
-		if requires {
-			// update_required_client_features evicts and blocklists every open
-			// session lacking the feature. Refuse rather than cause evictions.
-			sessions, _, err := c.mdsSessionsList(ctx)
-			if err != nil {
-				return err
-			}
-			if len(sessions) != 0 {
-				return errors.New("MDS sessions required-feature mutation refused while native sessions exist")
-			}
-		}
-		m := record(kind, args[len(args)-1])
-		if err := c.mdsSessionsJournal(); err != nil {
-			return err
-		}
-		output, err := c.cluster.Ceph(ctx, args...)
-		if err != nil {
-			// Never replayed: cleanup reconciles from native state.
-			setState("uncertain")
-			return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", output, err))
-		}
-		setState("applied")
-		if err := c.mdsSessionsRecord(m, "applied", output, nil); err != nil {
-			return err
-		}
-		_, _, err = c.mdsSessionsSettle(ctx, check)
-		return err
+		return c.mdsSessionsMapChange(ctx, action, record)
 	case "refuse-off", "require-off":
-		kind, state := "refuse_client_session", x.refuse
-		args := []string{"fs", "set", s.name, "refuse_client_session", "false"}
-		requirement, requires := mdsSessionsRequirementFor(action.name)
-		if requires {
-			kind, state = requirement.kind, x.required[requirement.kind]
-			args = []string{"fs", "required_client_features", s.name, "rm", requirement.feature}
-		}
-		setState := func(value string) {
-			if requires {
-				x.required[kind] = value
-			} else {
-				x.refuse = value
-			}
-		}
-		m := findMutation(kind)
-		if state != "applied" || m == nil || m.State != "applied" {
-			return fmt.Errorf("MDS sessions %s restore requested without an applied owned mutation", kind)
-		}
-		m.State = "restore-intended"
-		if err := c.mdsSessionsJournal(); err != nil {
-			return err
-		}
-		output, err := c.cluster.Ceph(ctx, args...)
-		if err != nil {
-			setState("restore-uncertain")
-			return errors.Join(err, c.mdsSessionsRecord(m, "restore-uncertain", output, err))
-		}
-		setState("restored")
-		if err := c.mdsSessionsRecord(m, "restored", output, nil); err != nil {
-			return err
-		}
-		baseline := x.baseline.Map
-		_, _, err = c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
-			return m.Refuse == baseline.Refuse && maps.Equal(m.Required, baseline.Required)
-		})
-		return err
+		return c.mdsSessionsMapRestore(ctx, action, findMutation)
 	case "stale-on", "autoclose-on":
-		window, kind := mdsSessionsStaleWindow, "stale_window"
-		if action.name == "autoclose-on" {
-			window, kind = mdsSessionsAutocloseWindow, "autoclose_window"
-		}
-		// A window is applied from the baseline or after the previous one
-		// was restored, never on top of an applied or uncertain one.
-		if x.stale != "" && x.stale != "restored" || x.stale == "" && (x.timeouts != nil || x.deferStale != nil) {
-			return errors.New("MDS sessions stale window is not at its owned baseline")
-		}
-		x.windowKind = kind
-		m := record(kind, fmt.Sprintf("session_timeout=%d session_autoclose=%d %s=false", window.Timeout/time.Second, window.Autoclose/time.Second, mdsSessionsDeferOption))
-		if err := c.mdsSessionsJournal(); err != nil {
-			return err
-		}
-		var err error
-		// Both providers retain a handle on uncertain replies for Restore.
-		x.timeouts, err = cephfssession.OverrideTimeouts(ctx, s.fs, window)
-		if err == nil {
-			x.deferStale, err = override.SetConfig(ctx, c.cluster, ceph.ConfigSetting{Section: "mds", Name: mdsSessionsDeferOption, Value: "false"})
-		}
-		if err != nil {
-			x.stale = "uncertain"
-			return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", nil, err))
-		}
-		x.stale = "applied"
-		if err := c.mdsSessionsRecord(m, "applied", nil, nil); err != nil {
-			return err
-		}
-		want := window
-		if _, _, err := c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
-			return time.Duration(m.Timeout)*time.Second == want.Timeout && time.Duration(m.Autoclose)*time.Second == want.Autoclose
-		}); err != nil {
-			return err
-		}
-		_, err = c.mdsSessionsWaitDaemonConfig(ctx, mdsSessionsDeferOption, "false")
-		return err
+		return c.mdsSessionsWindow(ctx, action, record)
 	case "stale-off":
-		m := findMutation(x.windowKind)
-		if x.stale != "applied" || m == nil || m.State != "applied" || x.timeouts == nil || x.deferStale == nil {
-			return errors.New("MDS sessions stale window restore requested without an applied owned mutation")
-		}
-		m.State = "restore-intended"
-		if err := c.mdsSessionsJournal(); err != nil {
-			return err
-		}
-		err := errors.Join(x.deferStale.Restore(ctx), x.timeouts.Restore(ctx))
-		if err != nil {
-			x.stale = "restore-uncertain"
-			return errors.Join(err, c.mdsSessionsRecord(m, "restore-uncertain", nil, err))
-		}
-		x.stale = "restored"
-		if err := c.mdsSessionsRecord(m, "restored", nil, nil); err != nil {
-			return err
-		}
-		baseline := x.baseline.Map
-		if _, _, err := c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
-			return m.Timeout == baseline.Timeout && m.Autoclose == baseline.Autoclose
-		}); err != nil {
-			return err
-		}
-		_, err = c.mdsSessionsWaitDaemonConfig(ctx, mdsSessionsDeferOption, x.baseline.DeferStale)
-		return err
+		return c.mdsSessionsWindowRestore(ctx, findMutation)
 	case "evict":
-		gid := action.gids[0]
+		return c.mdsSessionsEvict(ctx, action, record)
+	}
+	return errors.New("MDS sessions action is not admitted")
+}
+
+func (c *fixtureCluster) mdsSessionsMapChange(ctx context.Context, action mdsSessionsAction, record func(string, string) *mdsSessionsMutation) error {
+	s := c.mdsFresh
+	x := c.mdsSessions
+	kind, state := "refuse_client_session", x.refuse
+	args := []string{"fs", "set", s.name, "refuse_client_session", "true"}
+	check := func(m mdsSessionsMap) bool { return m.Refuse }
+	requirement, requires := mdsSessionsRequirementFor(action.name)
+	if requires {
+		kind, state = requirement.kind, x.required[requirement.kind]
+		args = []string{"fs", "required_client_features", s.name, "add", requirement.feature}
+		check = func(m mdsSessionsMap) bool {
+			return m.Required[requirement.key] == requirement.feature
+		}
+	}
+	setState := func(value string) {
+		if requires {
+			x.required[kind] = value
+		} else {
+			x.refuse = value
+		}
+	}
+	current, err := c.mdsSessionsReadMap(ctx)
+	if err != nil {
+		return err
+	}
+	if state != "" || current.Refuse != x.baseline.Map.Refuse || !maps.Equal(current.Required, x.baseline.Map.Required) {
+		return fmt.Errorf("MDS sessions %s is not at its owned baseline", kind)
+	}
+	if requires {
+		// update_required_client_features evicts and blocklists every open
+		// session lacking the feature. Refuse rather than cause evictions.
 		sessions, _, err := c.mdsSessionsList(ctx)
 		if err != nil {
 			return err
 		}
-		var victim *mdsSessionsNative
-		for i := range sessions {
-			if sessions[i].ID == gid {
-				victim = &sessions[i]
-			}
-		}
-		if victim == nil || victim.State != "open" {
-			return errors.New("MDS sessions eviction target is not an open native session")
-		}
-		before, err := c.mdsSessionsBlocklist(ctx)
-		if err != nil {
-			return err
-		}
-		if mdsSessionsFindBlock(before, victim.Address) != nil || mdsSessionsFindBlock(x.baseline.Blocklist, victim.Address) != nil {
-			return errors.New("MDS sessions eviction target address is already blocklisted")
-		}
-		x.owned[victim.Address] = gid
-		m := record("eviction", strconv.FormatUint(gid, 10))
-		m.GlobalID, m.Address = gid, victim.Address
-		if err := c.mdsSessionsJournal(); err != nil {
-			return err
-		}
-		output, err := c.mdsSessionsDaemon(ctx, "session", "evict", "id="+strconv.FormatUint(gid, 10))
-		if err != nil {
-			return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", output, err))
-		}
-		if err := c.mdsSessionsRecord(m, "requested", output, nil); err != nil {
-			return err
-		}
-		tick := time.NewTicker(250 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			sessions, _, err := c.mdsSessionsList(ctx)
-			if err != nil {
-				return err
-			}
-			present := slices.ContainsFunc(sessions, func(n mdsSessionsNative) bool { return n.ID == gid })
-			blocks, err := c.mdsSessionsBlocklist(ctx)
-			if err != nil {
-				return err
-			}
-			if entry := mdsSessionsFindBlock(blocks, victim.Address); entry != nil && !present {
-				m.Until = entry.Until
-				return c.mdsSessionsRecord(m, "evicted", nil, nil)
-			}
-			select {
-			case <-ctx.Done():
-				err := fmt.Errorf("MDS sessions eviction did not remove the session and blocklist its address: %w", ctx.Err())
-				return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", nil, err))
-			case <-tick.C:
-			}
+		if len(sessions) != 0 {
+			return errors.New("MDS sessions required-feature mutation refused while native sessions exist")
 		}
 	}
-	return errors.New("MDS sessions action is not admitted")
+	m := record(kind, args[len(args)-1])
+	if err := c.mdsSessionsJournal(); err != nil {
+		return err
+	}
+	output, err := c.cephCommand(ctx, args...)
+	if err != nil {
+		// Never replayed: cleanup reconciles from native state.
+		setState("uncertain")
+		return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", output, err))
+	}
+	setState("applied")
+	if err := c.mdsSessionsRecord(m, "applied", output, nil); err != nil {
+		return err
+	}
+	_, _, err = c.mdsSessionsSettle(ctx, check)
+	return err
+}
+
+func (c *fixtureCluster) mdsSessionsMapRestore(ctx context.Context, action mdsSessionsAction, findMutation func(string) *mdsSessionsMutation) error {
+	s := c.mdsFresh
+	x := c.mdsSessions
+	kind, state := "refuse_client_session", x.refuse
+	args := []string{"fs", "set", s.name, "refuse_client_session", "false"}
+	requirement, requires := mdsSessionsRequirementFor(action.name)
+	if requires {
+		kind, state = requirement.kind, x.required[requirement.kind]
+		args = []string{"fs", "required_client_features", s.name, "rm", requirement.feature}
+	}
+	setState := func(value string) {
+		if requires {
+			x.required[kind] = value
+		} else {
+			x.refuse = value
+		}
+	}
+	m := findMutation(kind)
+	if state != "applied" || m == nil || m.State != "applied" {
+		return fmt.Errorf("MDS sessions %s restore requested without an applied owned mutation", kind)
+	}
+	m.State = "restore-intended"
+	if err := c.mdsSessionsJournal(); err != nil {
+		return err
+	}
+	output, err := c.cephCommand(ctx, args...)
+	if err != nil {
+		setState("restore-uncertain")
+		return errors.Join(err, c.mdsSessionsRecord(m, "restore-uncertain", output, err))
+	}
+	setState("restored")
+	if err := c.mdsSessionsRecord(m, "restored", output, nil); err != nil {
+		return err
+	}
+	baseline := x.baseline.Map
+	_, _, err = c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
+		return m.Refuse == baseline.Refuse && maps.Equal(m.Required, baseline.Required)
+	})
+	return err
+}
+
+func (c *fixtureCluster) mdsSessionsWindow(ctx context.Context, action mdsSessionsAction, record func(string, string) *mdsSessionsMutation) error {
+	s := c.mdsFresh
+	x := c.mdsSessions
+	window, kind := mdsSessionsStaleWindow, "stale_window"
+	if action.name == "autoclose-on" {
+		window, kind = mdsSessionsAutocloseWindow, "autoclose_window"
+	}
+	// A window is applied from the baseline or after the previous one
+	// was restored, never on top of an applied or uncertain one.
+	if x.stale != "" && x.stale != "restored" || x.stale == "" && (x.timeouts != nil || x.deferStale != nil) {
+		return errors.New("MDS sessions stale window is not at its owned baseline")
+	}
+	x.windowKind = kind
+	m := record(kind, fmt.Sprintf("session_timeout=%d session_autoclose=%d %s=false", window.Timeout/time.Second, window.Autoclose/time.Second, mdsSessionsDeferOption))
+	if err := c.mdsSessionsJournal(); err != nil {
+		return err
+	}
+	var err error
+	// Both providers retain a handle on uncertain replies for Restore.
+	x.timeouts, err = cephfssession.OverrideTimeouts(ctx, s.fs, window)
+	if err == nil {
+		x.deferStale, err = override.SetConfig(ctx, c.cluster, ceph.ConfigSetting{Section: "mds", Name: mdsSessionsDeferOption, Value: "false"})
+	}
+	if err != nil {
+		x.stale = "uncertain"
+		return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", nil, err))
+	}
+	x.stale = "applied"
+	if err := c.mdsSessionsRecord(m, "applied", nil, nil); err != nil {
+		return err
+	}
+	want := window
+	if _, _, err := c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
+		return time.Duration(m.Timeout)*time.Second == want.Timeout && time.Duration(m.Autoclose)*time.Second == want.Autoclose
+	}); err != nil {
+		return err
+	}
+	_, err = c.mdsSessionsWaitDaemonConfig(ctx, mdsSessionsDeferOption, "false")
+	return err
+}
+
+func (c *fixtureCluster) mdsSessionsWindowRestore(ctx context.Context, findMutation func(string) *mdsSessionsMutation) error {
+	x := c.mdsSessions
+	m := findMutation(x.windowKind)
+	if x.stale != "applied" || m == nil || m.State != "applied" || x.timeouts == nil || x.deferStale == nil {
+		return errors.New("MDS sessions stale window restore requested without an applied owned mutation")
+	}
+	m.State = "restore-intended"
+	if err := c.mdsSessionsJournal(); err != nil {
+		return err
+	}
+	err := errors.Join(x.deferStale.Restore(ctx), x.timeouts.Restore(ctx))
+	if err != nil {
+		x.stale = "restore-uncertain"
+		return errors.Join(err, c.mdsSessionsRecord(m, "restore-uncertain", nil, err))
+	}
+	x.stale = "restored"
+	if err := c.mdsSessionsRecord(m, "restored", nil, nil); err != nil {
+		return err
+	}
+	baseline := x.baseline.Map
+	if _, _, err := c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
+		return m.Timeout == baseline.Timeout && m.Autoclose == baseline.Autoclose
+	}); err != nil {
+		return err
+	}
+	_, err = c.mdsSessionsWaitDaemonConfig(ctx, mdsSessionsDeferOption, x.baseline.DeferStale)
+	return err
+}
+
+func (c *fixtureCluster) mdsSessionsEvict(ctx context.Context, action mdsSessionsAction, record func(string, string) *mdsSessionsMutation) error {
+	x := c.mdsSessions
+	gid := action.gids[0]
+	sessions, _, err := c.mdsSessionsList(ctx)
+	if err != nil {
+		return err
+	}
+	var victim *mdsSessionsNative
+	for i := range sessions {
+		if sessions[i].ID == gid {
+			victim = &sessions[i]
+		}
+	}
+	if victim == nil || victim.State != "open" {
+		return errors.New("MDS sessions eviction target is not an open native session")
+	}
+	before, err := c.mdsSessionsBlocklist(ctx)
+	if err != nil {
+		return err
+	}
+	if mdsSessionsFindBlock(before, victim.Address) != nil || mdsSessionsFindBlock(x.baseline.Blocklist, victim.Address) != nil {
+		return errors.New("MDS sessions eviction target address is already blocklisted")
+	}
+	x.owned[victim.Address] = gid
+	m := record("eviction", strconv.FormatUint(gid, 10))
+	m.GlobalID, m.Address = gid, victim.Address
+	if err := c.mdsSessionsJournal(); err != nil {
+		return err
+	}
+	output, err := c.mdsSessionsDaemon(ctx, "session", "evict", "id="+strconv.FormatUint(gid, 10))
+	if err != nil {
+		return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", output, err))
+	}
+	if err := c.mdsSessionsRecord(m, "requested", output, nil); err != nil {
+		return err
+	}
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		sessions, _, err := c.mdsSessionsList(ctx)
+		if err != nil {
+			return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", nil, err))
+		}
+		present := slices.ContainsFunc(sessions, func(n mdsSessionsNative) bool { return n.ID == gid })
+		blocks, err := c.mdsSessionsBlocklist(ctx)
+		if err != nil {
+			return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", nil, err))
+		}
+		if entry := mdsSessionsFindBlock(blocks, victim.Address); entry != nil && !present {
+			m.Until = entry.Until
+			return c.mdsSessionsRecord(m, "evicted", nil, nil)
+		}
+		select {
+		case <-ctx.Done():
+			err := fmt.Errorf("MDS sessions eviction did not remove the session and blocklist its address (present=%t, entries=%d): %w", present, len(blocks), ctx.Err())
+			return errors.Join(err, c.mdsSessionsRecord(m, "uncertain", nil, err))
+		case <-tick.C:
+		}
+	}
 }
 
 type mdsSessionsCleanup struct {
@@ -1027,13 +1072,14 @@ func (c *fixtureCluster) finishMDSSessions(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
-	defer stop()
-	receipt := mdsSessionsCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, BaselineMap: x.baseline.Map, RemovedBlocklist: []mdsSessionsBlock{}, UnownedBlocklist: []mdsSessionsBlock{}}
-	if err := writeMDSFreshJSON(x.out, "mds-sessions-cleanup.json", receipt); err != nil {
-		return err
-	}
+	parent := ctx
 	var errs []error
+	ctx, stop := context.WithTimeout(parent, 3*mdsRestoreBound+2*mdsCheckBound)
+	defer stop()
+	receipt := mdsSessionsCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, BaselineMap: x.baseline.Map, RemovedBlocklist: []mdsSessionsBlock{}, UnownedBlocklist: []mdsSessionsBlock{}}
+	if err := writeMDSFreshJSON(x.out, "mds-sessions-cleanup.json", receipt); err != nil {
+		errs = append(errs, err)
+	}
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
@@ -1044,21 +1090,30 @@ func (c *fixtureCluster) finishMDSSessions(ctx context.Context) error {
 		// refuse outside edits; a confirmed restore is a no-op.
 		var err error
 		if x.deferStale != nil {
-			err = x.deferStale.Restore(ctx)
+			call, cancel := context.WithTimeout(ctx, mdsRestoreBound)
+			err = x.deferStale.Restore(call)
+			cancel()
 		}
 		if x.timeouts != nil {
-			err = errors.Join(err, x.timeouts.Restore(ctx))
+			call, cancel := context.WithTimeout(ctx, mdsRestoreBound)
+			err = errors.Join(err, x.timeouts.Restore(call))
+			cancel()
 		}
 		fail(err)
 	}
 	if x.baselineReady {
 		c.mdsSessionsReconcile(ctx, &receipt, fail)
+		blocks, cancel := context.WithTimeout(parent, mdsRestoreBound)
+		c.restoreSessionBlocklist(blocks, &receipt, fail)
+		cancel()
 	} else {
 		// Preparation failed before any session mutation was possible.
 		receipt.RefuseRestored, receipt.RequiredRestored, receipt.StaleRestored, receipt.BlocklistRestored = true, true, true, true
 	}
 	if x.foreign != nil {
-		err := x.foreign.Remove(ctx)
+		remove, cancel := context.WithTimeout(parent, identityRemoveBound)
+		err := x.foreign.Remove(remove)
+		cancel()
 		fail(err)
 		receipt.IdentityRemoved = err == nil
 	} else {
@@ -1087,7 +1142,7 @@ func (c *fixtureCluster) mdsSessionsReconcile(ctx context.Context, receipt *mdsS
 	fail(err)
 	if err == nil {
 		if current.Refuse != baseline.Refuse && touched("refuse_client_session") {
-			_, err := c.cluster.Ceph(ctx, "fs", "set", s.name, "refuse_client_session", strconv.FormatBool(baseline.Refuse))
+			_, err := c.cephCommand(ctx, "fs", "set", s.name, "refuse_client_session", strconv.FormatBool(baseline.Refuse))
 			fail(err)
 			receipt.RefuseReconciled = err == nil
 		}
@@ -1095,15 +1150,17 @@ func (c *fixtureCluster) mdsSessionsReconcile(ctx context.Context, receipt *mdsS
 		for _, name := range slices.Sorted(maps.Keys(mdsSessionsRequirements)) {
 			r := mdsSessionsRequirements[name]
 			if touched(r.kind) && current.Required[r.key] != "" && baseline.Required[r.key] == "" {
-				_, err := c.cluster.Ceph(ctx, "fs", "required_client_features", s.name, "rm", r.feature)
+				_, err := c.cephCommand(ctx, "fs", "required_client_features", s.name, "rm", r.feature)
 				fail(err)
 				removed, removeFailed = true, removeFailed || err != nil
 			}
 		}
 		receipt.RequiredReconciled = removed && !removeFailed
-		final, _, err := c.mdsSessionsSettle(ctx, func(m mdsSessionsMap) bool {
+		settle, cancel := context.WithTimeout(ctx, mdsCheckBound)
+		final, _, err := c.mdsSessionsSettle(settle, func(m mdsSessionsMap) bool {
 			return m.Refuse == baseline.Refuse && maps.Equal(m.Required, baseline.Required) && m.Timeout == baseline.Timeout && m.Autoclose == baseline.Autoclose
 		})
+		cancel()
 		fail(err)
 		receipt.FinalMap = &final
 		receipt.RefuseRestored = err == nil && final.Refuse == baseline.Refuse
@@ -1116,9 +1173,14 @@ func (c *fixtureCluster) mdsSessionsReconcile(ctx context.Context, receipt *mdsS
 	if err == nil && !receipt.CentralDeferAbsent {
 		fail(errors.New("mds_defer_session_stale central entry remained after restoration"))
 	}
-	receipt.DaemonDeferStale, err = c.mdsSessionsWaitDaemonConfig(ctx, mdsSessionsDeferOption, x.baseline.DeferStale)
+	config, cancel := context.WithTimeout(ctx, mdsCheckBound)
+	receipt.DaemonDeferStale, err = c.mdsSessionsWaitDaemonConfig(config, mdsSessionsDeferOption, x.baseline.DeferStale)
+	cancel()
 	fail(err)
 	receipt.StaleRestored = receipt.StaleRestored && receipt.CentralDeferAbsent && err == nil
+}
+func (c *fixtureCluster) restoreSessionBlocklist(ctx context.Context, receipt *mdsSessionsCleanup, fail func(error)) {
+	x := c.mdsSessions
 	blocks, err := c.mdsSessionsBlocklist(ctx)
 	fail(err)
 	if err != nil {
@@ -1146,7 +1208,7 @@ func (c *fixtureCluster) mdsSessionsReconcile(ctx context.Context, receipt *mdsS
 			fail(errors.New("owned eviction blocklist entry changed outside the fixture; refusing removal"))
 			continue
 		}
-		if _, err := c.cluster.Ceph(ctx, "osd", "blocklist", "rm", entry.Address); err != nil {
+		if _, err := c.cephCommand(ctx, "osd", "blocklist", "rm", entry.Address); err != nil {
 			receipt.BlocklistRestored = false
 			fail(err)
 			continue

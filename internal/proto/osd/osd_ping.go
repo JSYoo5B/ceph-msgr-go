@@ -8,7 +8,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -55,7 +54,7 @@ func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
 	if p.DeltaUB != nil {
 		size += 8
 	}
-	if 41+size > uint64(limit) {
+	if message.HeaderSize+size > uint64(limit) {
 		return message.Message{}, fmt.Errorf("%w: ping of %d bytes: %w", cephosd.ErrOSDControlContent, size, wire.ErrLimit)
 	}
 	e := wire.Encoder{Data: make([]byte, 0, size)}
@@ -76,10 +75,11 @@ func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPing reads MOSDPing 5/4. The padding must be present in full and
-// nothing may follow it; its bytes are not interpreted.
+// nothing may follow it. Keep the version exact because the final bytes
+// are padding whose position the heartbeat measurement depends on.
 func DecodeOSDPing(m message.Message, limit uint32) (p cephosd.OSDPing, err error) {
-	defer codec.WrapDecode("heartbeat ping", &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDPingMessage, Version: 5, Compat: 4}, limit)
+	defer codec.AbortDecode("MOSDPing", &p, &err)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.OSDPingMessage, Version: 5, Compat: 4}, limit)
 	if err != nil {
 		return p, err
 	}

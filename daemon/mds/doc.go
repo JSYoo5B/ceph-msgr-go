@@ -1,12 +1,17 @@
 // Package mds provides the sessions, authentication and messages a metadata
 // server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
 //
+// The role supports Quincy (17) CephFS clients on Tentacle (20) and
+// Umbrella (21) clusters. Daemon peers must run Tentacle or newer.
+// During an upgrade the MON minimum alone cannot establish the release
+// of each peer.
+//
 // # Umbrella v21.2.2
 //
 // The MDS continues to require Tentacle or newer on its MON channel. The
-// client port admits MClientCaps 12/1 and 13/1. Inter-rank MMDSScrub 1/1
-// is supported. A 2/2 header (dirty remote dirfrag flag) is rejected
-// and ends the peer session. MMDSMetrics keeps header 1/1. For nested
+// client port admits MClientCaps 11/1 through 13/1. Every Umbrella MMDSScrub
+// uses 2/2. The role accepts both 1/1 and 2/2 and preserves the flags.
+// MMDSMetrics keeps header 1/1. For nested
 // metrics_message_t versions 1 through 3 with compat 1, the receiver reads
 // the sequence, rank and client map and skips appended subvolume and rank
 // metrics. The sender writes the 1/1 body.
@@ -275,11 +280,13 @@
 //     the aliases are read only by OSD and client code (messages/MOSDOp.h line
 //     343, osd/OSD.cc lines 7618 and 7731, osd/PrimaryLogPG.cc lines 1871 and
 //     2029). Admission-only on the MGR session.
-//   - Nothing else is required at the handshake: a stock MON uses
-//     stateless_server(0) for MDS peers (ceph_mon.cc lines 810-811), a stock
-//     OSD its default stateless_registered_server(0) (ceph_osd.cc line 598)
-//     and ceph-fuse lossless_client(0) for MDS peers (ceph_fuse.cc lines
-//     274-276).
+//   - A stock MON starts with stateless_server(0) for MDS peers and
+//     a stock OSD with stateless_registered_server(0). Both can raise
+//     their requirements with the OSDMap. SERVER_REEF admits primary
+//     overrides. On MON sessions PGPOOL3 and OSDENC select MOSDMap 4/3
+//     and OSDMAP_ENC preserves choose arguments. The consumer uses those
+//     raw maps to select OSD targets. See EnableOSDDefaultCrush for the
+//     optional placement capabilities on object sessions.
 //
 // Bits that select an encoding the role decodes are deferred to the part that
 // decodes it: PGID64 (9) and MDSENC (29) select the nested MDSMap form of
@@ -316,24 +323,21 @@
 // Decision (versions), as for the OSD role: for each message and session the
 // library admits, and its encoders write, the header versions a pinned
 // Tentacle encoder writes for that session's negotiated features and content,
-// plus the Umbrella MClientCaps form below. Other versions inside the compat
-// range are refused with a dedicated cause and need no positive vector.
+// plus the client and rank variants below. Earlier CephFS client layouts
+// were determined from v17.2.8 src/messages/MClientSession.h,
+// MClientRequest.h and MClientCaps.h. Other versions inside the compat
+// range are refused with a dedicated cause.
 // Most entries below state one version as "version/compat". The following
 // versions depend on features or content.
 //
-//   - MClientCaps, 12/1 or 13/1. With FLOCK (3) and EXPORT_PEER (37),
-//     Tentacle writes 12 and Umbrella writes 13 (src/messages/MClientCaps.h
-//     at v20.2.4 and v21.2.2). The capability codec checks both bits and
-//     refuses legacy forms 1 and 2. It accepts 12 and 13 and writes 13 when
-//     Caps.SubvolumeID is present, including zero, and 12 otherwise.
-//   - MClientSession, 7/1, selected by content: encode_payload writes
-//     1 whenever metadata and supported_features are both empty and 7
-//     otherwise (messages/MClientSession.h lines 96-111). Both are admitted in
-//     both directions. A stock client's session open carries metadata (7) and
-//     its other session ops carry neither (1); a stock MDS's open, reconnect
-//     and notify replies set supported_features (7; mds/Server.cc lines 661,
-//     956, 1113 and 1674), a reject carries an error_string in metadata (7) or
-//     nothing (1), and its renewcaps and flushmsg messages carry neither (1).
+//   - MClientCaps requires FLOCK (3) and EXPORT_PEER (37). Quincy writes
+//     11/1, Tentacle writes 12/1 and Umbrella writes 13/1. Version 11
+//     ends after the subdirectory count. Version 12 adds the fscrypt
+//     fields and 13 adds the subvolume ID, including zero.
+//   - MClientSession uses 1/1 when metadata and supported_features are
+//     both empty, for example on a renewal. Otherwise Quincy writes
+//     5/1 through the flags. Tentacle and Umbrella write 7/1 with cap
+//     authorizations and the oldest client TID as well.
 //   - MClientReconnect, 5/4: a stock client sends 5 when the MDS
 //     session's CephFS features include MULTI_RECONNECT (12,
 //     mds/cephfs_features.h); otherwise it calls set_encoding_version(0)
@@ -343,7 +347,9 @@
 //     the CephFS feature set the accepting MDS sends in MClientSession, so
 //     part 4 admits 5 when it advertises MULTI_RECONNECT and 3 when it does
 //     not.
-//   - MClientRequest (parts 4 and 5), header 6/1 always: the embedded
+//   - MClientRequest uses 6/1 between ranks. Clients may also send 5/1,
+//     which ends after the alternate name, before the fscrypt fields.
+//     The embedded
 //     ceph_mds_request_head is version 1 to an MDS whose CephFS features lack
 //     32BITS_RETRY_FWD (18), 2 to one lacking HAS_OWNER_UIDGID (20) and 3
 //     otherwise, and the legacy head is written to a session without FS_BTIME,
@@ -610,12 +616,13 @@
 // package client/osd are CLIENT connector rows; an MDS-role OSD session
 // advertises its own mask (policy.MDSOSDFeatures): the base,
 // OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
-// codecs, and OSDREPLYMUX (12), admission only. It also offers
-// OSDHASHPSPOOL (30) and CRUSH_V2 (36) for admission on maps with hashed
-// pools and EC rules (OSD::check_osdmap_features, OSDMap::get_features).
-// The v6 front includes the negotiated feature word. Neither bit selects
-// another codec or enables placement. The retained native vectors use a
-// peer without those bits. The OSD's public messenger admits it under its
+// codecs, PGPOOL3 (11) and OSDENC (13) for MOSDMap 4/3, and
+// OSDREPLYMUX (12), admission only. It also offers
+// OSDHASHPSPOOL (30), SERVER_REEF (31) and CRUSH_V2 (36) for hashed
+// pools, primary overrides and EC rules. The retained vectors predate
+// those offers. Default tunables and straw2 require EnableOSDDefaultCrush.
+// With it the caller evaluates these rules and primary affinity, and the
+// role can negotiate v8 replies. The v6 front carries the negotiated mask. The OSD's public messenger admits it under its
 // default policy, and drops a session whose CLIENT_IDENT target address (with the
 // nonce) is not one of its own (ProtocolV2::handle_client_ident). It
 // registers the lossy session by the peer's address vector, so a second
@@ -642,7 +649,7 @@
 // Daemon.OpenOSD and ObjectSession provide this part. Native
 // evidence: the vectors of tools/mds_role_osd_native_encoder.cc (MOSDOp for a
 // journal append, a dirfrag commit, a backtrace store and a dirfrag fetch at
-// the MDS role's OSD mask, each decoded natively with source mds.1 into the
+// the retained MDS role mask, each decoded natively with source mds.1 into the
 // request identity mds.1.<incarnation>:<TID>), checked against the requests
 // the session writes by TestMDSObjectRequestsMatchNativeEncoder; the reply
 // decoders' existing native vectors (internal/proto/osd testdata); and the stock
@@ -692,6 +699,18 @@
 // message. Session state, capabilities, leases, locking and every reply's
 // content stay with the consumer.
 //
+// ClientMessage.Version reports which fields are present. Next records the
+// extended session format for the current generation. After 5/1 it selects
+// 5/1 for extended replies and 11/1 for caps. Request 5 or caps 11 selects
+// caps 11 independently. Request 6 or caps 12 or 13 restores the current
+// caps choice (13 with a subvolume ID, 12 otherwise). This distinction
+// allows a client with session 5 to use fscrypt. A transport resume keeps
+// the choice. A new generation starts with the current formats. A reconnect
+// alone does not identify a client's session or caps layout.
+// Send and Reply refuse fields that would be lost. MClientReply remains
+// 1/1 and the consumer must supply trace, extra and snap bytes compatible
+// with the client's CephFS features.
+//
 // Native evidence (TestCephMDSRoleStockClientIntegration, stock ceph-fuse of
 // the pinned image against a Go rank 0 whose consumer answers a bounded
 // request subset): ceph-fuse mounted the Go rank and observed the
@@ -708,6 +727,11 @@
 // outcome. The test did not exercise separate cap, lease or snapshot
 // messages, client forwarding, successful writes, MClientReclaim or the
 // kernel client.
+//
+// With a v17.2.8 ceph-fuse helper on a v20.2.6 cluster, the same bounded
+// mount, file system calls, GETATTR resumption and rank failover were
+// verified over IPv4 AES/CRC. Separate v11 caps messages have native
+// codec evidence only. The daemon peers still require Tentacle or newer.
 //
 // # Part 5: inter-rank coordination and rank services
 //
@@ -729,8 +753,12 @@
 //   - MMDSPing, 0x502, 1/1: seq; rank 0's MetricAggregator pings every active
 //     rank every mds_ping_interval (MDSPinger.cc). MMDSMetrics, 0x501, 1/1:
 //     sequence, rank and a bounded client metrics map from each rank to rank 0 (MetricsHandler.cc).
-//   - MMDSScrub, 135, 1/1, and MMDSScrubStats, 0x503, 2/1: scrub operations
-//     across ranks.
+//   - MMDSScrub, 135, 1/1 or 2/2, and MMDSScrubStats, 0x503, 2/1 carry
+//     scrub operations across ranks. Send uses 1/1 except when flag bit 4
+//     requests a dirty remote dirfrag. That flag selects 2/2 and requires
+//     an Umbrella destination. Receiving it under 1/1 ends the session.
+//     A lossless peer must validate each sequence before acknowledging it
+//     and has no per-message rejection response.
 //   - MMDSQuiesceDbListing, 0x505, and MMDSQuiesceDbAck, 0x506, 1/1: quiesce
 //     database replication between ranks (MDSRankQuiesce.cc).
 //   - MClientRequest and MClientReply between ranks: a rank sends a client

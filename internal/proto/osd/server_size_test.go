@@ -2,19 +2,19 @@ package osd
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // messageBytes is what the frame limit counts: the 41-byte message header
 // and the three segments.
 func messageBytes(m message.Message) uint32 {
-	return uint32(messageHeaderSize + len(m.Front) + len(m.Middle) + len(m.Data))
+	return uint32(m.FrameSize())
 }
 
 // TestServerEncodersBoundTheWholeMessage encodes each accepting-side

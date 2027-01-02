@@ -9,12 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,6 +16,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Test-only encodings of the migration-sources acceptance, restating the
@@ -60,12 +59,7 @@ func decodeRBDMirrorImage(data []byte) (rbdMirrorImage, error) {
 // rbdMigrationSourcesPattern is the native driver's pattern for one image's
 // write.
 func rbdMigrationSourcesPattern(token, key string, offset, length uint64) []byte {
-	var data []byte
-	for counter := 0; uint64(len(data)) < length; counter++ {
-		sum := sha256.Sum256(fmt.Appendf(nil, "ceph-msgr-rbd-migration-sources:%s:%s:%d:%d", token, key, offset, counter))
-		data = append(data, sum[:]...)
-	}
-	return data[:length]
+	return rbdPattern("migration-sources:"+token+":"+key, offset, length)
 }
 
 // TestRBDMigrationSourcesTestOnlyEncodings checks the decoders against
@@ -337,36 +331,9 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
-	var oracle nativeRBDOracle
-	var groupOracle nativeRBDGroupOracle
-	if err := errors.Join(readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &oracle), readMDSFreshJSON(filepath.Join(dir, "rbd-base-oracle.json"), &groupOracle)); err != nil {
-		t.Fatal(err)
-	}
-	token, identity := oracle.Token, os.Getenv("CEPH_MSGR_RBD_BASE_IDENTITY")
-	second := groupOracle.SecondPool
-	if second == nil || second.Name != "ceph-msgr-rbd2-"+token || second.ID == oracle.Pool.ID || second.Flags&1 != 0 {
-		t.Fatal("native RBD oracle lacks the second owned pool", second)
-	}
-	if !testcluster.FixtureSource(oracle.Source) || len(token) != 32 || oracle.FSID != os.Getenv("CEPH_MSGR_FSID") || oracle.Plan.Pool != "ceph-msgr-rbd-"+token || oracle.Pool.Name != oracle.Plan.Pool ||
-		oracle.Pool.Flags&1 != 0 || identity != "client.rbd-base-"+token || oracle.ClientIdentity != identity || oracle.Caps["mon"] != "profile rbd" ||
-		oracle.Caps["osd"] != "profile rbd pool="+oracle.Plan.Pool+", profile rbd pool="+second.Name {
-		t.Fatal("native RBD oracle scope differs", oracle.Source, oracle.Pool, identity, oracle.Caps)
-	}
-	options := integrationOptions(t)
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_RBD_BASE_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
-	if err != nil || profileErr != nil || private.Type() != wantType {
-		t.Fatal("RBD credential does not match the selected key profile")
-	}
-	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-		t.Fatal(err)
-	}
-	clear(encoded)
-	options.Identity, options.EnableOSD = identity, true
+	oracle := readRBDOracle(t, dir, true)
+	token, identity, second := oracle.Token, oracle.ClientIdentity, oracle.SecondPool
+	options := rbdOptions(t, identity)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -396,44 +363,19 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	var plan nativeRBDMigrationSourcesPlan
 	native := func(t *testing.T, action string) *nativeRBDMigrationSources {
 		t.Helper()
-		receipt := filepath.Join(dir, "rbd-migration-sources-"+action+".json")
-		if err := os.Remove(receipt); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		begun := time.Now()
-		if err := testcluster.RequestControl(ctx, dir, "rbd-migration-sources", "rbd-migration-sources-completed", token, action); err != nil {
-			t.Fatal("native RBD migration-sources", action, err)
-		}
+		receipt := clearRBDReceipt(t, dir, "migration-sources", action)
+		begun := requestRBDAction(t, ctx, dir, "migration-sources", token, action)
 		evidence.Timings["native_"+action] = time.Since(begun).String()
 		var result struct {
-			Source    string                        `json:"source_commit"`
-			Token     string                        `json:"token"`
-			RequestID int64                         `json:"request_id"`
-			Action    string                        `json:"action"`
-			Plan      nativeRBDMigrationSourcesPlan `json:"plan"`
-			Native    *nativeRBDMigrationSources    `json:"native"`
-			Process   *struct {
-				Stderr   []byte
-				ExitCode int
-				TimedOut bool
-			} `json:"native_process"`
-			Mutation *struct {
-				Kind      string `json:"kind"`
-				RequestID int64  `json:"request_id"`
-				ReadOnly  bool   `json:"read_only"`
-				State     string `json:"state"`
-			} `json:"mutation"`
-			Complete  bool   `json:"complete"`
-			Error     string `json:"error"`
-			ElapsedMS int64  `json:"elapsed_ms"`
+			rbdReceipt
+			Plan   nativeRBDMigrationSourcesPlan `json:"plan"`
+			Native *nativeRBDMigrationSources    `json:"native"`
 		}
 		if err := readMDSFreshJSON(receipt, &result); err != nil {
 			t.Fatal(err)
 		}
 		n := result.Native
-		if !testcluster.FixtureSource(result.Source) || result.Token != token || result.Action != action || !result.Complete || result.Error != "" || result.Mutation == nil ||
-			result.Mutation.Kind != "native-migration-sources-"+action || result.Mutation.State != "applied" || result.Mutation.ReadOnly || result.Mutation.RequestID != result.RequestID ||
-			result.Process == nil || result.Process.ExitCode != 0 || result.Process.TimedOut || n == nil || n.Action != action || n.RequestID != result.RequestID ||
+		if !result.matches("migration-sources", token, action, false, 0) || n == nil || n.Action != action || n.RequestID != result.RequestID ||
 			n.NativeGlobalID == 0 || n.NativeGlobalID == gid || n.PoolID != poolID || n.SecondPoolID != secondID || plan.Pool != "" && !reflect.DeepEqual(result.Plan, plan) {
 			t.Fatal("native RBD migration-sources receipt differs", action, result.Error)
 		}
@@ -448,8 +390,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		if plan.Pool == "" {
 			plan = result.Plan
 		}
-		evidence.NativeActions = append(evidence.NativeActions, rbdGroupNativeActionEvidence{Action: action, RequestID: result.RequestID, NativeGlobalID: n.NativeGlobalID,
-			ElapsedMS: result.ElapsedMS, StderrLines: strings.Count(string(result.Process.Stderr), "\n")})
+		evidence.NativeActions = append(evidence.NativeActions, result.groupEvidence(n.NativeGlobalID))
 		return n
 	}
 	setup := native(t, "setup")
@@ -503,40 +444,14 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	}
 	evidence.ParentSnapID = setup.ParentSnapID
 
-	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.Connection{}
-	defer func() {
-		for _, o := range connections {
-			_ = o.Close()
-		}
-	}()
-	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.Connection) {
-		t.Helper()
-		name, owned := poolNames[pool]
-		if !owned {
-			t.Fatal("RBD migration-sources object is outside the owned pools", pool, object)
-		}
-		p, err := recoveryObjectPlacement(ctx, c, name, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := rbdRoute{Object: object, Pool: p.PoolID, Hash: p.Hash, Epoch: p.Epoch, RawPGID: p.RawPGID, PGID: p.PGID, Primary: p.Primary, Address: addresses[p.Primary]}
-		if r.Pool != pool || r.Primary < 0 || r.Address == "" || p.Acting[0] != p.Primary {
-			t.Fatal("caller-side RBD object placement differs", r)
-		}
-		if connections[r.Primary] == nil {
-			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
-			if err != nil {
-				t.Fatal("explicit OSD connection", err)
-			}
-			connections[r.Primary] = o
-		}
-		return r, connections[r.Primary]
-	}
+	router := newRBDRouter(t, ctx, c, poolNames)
+	defer router.close()
+	route := router.route
 	send := func(t *testing.T, label string, pool int64, object string, readSnap uint64, ops ...osd.Operation) (osd.Reply, error) {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops, ReadSnapshot: readSnap}
+		req := rbdRequest(r, ops...)
+		req.ReadSnapshot = readSnap
 		reply, err := o.Request(ctx, req)
 		e := rbdGroupRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID, MapEpoch: reply.MapEpoch, PG: reply.PG,
 			Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
@@ -557,11 +472,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	// native librados exec's result code and output for the same input.
 	call := func(t *testing.T, label string, pool int64, n nativeRBDGroupCall, object, class, method string, input []byte) []byte {
 		t.Helper()
-		if n.Object != object || n.Class != class || n.Method != method || n.InputHex != hex.EncodeToString(input) {
-			t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
-		}
-		reply, err := send(t, label, pool, object, 0, osd.Operation{Code: osd.Call, Data: input,
-			Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
+		n.checkInput(t, label, object, class, method, input)
+		reply, err := send(t, label, pool, object, 0, rbdClassOp(class, method, osd.CallRead, input, 8192))
 		if n.Code != 0 {
 			var server *osd.Error
 			if !errors.As(err, &server) || server.Code != n.Code || reply.Code != n.Code {
@@ -572,9 +484,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatalf("%s: Go CALL %s.%s: %v (native answered 0)", label, class, method, err)
 		}
-		if got := reply.Operations[0].Data; hex.EncodeToString(got) != n.OutputHex {
-			t.Fatalf("%s: Go CALL %s.%s output differs from native librados exec: native=%s go=%x", label, class, method, n.OutputHex, got)
-		}
+		n.checkOutput(t, label, reply.Operations[0].Data)
 		return reply.Operations[0].Data
 	}
 	ids := map[string]string{}
@@ -602,7 +512,20 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				t.Fatal("native RBD migration-sources image view differs", label)
 			}
 			st := rbdMigrationSourcesState{IDSource: v.IDSource}
-			out := call(t, label+"_dir_get_id", pool, v.Calls[0], "rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, nameOf[key]))
+			calls := v.Calls
+			next := func(object, class, method string, input []byte) []byte {
+				t.Helper()
+				if len(calls) == 0 {
+					t.Fatalf("%s: native observation lacks %s.%s", label, class, method)
+				}
+				n := calls[0]
+				if method == "mirror_image_get" {
+					st.MirrorCode = n.Code
+				}
+				calls = calls[1:]
+				return call(t, label+"_"+method, pool, n, object, class, method, input)
+			}
+			out := next("rbd_directory", "rbd", "dir_get_id", rbdGroupString(nil, nameOf[key]))
 			if out != nil {
 				d := &rbdDecoder{data: out}
 				st.ImageID = d.str()
@@ -622,16 +545,6 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			}
 			ids[key] = v.ImageID
 			header := "rbd_header." + v.ImageID
-			calls := v.Calls[1:]
-			next := func(object, class, method string, input []byte) []byte {
-				t.Helper()
-				if len(calls) == 0 {
-					t.Fatalf("%s: native observation lacks %s.%s", label, class, method)
-				}
-				n := calls[0]
-				calls = calls[1:]
-				return call(t, label+"_"+method, pool, n, object, class, method, input)
-			}
 			st.HeaderExists = v.HeaderErrno == 0
 			if st.HeaderExists {
 				if out := next(header, "rbd", "migration_get", nil); out != nil {
@@ -671,8 +584,6 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				}
 			}
 			if key == "j" || key == "j2" {
-				mirrorCall := calls[0]
-				st.MirrorCode = mirrorCall.Code
 				if out := next("rbd_mirroring", "rbd", "mirror_image_get", rbdGroupString(nil, v.ImageID)); out != nil {
 					m, err := decodeRBDMirrorImage(out)
 					if err != nil {
@@ -685,7 +596,6 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				}
 			}
 			if slices.Contains([]string{"s", "s2", "m", "m2"}, key) {
-				st.MirrorCode = calls[0].Code
 				if out := next("rbd_mirroring", "rbd", "mirror_image_get", rbdGroupString(nil, v.ImageID)); out != nil {
 					m, err := decodeRBDMirrorImage(out)
 					if err != nil {

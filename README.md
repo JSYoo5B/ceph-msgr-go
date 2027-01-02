@@ -4,7 +4,7 @@ A native Go communication layer for Ceph with msgr2.1, CephX, raw
 MON/MGR commands and subscriptions, explicitly targeted OSD requests, and
 bounded MDS/CephFS wire primitives.
 
-The product requires Go 1.25 or later and no CGO, go-ceph, librados, Ceph CLI,
+Only 64-bit architectures are supported. The product requires Go 1.25 or later and no CGO, go-ceph, librados, Ceph CLI,
 or operating-system Ceph installation. Snappy and zstd codecs use the pure Go
 `github.com/klauspost/compress` dependency. Native development tools belong to
 the separate `integration/fixture` module.
@@ -13,11 +13,11 @@ The protocol reference is Ceph `v20.2.6`, commit
 `93037348b1a1afd7601232d52dd4748e7f9c75f5`. Squid v19.2.8
 supports AES and AES256K, with live AES evidence. Umbrella v21.2.2
 adds subvolume IDs to CephFS capability and inode records.
-On both pins, IPv4 clients verified secure MON/MGR commands, map subscriptions
+On both patches, IPv4 clients verified secure MON/MGR commands, map subscriptions
 and ticket renewal, plus CRC/AES MGR registration, all four replicated OSD
 profiles and CephFS sessions, data, capabilities and multi-frame reconnect.
 Umbrella also verified secure AES256K commands and MON, MGR, OSD and MDS
-daemon control paths. IPv6 and mixed releases were not exercised on these pins.
+daemon control paths. These IPv4 results do not establish mixed-release behavior.
 
 Reef v18.2.7 clients verified IPv4 secure AES commands, map waits and ticket
 renewal, CRC/AES service registration, v6 and both v8 OSD profiles, CephFS
@@ -33,9 +33,19 @@ fscrypt fields, so `client/mds` refuses them there.
 A successful connection does not certify every patch, configuration, platform or
 higher-level storage operation.
 
-The first supported patches are Umbrella v21.2.2 and Tentacle v20.2.4 for clients
-and existing daemon roles, and Squid v19.2.8, Reef v18.2.7 and Quincy v17.2.8 for
-clients only. An earlier patch of these releases may work, but no test covers it.
+| Supported family | Roles | First supported patch | Full CI patch | Earlier client probe |
+| --- | --- | --- | --- | --- |
+| Quincy | Client | 17.2.8 | 17.2.8 | 17.2.6 |
+| Reef | Client | 18.2.7 | 18.2.8 | 18.2.2 |
+| Squid | Client | 19.2.8 | 19.2.9 | 19.2.2 |
+| Tentacle | Client and daemon | 20.2.4 | 20.2.6 | 20.2.3 |
+| Umbrella | Client and daemon | 21.2.2 | 21.2.2 | None |
+
+Earlier runs and source comparisons preserve the Reef and Squid minimums.
+Tentacle keeps 20.2.4 for its earlier native evidence and retained vectors.
+[CI](docs/contributing/ci.md#tested-releases) selects representatives at wire
+and authentication changes. Other supported patches rely on comparison
+unless tested separately. Advisory probes confer no support.
 [Release targets](SPEC.md#reference-and-release-admission) state what support
 means and the evidence limits of each release. The clients refuse Pacific (16.2)
 and earlier releases.
@@ -125,7 +135,7 @@ Daemon roles have their own entry points.
 | --- | --- | --- |
 | Run a MON or MGR command | `MonCommand`, `MgrCommand`, `MonTell`, `MgrTell`, `MonTellTo`, `MgrTellTo` | none |
 | Follow cluster state | `Snapshot`, `WaitMonMap`, `WaitMgrMap`, `WatchLogs`, `WatchConfig`, `WatchDigest` | none |
-| Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | none |
+| Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | For pending PG counts, resend epochs and EC shard metadata, select `EnableFullOSDMapEncoding` |
 | Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools`. Default CRUSH maps also need `EnableOSDDefaultCrush` |
 | Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
 | Receive MDS maps | `mds.WatchFSMap`, `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
@@ -141,11 +151,23 @@ Daemon roles have their own entry points.
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers`, `OpenOSD` and `Cluster` | its own `osd.Options` |
 | Act as an MDS daemon | `mds.Dial`, then `Monitor`, `DialManager`, `OpenOSD` and `Serve` | its own `mds.Options` |
 
+On Reef and later, MON and targeted OSD sessions offer SERVER_REEF for
+`pg-upmap-primary` admission. Use the effective primary from the current
+map, including overrides. The classic maps shared by OSDs omit overrides.
+Obtain the versioned maps from the MON before calculating placement.
+For default tunables and straw2, set `EnableOSDDefaultCrush` on the
+client, MDS or OSD role only if your placement layer evaluates those
+features and primary affinity. Daemon objecters keep v6 requests and
+can receive v8 replies. Client sessions need a v8 reply profile.
+
 ## Limits and contracts
 
 The current client requires an authenticated MonMap with
-`min_mon_release >= 18`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
+`min_mon_release >= 17`. Daemon roles require at least 20. A lower minimum returns `ceph.ErrRelease` even
 during upgrades. A higher minimum alone does not establish support.
+Before joining as an OSD, check the [OSD peer requirements](SPEC.md#reference-and-release-admission)
+separately. The consumer must verify the OSD release floor and peer
+patches even after every MON has been upgraded.
 OSD cluster sessions carry recovery and backfill messages. Consumers track
 partial transfers, decide reservations and persist data. Inter-OSD scrub carries
 reservations, chunk requests and opaque maps. Consumers schedule scrubs,
@@ -155,6 +177,9 @@ OSD roles can opt into CRC compression with OSD peers. Live tests verified
 Snappy and Zstd on front and back heartbeats in both directions with either
 side dialing. Stock OSDs acknowledged compressed OSDMaps sent by Go over
 Go-initiated cluster connections. Live compressed CLIENT frames are unverified.
+
+For mixed clusters, see [Upgrades](SPEC.md#upgrades) for the verified
+release pairs, the OSD profile and the actions to take at failover.
 
 Before retrying an operation, check its outcome rules. Start with the
 package overview, then look up the method and its result type.
@@ -168,6 +193,21 @@ go doc github.com/JSYoo5B/ceph-msgr-go/daemon/presence
 
 For role-specific limits and native observations, read the package docs
 for `daemon/mon`, `daemon/mgr`, `daemon/osd` and `daemon/mds`.
+
+### Client upgrades
+
+`min_mon_release` describes the MONs. While older OSDs can still serve a
+pool, choose request v8 as described in [OSD request profiles](SPEC.md#osd-request-profiles).
+To change that choice or opt in to CephFS CHARMAP, call `control.Dial`
+again. A map update leaves those options unchanged.
+
+After MGR failover, use `WaitMgrReady` and reopen any service registration
+that ended. For an MDS rank replacement, open the new connection and pass
+the lost session and retained state to `ReconnectSession`. Check
+`PeerSupported()` on that connection and the new OPEN's CephFS features.
+If the replacement lacks SERVER_REEF, an fscrypt resend or pending flush
+fails the whole batch with `ceph.ErrRelease` before transmission. Resolve
+any uncertain outcome before retrying.
 
 ## Verified platforms and profiles
 
@@ -189,7 +229,7 @@ on its exact commit. Earlier results do not qualify that commit.
 | --- | --- | --- |
 | Linux amd64 | Every case of the frozen native acceptance set, in container and host product runtimes as each case declares; a case added after that set has only its own results | Acceptance is per test and oracle; native-only daemon observations are not Go messages |
 | Linux arm64 | Three representative cases: MON/MGR (secure, `aes256k`, IPv4, container), one BlueStore OSD (secure, `aes256k`, IPv4, container) and CephFS (CRC, `aes`, IPv4, host) | No full-catalog, RBD, erasure-code or native-vector-build claim |
-| Windows amd64 | `windows/amd64` product executables built with `CGO_ENABLED=0`, reaching Linux daemon containers in WSL2 through an IPv4 loopback relay: fixed MON/MGR, OSD and MDS-session tests | Ceph daemons do not run on Windows; broader CephFS, RBD, RGW, an IPv6 relay and Windows arm64 are deferred |
+| Windows amd64 | Reference 20.2.6 clients only. `windows/amd64` product executables built with `CGO_ENABLED=0`, reaching Linux daemon containers in WSL2 through an IPv4 loopback relay: fixed MON/MGR, OSD and MDS-session tests | Ceph daemons do not run on Windows; broader CephFS, RBD, RGW, an IPv6 relay and Windows arm64 are deferred |
 | macOS arm64 | Build, vet, unit tests and the pure-Go dependency policy | Live interoperability is deferred; containers in a Linux VM are Linux evidence |
 | Others | None | macOS amd64, other Linux architectures and other operating systems are deferred |
 

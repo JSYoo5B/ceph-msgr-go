@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -123,7 +124,9 @@ func testMDSMap() ([]byte, map[string]int) {
 	mark("feature_bytes")
 	body.U32(16)
 	body.Raw([]byte{2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0})
+	mark("balance_mask")
 	body.String("0-2")
+	mark("max_xattr")
 	body.U64(131072)
 	body.U64(50)
 	body.U32(2)
@@ -214,7 +217,7 @@ func TestMDSMapMessageFSIDEpochAndRawEnvelope(t *testing.T) {
 	if !bytes.Equal(got.RawFront, expected) {
 		t.Fatal("message aliases caller bytes")
 	}
-	if _, err := DecodeMDSMapMessage(m, 4096); err == nil {
+	if _, err := DecodeMDSMapMessage(m, 4096); !errors.Is(err, cephmds.ErrMap) {
 		t.Fatal("outer/inner epoch mismatch accepted")
 	}
 	m.Front = expected
@@ -253,11 +256,16 @@ func TestQuincyMapEndsAfterRequiredClientFeatures(t *testing.T) {
 	}
 	for name, blob := range map[string][]byte{"truncated": shaped(16, full[:end-1]), "trailing": shaped(16, append(bytes.Clone(full[:end]), 0)),
 		"later fields": shaped(16, full), "16 as 18": shaped(18, full[:end])} {
-		if _, err := DecodeMDSMap(blob, 4096); err == nil {
-			t.Error("accepted", name)
+		_, err := DecodeMDSMap(blob, 4096)
+		if name == "truncated" || name == "16 as 18" {
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Error(name, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+			t.Error(name, err)
 		}
 	}
-	for _, extension := range []byte{15, 17, 20} {
+	for _, extension := range []byte{0, 15} {
 		if _, err := DecodeMDSMap(shaped(extension, full[:end]), 4096); !errors.Is(err, wire.ErrVersion) {
 			t.Error("extension", extension, err)
 		}
@@ -267,20 +275,48 @@ func TestQuincyMapEndsAfterRequiredClientFeatures(t *testing.T) {
 func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 	blob, offset := testMDSMap()
 	for cut := 0; cut < len(blob); cut++ {
-		if _, err := DecodeMDSMap(blob[:cut], 4096); err == nil {
-			t.Fatalf("truncated MDSMap accepted %d", cut)
+		if _, err := DecodeMDSMap(blob[:cut], 4096); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("MDSMap cut at %d: %v", cut, err)
 		}
 	}
-	changes := []func([]byte){func(b []byte) { b[0] = 4 }, func(b []byte) { b[1] = 3 }, func(b []byte) { binary.LittleEndian.PutUint32(b[2:6], math.MaxUint32) }, func(b []byte) { b[offset["gid"]] = 51 }, func(b []byte) { b[offset["daemon_struct"]] = 9 }, func(b []byte) { b[offset["daemon_struct"]+1] = 3 }, func(b []byte) { b[offset["extension"]] = 18 }, func(b []byte) { b[offset["inline_bool"]] = 2 }, func(b []byte) { b[offset["enabled_bool"]] = 2 }, func(b []byte) { binary.LittleEndian.PutUint32(b[offset["feature_bytes"]:], 15) }, func(b []byte) { binary.LittleEndian.PutUint64(b[offset["last_member"]:], 51) }}
-	for i, change := range changes {
-		bad := bytes.Clone(blob)
-		change(bad)
-		if _, err := DecodeMDSMap(bad, 4096); err == nil {
-			t.Fatalf("malformed MDSMap accepted %d", i)
-		}
+	const (
+		version = 0
+		compat  = 1
+		size    = 2
+	)
+	for _, tc := range []struct {
+		name   string
+		edit   func([]byte)
+		want   error
+		detail string
+	}{
+		{"map version", func(b []byte) { b[version] = 4 }, wire.ErrVersion, ""},
+		{"map compat", func(b []byte) { b[compat] = 3 }, wire.ErrVersion, ""},
+		{"map size", func(b []byte) { binary.LittleEndian.PutUint32(b[size:], math.MaxUint32) }, wire.ErrLimit, ""},
+		{"daemon gid", func(b []byte) { b[offset["gid"]] = 51 }, cephmds.ErrMap, ""},
+		{"daemon version", func(b []byte) { b[offset["daemon_struct"]+version] = 9 }, wire.ErrVersion, ""},
+		{"daemon compat", func(b []byte) { b[offset["daemon_struct"]+compat] = 3 }, wire.ErrVersion, ""},
+		{"extension", func(b []byte) { b[offset["extension"]] = 18 }, nil, "trailing bytes"},
+		{"inline", func(b []byte) { b[offset["inline_bool"]] = 2 }, nil, "invalid bool"},
+		{"enabled", func(b []byte) { b[offset["enabled_bool"]] = 2 }, nil, "invalid bool"},
+		{"feature bytes", func(b []byte) { binary.LittleEndian.PutUint32(b[offset["feature_bytes"]:], 15) }, wire.ErrLimit, ""},
+		{"last member", func(b []byte) { binary.LittleEndian.PutUint64(b[offset["last_member"]:], 51) }, cephmds.ErrMap, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := bytes.Clone(blob)
+			tc.edit(bad)
+			_, err := DecodeMDSMap(bad, 4096)
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("got %v, want %v", err, tc.want)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.detail) {
+				t.Fatalf("got %v, want %q", err, tc.detail)
+			}
+		})
 	}
-	if _, err := DecodeMDSMap(append(bytes.Clone(blob), 0), 4096); err == nil {
-		t.Fatal("trailing map bytes accepted")
+	if _, err := DecodeMDSMap(append(bytes.Clone(blob), 0), 4096); err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal(err)
 	}
 	for _, m := range []message.Message{testFSMap(), testMDSMessage(blob)} {
 		decode := func(m message.Message) error {
@@ -294,26 +330,31 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 		for cut := 0; cut < len(m.Front); cut++ {
 			bad := m
 			bad.Front = m.Front[:cut]
-			if err := decode(bad); err == nil {
-				t.Fatal("truncated message accepted", m.Type, cut)
+			if err := decode(bad); !errors.Is(err, message.ErrFrame) {
+				t.Fatal("truncated message", m.Type, cut, err)
 			}
 		}
-		for _, change := range []func(*message.Message){func(m *message.Message) { m.Version++ }, func(m *message.Message) { m.CompatVersion++ }, func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) }} {
+		for _, change := range []func(*message.Message){func(m *message.Message) { m.Version = 0 }, func(m *message.Message) { m.CompatVersion = m.Version + 1 }, func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) }} {
 			bad := m
 			bad.Front = bytes.Clone(m.Front)
 			change(&bad)
-			if err := decode(bad); err == nil {
-				t.Fatal("malformed map message accepted")
+			want := message.ErrFrame
+			if bad.Version != m.Version || bad.CompatVersion != m.CompatVersion {
+				want = wire.ErrVersion
+			}
+			if err := decode(bad); !errors.Is(err, want) {
+				t.Fatal("map envelope", m.Type, err)
 			}
 		}
 	}
 	fs := testFSMap()
-	for _, edit := range []func([]byte){func(b []byte) { b[0] = 0 }, func(b []byte) { b[4] = 2 }, func(b []byte) { b[5] = 0 }} {
+	const epochBytes = 4
+	for pos, want := range map[int]error{0: cephmds.ErrMap, epochBytes + version: wire.ErrVersion, epochBytes + compat: wire.ErrVersion} {
 		bad := fs
 		bad.Front = bytes.Clone(fs.Front)
-		edit(bad.Front)
-		if _, err := DecodeFSMapUser(bad, 4096); err == nil {
-			t.Fatal("malformed filesystem list accepted")
+		bad.Front[pos] = 0
+		if _, err := DecodeFSMapUser(bad, 4096); !errors.Is(err, want) {
+			t.Fatal(pos, err)
 		}
 	}
 }

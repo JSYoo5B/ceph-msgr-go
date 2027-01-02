@@ -37,13 +37,13 @@ func TestMDSCephFSHeldFlockSplitSelectorIsExclusive(t *testing.T) {
 		// A broad selector is refused with the capability; a foreign test
 		// without its declaration is refused as well. The fixture does not
 		// know which test a declaration belongs to.
-		if _, err := loadProfile(func(n string) string { return env[n] }); err == nil && !exactTestSelector.MatchString(selector) {
-			t.Fatal("broad or foreign held-lock split selector admitted", selector)
+		if _, err := loadProfile(func(n string) string { return env[n] }); (err == nil) != exactTestSelector.MatchString(selector) {
+			t.Fatal("unexpected held-lock selector decision", selector, err)
 		}
 		undeclared := copyProfileEnv(env)
 		undeclared["CEPH_MSGR_TEST_CAPABILITIES"] = ""
 		if _, err := loadProfile(func(n string) string { return undeclared[n] }); err == nil {
-			t.Fatal("broad or foreign held-lock split selector admitted", selector)
+			t.Fatal("unexpected held-lock selector decision", selector, err)
 		}
 	}
 	// The probe, the level-15 window and the per-capability log read belong to
@@ -84,13 +84,13 @@ func TestMDSCephFSHeldFlockSplitFragmentsSelectorIsExclusive(t *testing.T) {
 		// A broad selector is refused with the capability; a foreign test
 		// without its declaration is refused as well. The fixture does not
 		// know which test a declaration belongs to.
-		if _, err := loadProfile(func(n string) string { return env[n] }); err == nil && !exactTestSelector.MatchString(selector) {
-			t.Fatal("broad or foreign two-fragment held-lock selector admitted", selector)
+		if _, err := loadProfile(func(n string) string { return env[n] }); (err == nil) != exactTestSelector.MatchString(selector) {
+			t.Fatal("unexpected two-fragment selector decision", selector, err)
 		}
 		undeclared := copyProfileEnv(env)
 		undeclared["CEPH_MSGR_TEST_CAPABILITIES"] = ""
 		if _, err := loadProfile(func(n string) string { return undeclared[n] }); err == nil {
-			t.Fatal("broad or foreign two-fragment held-lock selector admitted", selector)
+			t.Fatal("unexpected two-fragment selector decision", selector, err)
 		}
 	}
 	if !slices.Equal(mdsCephFSHeldFlockSplitFragmentsActions, []string{"split-final-flock-ex-nb"}) || slices.Contains(mdsCephFSHeldFlockSplitActions, "split-final-flock-ex-nb") {
@@ -344,7 +344,7 @@ func TestMDSCephFSReconnectCapLogAttributesLinesToOneClientFragment(t *testing.T
 		"t 15 mds.0.server open cap realm 0x1 on [inode 0x10000000003 [2,head] /d/c auth]",
 		"t 10 mds.0.cache rejoin_recovered_client client.42",
 	}
-	kept, dropped := filterMDSCephFSReconnectCaps(lines, 42)
+	kept, dropped := filterCompletionLines("reconnect-cap-log", lines, 42, 0)
 	if want := []string{lines[1], lines[3], lines[4], lines[9], lines[11]}; !slices.Equal(kept, want) || dropped != 0 {
 		t.Fatal("per-capability reconnect lines changed client, fragment or order", kept, dropped)
 	}
@@ -352,7 +352,7 @@ func TestMDSCephFSReconnectCapLogAttributesLinesToOneClientFragment(t *testing.T
 	for range mdsCephFSCompletionLogLines + 2 {
 		many = append(many, "x open cap realm 0x1 on [inode 0x2 "+strings.Repeat("y", mdsCephFSCompletionLogLineBytes))
 	}
-	kept, dropped = filterMDSCephFSReconnectCaps(many, 1)
+	kept, dropped = filterCompletionLines("reconnect-cap-log", many, 1, 0)
 	if len(kept) != mdsCephFSCompletionLogLines || dropped != 3 || len(kept[1]) != mdsCephFSCompletionLogLineBytes {
 		t.Fatal("per-capability reconnect log bounds differ", len(kept), dropped)
 	}
@@ -365,11 +365,8 @@ func TestMDSCephFSCompletionNativeDriverCompilesAndNamesTheLockFile(t *testing.T
 	if plan.splitLockFile() != "split-000-"+strings.Repeat("s", 215) || plan.splitFinalLockFile() != "split-031-"+strings.Repeat("s", 215) {
 		t.Fatal("unexpected first and final split lock file names", plan.splitLockFile(), plan.splitFinalLockFile())
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	command := exec.Command(python, "-c", "import sys; compile(sys.stdin.read(), 'driver', 'exec')")
+	python := fixturePython(t)
+	command := exec.CommandContext(t.Context(), python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'driver', 'exec')")
 	command.Stdin = strings.NewReader(mdsCephFSCompletionNativePython)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatal("native completion driver does not compile", err, string(output))

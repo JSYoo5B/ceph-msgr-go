@@ -3,10 +3,11 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdJournalConsumerSample is a consistent record of one consumer run with
@@ -177,13 +178,13 @@ func TestRBDJournalConsumerClaims(t *testing.T) {
 		"Go read no setup entry": {"produced", func(r *rbdJournalLostAppendRecord) {
 			r.Consumer.GoEntries["produced"] = r.Consumer.GoEntries["produced"][1:]
 		}},
-		"commit not from the Go reads": {"trimmed", func(r *rbdJournalLostAppendRecord) {
+		"commit not from the Go reads": {"produced", func(r *rbdJournalLostAppendRecord) {
 			// The Go reads miss entry 7; a commit that names it came from elsewhere.
 			g := r.Consumer.GoEntries["produced"]
 			r.Consumer.GoEntries["produced"] = g[:len(g)-1]
 			r.Consumer.Phases["produced"].Entries = slices.Clone(r.Consumer.GoEntries["produced"])
 		}},
-		"late commit not from the Go reads": {"produce", func(r *rbdJournalLostAppendRecord) {
+		"late commit not from the Go reads": {"disconnected", func(r *rbdJournalLostAppendRecord) {
 			g := r.Consumer.GoEntries["disconnected"]
 			r.Consumer.GoEntries["disconnected"] = g[:len(g)-1]
 			r.Consumer.Phases["disconnected"].Entries = slices.Clone(r.Consumer.GoEntries["disconnected"])
@@ -233,8 +234,15 @@ func TestRBDJournalConsumerClaims(t *testing.T) {
 		c.change(r)
 		full := slices.Clone(r.Order)
 		at := slices.Index(rbdJournalConsumerStages, c.stage)
+		if at < 0 {
+			t.Fatalf("%s: unknown stage %s", name, c.stage)
+		}
 		for i, stage := range rbdJournalConsumerStages {
-			if problems := judge(r, full, stage); i >= at && len(problems) == 0 {
+			problems := judge(r, full, stage)
+			if i < at && len(problems) > 0 {
+				t.Errorf("%s: refused at %s before %s: %v", name, stage, c.stage, problems)
+			}
+			if i >= at && len(problems) == 0 {
 				t.Errorf("%s: accepted at %s", name, stage)
 			}
 		}

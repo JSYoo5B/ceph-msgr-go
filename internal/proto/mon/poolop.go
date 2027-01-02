@@ -49,16 +49,13 @@ type PoolOpReplyResult struct {
 
 // DecodePoolOpReply decodes one reply and refuses trailing bytes.
 func DecodePoolOpReply(m message.Message, limit uint32) (decoded PoolOpReplyResult, decodeErr error) {
-	defer codec.WrapDecode("PoolOpReply", &decodeErr)
+	defer codec.AbortDecode("PoolOpReply", &decoded, &decodeErr)
 	limit = codec.Limit(limit)
 	var r PoolOpReplyResult
-	if m.Type != ceph.PoolOpReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return r, message.ErrFrame
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.PoolOpReplyMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return r, err
 	}
-	if m.CompatVersion > 1 {
-		return r, wire.ErrVersion
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	d.U64()
 	d.U16()
 	d.U64()

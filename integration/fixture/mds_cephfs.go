@@ -8,9 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -303,28 +301,9 @@ extra = sys.argv[6:]
 prefix = '/' + directory
 if not directory.startswith('ceph-msgr-cephfs-') or '/' in directory or not (path == prefix or (path.startswith(prefix + '/') and (path.count('/') == 2 or path == prefix + '/boundary/replayed'))):
     raise ValueError('path outside the owned directory')
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-def flock_state():
-    s = fs.statx(path, 0x13cf, 0)
-    if s['size'] > 64:
-        raise ValueError('flock probe file exceeds its byte bound')
-    fd = fs.open(path, os.O_RDONLY, 0)
-    try:
-        data = fs.read(fd, 0, 65)
-    finally:
-        fs.close(fd)
-    if len(data) != s['size']:
-        raise ValueError('flock probe file changed while reading')
-    return {'ino': s['ino'], 'size': s['size'], 'version': s['version'],
-            'mtime': int(s['mtime'].timestamp()), 'data_hex': data.hex()}
-` + mdsCephFSFcntlProbePython + `out = {'action': action, 'path': path}
+STAT_FLAGS = 0
+` + cephFSProbeStat + `FLOCK_BYTES = 64
+` + cephFSProbeFlock + mdsCephFSFcntlProbePython + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()
@@ -713,7 +692,7 @@ func (c *fixtureCluster) mdsCephFSJournal() error {
 		push = "client.mds-cephfs-push-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "recovery_identity": recovery, "push_native_identity": push, "plan": x.plan, "recovery_plan": x.recovery,
 		"push_plan": x.push, "push_baseline": x.pushBaseline, "baseline_blocklist": x.baselineBlocklist, "mutations": x.mutations, "restart": x.restart, "current_mds": x.current,
 		"owned_session_addresses": x.owned,
@@ -743,68 +722,14 @@ func (c *fixtureCluster) prepareMDSCephFS(ctx context.Context, out string) error
 	}
 	x.baselineReady = true
 	// Record each identity name before the provider mutation creates it.
-	x.goIntent = true
-	if err := c.mdsCephFSJournal(); err != nil {
+	if err := c.provisionIdentities(ctx, c.mdsCephFSJournal,
+		fixtureIdentity{name: "mds-cephfs-" + s.token, caps: mdsCephFSGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs.key"), keyring: true},
+		fixtureIdentity{name: "mds-cephfs-native-" + s.token, caps: mdsCephFSNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
+		fixtureIdentity{name: "mds-cephfs-recovery-" + s.token, caps: mdsCephFSRecoveryCaps(s.name), intent: &x.recIntent, client: &x.recClient, keyFile: filepath.Join(out, "mds-cephfs-recovery.key"), keyring: true},
+	); err != nil {
 		return err
 	}
-	x.goClient, err = c.cluster.CreateClient(ctx, "mds-cephfs-"+s.token, mdsCephFSGoCaps(s.name))
-	if err != nil {
-		return fmt.Errorf("create dedicated MDS CephFS identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.goClient.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs.keyring"), keyring, 0600); err != nil {
-		return err
-	}
-	x.nativeIntent = true
-	if err := c.mdsCephFSJournal(); err != nil {
-		return err
-	}
-	x.native, err = c.cluster.CreateClient(ctx, "mds-cephfs-native-"+s.token, mdsCephFSNativeCaps(s.name))
-	if err != nil {
-		return fmt.Errorf("create dedicated native CephFS oracle identity: %w", err)
-	}
-	nativeKeyring, err := connectionKeyring(x.native.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	if _, err := mdsSessionsKeyringSecret(nativeKeyring); err != nil {
-		return err
-	}
-	// The native-only key stays in memory and reaches each worker on its
-	// standard input (runKeyedNative); no host keyring file is written.
 	c.profile.mdsCephFSIdentity = "client.mds-cephfs-" + s.token
-	x.recIntent = true
-	if err := c.mdsCephFSJournal(); err != nil {
-		return err
-	}
-	x.recClient, err = c.cluster.CreateClient(ctx, "mds-cephfs-recovery-"+s.token, mdsCephFSRecoveryCaps(s.name))
-	if err != nil {
-		return fmt.Errorf("create dedicated CephFS recovery identity: %w", err)
-	}
-	recoveryKeyring, err := connectionKeyring(x.recClient.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	recoveryKey, err := mdsSessionsKeyringSecret(recoveryKeyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs-recovery.key"), []byte(recoveryKey+"\n"), 0600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs-recovery.keyring"), recoveryKeyring, 0600); err != nil {
-		return err
-	}
 	c.profile.mdsCephFSRecoveryIdentity = "client.mds-cephfs-recovery-" + s.token
 	if err := c.prepareMDSCephFSPush(ctx, out); err != nil {
 		return err
@@ -814,7 +739,7 @@ func (c *fixtureCluster) prepareMDSCephFS(ctx context.Context, out string) error
 	}
 	goCaps, nativeCaps, recoveryCaps, pushCaps := mdsCephFSGoCaps(s.name), mdsCephFSNativeCaps(s.name), mdsCephFSRecoveryCaps(s.name), mdsCephFSPushNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds_gid": s.oracle.MDS.GID, "client_identity": c.profile.mdsCephFSIdentity, "native_identity": "client.mds-cephfs-native-" + s.token,
 		"recovery_identity": c.profile.mdsCephFSRecoveryIdentity, "push_native_identity": "client.mds-cephfs-push-native-" + s.token,
 		"client_caps":      map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD},
@@ -877,8 +802,8 @@ func (c *fixtureCluster) mdsCephFSControl(ctx context.Context, out string, field
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
-		MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
+	result := mdsCephFSResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name,
+		Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
 		result.ObservedUTC = time.Now().UTC().Format(time.RFC3339Nano)
@@ -887,18 +812,7 @@ func (c *fixtureCluster) mdsCephFSControl(ctx context.Context, out string, field
 		}
 		resultErr = errors.Join(resultErr, writeMDSFreshJSON(out, "mds-cephfs-result.json", result))
 	}()
-	checkIdentity := func() error {
-		current, err := c.readMDSFreshOracle(ctx)
-		if err != nil {
-			return err
-		}
-		owned := x.current
-		if current.FSID != s.oracle.FSID || current.FSCID != s.oracle.FSCID || current.MDS.GID != owned.GID || current.MDS.Endpoint != owned.Endpoint || current.MDS.Nonce != owned.Nonce ||
-			current.MDS.Incarnation != owned.Incarnation || current.MDS.Name != owned.Name || current.MDS.Rank != 0 || current.MetadataPool != s.oracle.MetadataPool || !reflect.DeepEqual(current.DataPools, s.oracle.DataPools) {
-			return errors.New("MDS CephFS native target changed during the owned action")
-		}
-		return nil
-	}
+
 	switch action.name {
 	case "restart-fire", "restart-status":
 		// Fire is time-critical and scoped by the armed GID; status reads a
@@ -919,14 +833,14 @@ func (c *fixtureCluster) mdsCephFSControl(ctx context.Context, out string, field
 			return errors.New("MDS CephFS action refused while the owned MDS restart is not adopted")
 		}
 		// Every action first proves the owned target, then repeats the proof.
-		if err := checkIdentity(); err != nil {
+		if err := c.checkCephFSTarget(ctx, x.current); err != nil {
 			return err
 		}
 		if err := c.mdsCephFSAct(ctx, id, action, &result); err != nil {
 			return err
 		}
 	}
-	if err := checkIdentity(); err != nil {
+	if err := c.checkCephFSTarget(ctx, x.current); err != nil {
 		return err
 	}
 	result.IdentityChecked = true
@@ -1089,27 +1003,30 @@ func (c *fixtureCluster) finishMDSCephFS(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
+	parent := ctx
+	ctx, stop := context.WithTimeout(parent, mdsMetadataBound)
 	defer stop()
-	receipt := mdsCephFSCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, ResidualSessions: []mdsSessionsNative{},
+	receipt := mdsCephFSCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt); err != nil {
-		return err
-	}
 	var errs []error
 	fail := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt))
 	nativeName, pushName := "mds-cephfs-native-"+s.token, "mds-cephfs-push-native-"+s.token
 	// A journal pause left on a still-mapped armed incarnation is lifted
 	// first: until then every journaled operation, including the session
 	// open of a native readback mount, would wait on it.
-	c.finishMDSCephFSJournalPause(ctx, &receipt, fail)
+	restore, cancel := context.WithTimeout(ctx, mdsRestoreBound)
+	c.finishMDSCephFSJournalPause(restore, &receipt, fail)
+	cancel()
 	// The recall overrides are restored next: they are independent of any
 	// session and must not outlive the acceptance.
-	c.finishMDSCephFSPushConfig(ctx, &receipt, fail)
+	restore, cancel = context.WithTimeout(ctx, mdsRestoreBound)
+	c.finishMDSCephFSPushConfig(restore, &receipt, fail)
+	cancel()
 	if x.baselineReady {
 		sessions, _, err := c.mdsSessionsList(ctx)
 		fail(err)
@@ -1171,18 +1088,7 @@ func (c *fixtureCluster) finishMDSCephFS(ctx context.Context) error {
 		receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.BlocklistRestored = true, true, true
 		receipt.NamespaceNote = "preparation ended before any owned namespace mutation was possible"
 	}
-	remove := func(config *ceph.ClientConfig, intent bool, label string) bool {
-		if config == nil {
-			if intent {
-				fail(fmt.Errorf("MDS CephFS %s identity creation outcome is unknown", label))
-				return false
-			}
-			return true
-		}
-		err := config.Remove(ctx)
-		fail(err)
-		return err == nil
-	}
+	remove := cephFSRemover(parent, "MDS CephFS", fail)
 	receipt.ClientIdentityRemoved = remove(x.goClient, x.goIntent, "client")
 	receipt.NativeIdentityRemoved = remove(x.native, x.nativeIntent, "native oracle")
 	receipt.RecoveryIdentityRemoved = remove(x.recClient, x.recIntent, "recovery")

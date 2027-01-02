@@ -3,10 +3,11 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // A native client registers a service daemon (as RGW or rbd-mirror do); the Go
@@ -15,11 +16,7 @@ import (
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonServiceMapIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, _, _ := fixture(t)
+	c, _, _, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})

@@ -1,10 +1,11 @@
 package integration_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdLockOwnerLossPendingSample is a consistent record of one run of the

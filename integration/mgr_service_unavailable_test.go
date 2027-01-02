@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -13,11 +12,10 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type mgrServiceNativeMap struct {
@@ -134,15 +132,8 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	}
 	options := integrationOptions(t)
 	options.EnableMgrService = true
-	dial := options.DialContext
 	var dials atomic.Uint32
-	options.DialContext = func(call context.Context, network, address string) (net.Conn, error) {
-		_, role, _ := testcluster.SplitPeer(address)
-		if role == "mgr.a" || role == "mgr.b" {
-			dials.Add(1)
-		}
-		return dial(call, network, address)
-	}
+	countManagerDials(&options, &dials)
 	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)

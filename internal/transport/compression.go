@@ -9,7 +9,7 @@
 // CRC connections whose peer banner advertises compression; secure connections
 // send is_compress=0 with no methods (messenger.Dial). Once a
 // method is negotiated, the writer tries each nonempty segment separately
-// for frames of at least compMin bytes. Only a smaller total is sent compressed.
+// for frames of at least defaultCompressMinSize bytes. Only a smaller total is sent compressed.
 // In that case the preamble carries the compressed lengths and
 // FrameEarlyDataCompressed, and compression runs before CRC or encryption;
 // the reader decompresses after them and bounds the decompressed total by its
@@ -33,12 +33,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"runtime"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"github.com/klauspost/compress/snappy"
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // CompressionAlgorithm numbers match Ceph's Compressor::CompressionAlgorithm
@@ -59,14 +61,11 @@ const (
 // The dialing policy chooses which methods to offer and in what order.
 var SupportedCompressionMethods = []CompressionAlgorithm{CompAlgZstd, CompAlgSnappy}
 
-// compressionSupported reports whether the negotiated method has a codec here.
-func compressionSupported(method CompressionAlgorithm) bool {
-	return method == CompAlgSnappy || method == CompAlgZstd
-}
-
 // CompressionSupported reports whether this client can use the method a server
 // selected in CompressionDone.
-func CompressionSupported(method CompressionAlgorithm) bool { return compressionSupported(method) }
+func CompressionSupported(method CompressionAlgorithm) bool {
+	return method == CompAlgSnappy || method == CompAlgZstd
+}
 
 // ErrCompression marks a compression or decompression failure. A decode failure
 // is a framing error from the caller's point of view. Messenger declares the
@@ -80,17 +79,14 @@ const defaultCompressMinSize = 512
 
 // EnableCompression records the negotiated method for Write to try on
 // eligible frames. Called once, after CompressionDone, on CRC-mode connections.
-func (w *Writer) EnableCompression(method CompressionAlgorithm, minSize int) error {
+func (w *Writer) EnableCompression(method CompressionAlgorithm) error {
 	if w.err != nil || w.comp != CompAlgNone {
 		return errors.New("ceph messenger: invalid compression transition")
 	}
-	if !compressionSupported(method) {
+	if !CompressionSupported(method) {
 		return fmt.Errorf("%w: unsupported method %d", ErrCompression, method)
 	}
-	if minSize <= 0 {
-		minSize = defaultCompressMinSize
-	}
-	w.comp, w.compMin = method, minSize
+	w.comp = method
 	return nil
 }
 
@@ -100,7 +96,7 @@ func (r *Reader) EnableCompression(method CompressionAlgorithm) error {
 	if r.err != nil || r.comp != CompAlgNone {
 		return errors.New("ceph messenger: invalid compression transition")
 	}
-	if !compressionSupported(method) {
+	if !CompressionSupported(method) {
 		return fmt.Errorf("%w: unsupported method %d", ErrCompression, method)
 	}
 	r.comp = method
@@ -149,7 +145,7 @@ func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 	if flags&FrameEarlyDataCompressed == 0 {
 		return nil
 	}
-	if !compressionSupported(r.comp) {
+	if !CompressionSupported(r.comp) {
 		return fmt.Errorf("%w: compressed frame with no negotiated codec", message.ErrFrame)
 	}
 	var total uint64
@@ -170,25 +166,24 @@ func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 	return nil
 }
 
-// One shared zstd encoder and decoder serve every connection. EncodeAll and
-// DecodeAll are safe for concurrent use and run on the calling goroutine, so no
-// streaming writer fans a frame across goroutines (msgr frames are small). The
-// decoder's window is bounded, and DecodeAll never decodes past the capacity of
-// the destination, which decompressSegment sizes from the checked prefix.
+// EncodeAll and DecodeAll borrow bounded codec workspaces. Permit a
+// second independent frame on multicore hosts without retaining one
+// workspace per connection or per CPU. Bound each decoder's window and
+// output separately from this process-wide concurrency limit.
 var (
 	zstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
 		return zstd.NewWriter(nil,
-			zstd.WithEncoderConcurrency(1),
+			zstd.WithEncoderConcurrency(min(2, runtime.GOMAXPROCS(0))),
 			zstd.WithEncoderLevel(zstd.SpeedDefault))
 	})
 	zstdDecoder = sync.OnceValues(func() (*zstd.Decoder, error) {
 		return zstd.NewReader(nil,
-			zstd.WithDecoderConcurrency(1),
+			zstd.WithDecoderConcurrency(min(2, runtime.GOMAXPROCS(0))),
 			zstd.WithDecoderMaxWindow(16<<20),
 			zstd.WithDecodeAllCapLimit(true))
 	})
-	// zstdLarge admits one large segment at a time. The encoder runs one call
-	// at a time anyway, and a caller that has yet to run holds no output.
+	// zstdLarge admits one large segment at a time. Wait before sampling or
+	// allocating its output. Small segments can still use the other slot.
 	zstdLarge sync.Mutex
 )
 

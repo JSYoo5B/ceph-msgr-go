@@ -5,13 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"slices"
@@ -19,7 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephPausedManagerIntegration pauses the active manager and checks the
@@ -160,7 +160,7 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	old, oldManager := client.Of(c).Mon, client.Of(c).Mgr
 	client.Of(c).Mu.Unlock()
 	_, role, err := testcluster.SplitPeer(old.RemoteAddr().String())
-	name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
+	name := fixtureMonitorName(role)
 	if err != nil || name == "" {
 		t.Fatal("unexpected fixture MON endpoint", old.RemoteAddr())
 	}
@@ -215,10 +215,7 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
 		t.Fatal("MGR command after paused MON recovery", err)
 	}
-	state = clienttest.AwaitState(t, ctx, c.Snapshot, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
-	if !state.Monitor.Ready || !state.Manager.Ready {
-		t.Fatal("public admission state did not recover after actual MON silence", state)
-	}
+	clienttest.AwaitState(t, ctx, c.Snapshot, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
 		if err := wait(ctx); err != nil {
 			t.Fatal("preparation after actual MON silence", err)

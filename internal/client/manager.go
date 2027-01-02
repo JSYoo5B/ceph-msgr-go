@@ -3,15 +3,14 @@ package client
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -254,7 +253,7 @@ func (b ManagerBinding) peerID() *uint64 {
 // the same address vector, for the same client identity.
 func (b ManagerBinding) Matches(m cephmaps.Mgr, clientID uint64) bool {
 	return m.Available && m.Name == b.name && m.GlobalID == b.gid &&
-		clientID == b.clientID && reflect.DeepEqual(m.Addresses, b.addresses)
+		clientID == b.clientID && (m.Addresses == nil) == (b.addresses == nil) && slices.Equal(m.Addresses, b.addresses)
 }
 
 // ManagerBeforeWrite checks the session's immutable binding at the existing

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -95,8 +97,25 @@ func TestCredentialEncodingAndRedaction(t *testing.T) {
 	if err != nil || k.Type() != AES256K {
 		t.Fatal(err)
 	}
-	if strings.Contains(fmt.Sprintf("%v %#v", k, k), "171") || strings.Contains(k.String(), encoded) {
-		t.Fatal("key exposed")
+	public, err := ceph.ParseKey(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := mon.CryptoKey{Type: AES256K, Secret: bytes.Repeat([]byte{0xab}, 32)}
+	entry := mon.MonUsedPendingKey{Key: pending}
+	batch := mon.MonUsedPendingKeys{Keys: []mon.MonUsedPendingKey{entry}}
+	const want = "CephX key(type=2)"
+	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
+		for _, key := range []any{k, &k, public, &public, pending, &pending} {
+			if fmt.Sprintf(format, key) != want {
+				t.Errorf("%T: unexpected key rendering with %s", key, format)
+			}
+		}
+		for _, container := range []any{entry, &entry, batch, &batch} {
+			if !strings.Contains(fmt.Sprintf(format, container), want) {
+				t.Errorf("%T: missing redacted key with %s", container, format)
+			}
+		}
 	}
 	for _, bad := range []string{encoded + "AA==", "invalid", base64.StdEncoding.EncodeToString(e.Data[:16])} {
 		if _, err := ParseKey(bad); !errors.Is(err, ErrKey) {

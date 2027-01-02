@@ -8,17 +8,17 @@ import (
 	"io"
 	"net/netip"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -105,7 +105,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 				want = context.DeadlineExceeded
 			}
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
 			if !errors.Is(err, want) || p.tellCount.Load() != 0 || f.namedDials.Load() != 1 || !reflect.DeepEqual(before, f.c.Snapshot()) {
 				t.Fatal("invalid directed admission changed the primary or transmitted Tell", failure, err, p.tellCount.Load(), before, f.c.Snapshot())
 			}
@@ -130,8 +130,8 @@ func TestNamedMonitorWireTargetRetainsAddressFamilyScopeAndFlow(t *testing.T) {
 				t.Fatal("exact independent SERVER_IDENT address was rejected", address, err)
 			}
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
-			p.next(t, f.ctx, 97)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			p.next(t, f.ctx, ceph.TellCommandMessage)
 			if p.tellCount.Load() != 1 || f.monDials.Load() != 1 {
 				t.Fatal("wire address was normalized or primary was replaced")
 			}
@@ -139,7 +139,7 @@ func TestNamedMonitorWireTargetRetainsAddressFamilyScopeAndFlow(t *testing.T) {
 	}
 }
 
-func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.T) {
+func TestNamedMonitorValidatesBeforeSlotAndDefersInputCopyAndDial(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), func(o *Options, _ []namedTestMember) { o.MaxInFlight = 1 }, nil)
 	held, cancelHeld := context.WithCancel(f.ctx)
 	defer cancelHeld()
@@ -149,34 +149,39 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 		first <- err
 	}()
 	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
+	if _, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`invalid JSON`)}); err == nil || !strings.Contains(err.Error(), "string prefix") {
+		t.Fatal("invalid command waited for a slot", err)
+	}
 	queued, cancelQueued := context.WithCancel(f.ctx)
-	waiter := &tellWaitingContext{Context: queued, waiting: make(chan struct{})}
+	waiterReady := make(chan struct{}, 1)
+	waiter := clienttest.ObserveWait(queued, waiterReady)
 	second := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonTellTo(waiter, "b", ceph.Command{JSON: []byte(`invalid JSON`)})
+		_, err := f.c.MonTellTo(waiter, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		second <- err
 	}()
 	select {
-	case <-waiter.waiting:
+	case <-waiterReady:
 	case <-f.ctx.Done():
 		t.Fatal("named tell did not wait for shared command slot", f.ctx.Err())
 	}
 	cancelQueued()
 	if err := admissionResult(t, f.ctx, second); !errors.Is(err, context.Canceled) {
-		t.Fatal("queued named command was validated before cancellation", err)
+		t.Fatal("queued named command did not honor cancellation", err)
 	}
 	if f.namedDials.Load() != 0 {
 		t.Fatal("queued named command opened a socket")
 	}
 	input := []byte("before")
-	copyWaiter := &tellWaitingContext{Context: f.ctx, waiting: make(chan struct{})}
+	copyWaiterReady := make(chan struct{}, 1)
+	copyWaiter := clienttest.ObserveWait(f.ctx, copyWaiterReady)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := f.c.MonTellTo(copyWaiter, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`), Input: input})
 		finished <- err
 	}()
 	select {
-	case <-copyWaiter.waiting:
+	case <-copyWaiterReady:
 	case <-f.ctx.Done():
 		t.Fatal(f.ctx.Err())
 	}
@@ -192,8 +197,8 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 		t.Fatal(err)
 	}
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, 5)
-	if request := p.next(t, f.ctx, 97); !bytes.Equal(request.Data, []byte("after!")) {
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	if request := p.next(t, f.ctx, ceph.TellCommandMessage); !bytes.Equal(request.Data, []byte("after!")) {
 		t.Fatal("named command copied input before admission", request.Data)
 	}
 }
@@ -221,8 +226,8 @@ func TestNamedMonitorMalformedRepliesPreserveRawOutputWithoutReplay(t *testing.T
 				t.Fatal("malformed named reply lost raw data or unknown/protocol cause", result, err)
 			}
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
-			p.next(t, f.ctx, 97)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			p.next(t, f.ctx, ceph.TellCommandMessage)
 			namedTestPrimaryHealthy(t, f)
 			if f.namedDials.Load() != 1 || p.tellCount.Load() != 1 {
 				t.Fatal("uncertain named mutation was replayed or failed over")
@@ -252,8 +257,8 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 				finished <- err
 			}()
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, 5)
-			p.next(t, f.ctx, 97)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			p.next(t, f.ctx, ceph.TellCommandMessage)
 			want := error(context.Canceled)
 			switch mode {
 			case "Close":
@@ -303,13 +308,13 @@ func TestNamedMonitorUnrelatedLateReplyCannotCompletePendingTell(t *testing.T) {
 		}{result, err}
 	}()
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, 5)
-	request := p.next(t, f.ctx, 97)
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	request := p.next(t, f.ctx, ceph.TellCommandMessage)
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "actual reply")
 	// An independently encoded late/unrelated TID arrives first. It must not
 	// establish this command's outcome; a following matching reply owns it.
-	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
-	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
 	select {
 	case got := <-completed:
 		if got.err != nil || got.result.Code != 0 || got.result.Message != "actual reply" || !bytes.Equal(got.result.Data, []byte{0, 255, 1}) {
@@ -343,8 +348,8 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 		finished <- err
 	}()
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, 5)
-	request := p.next(t, f.ctx, 97)
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	request := p.next(t, f.ctx, ceph.TellCommandMessage)
 	// Start this clock after transmission: it exceeds every endpoint setup
 	// deadline from the already completed authentication/admission attempt.
 	delay, stop := context.WithTimeout(f.ctx, 2*f.c.options.ConnectTimeout)
@@ -355,7 +360,7 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 	case <-delay.Done():
 	}
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "long reply")
-	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction, Front: front})
+	p.send(t, f.ctx, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: front})
 	if err := admissionResult(t, f.ctx, finished); err != nil {
 		t.Fatal("live caller could not wait past setup timeout", err)
 	}
@@ -363,6 +368,10 @@ func testNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 }
 
 func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
+	synctest.Test(t, testNamedMonitorCloseJoinsIndependentHandshakeCleanup)
+}
+
+func testNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -392,10 +401,11 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	case <-f.ctx.Done():
 		t.Fatal("Close did not interrupt named handshake", f.ctx.Err())
 	}
+	synctest.Wait()
 	select {
 	case err := <-closed:
 		t.Fatal("Close returned before independent connection cleanup", err)
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 	unblock()
 	if err := admissionResult(t, f.ctx, closed); err != nil {

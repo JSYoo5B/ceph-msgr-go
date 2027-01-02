@@ -80,7 +80,7 @@ class Capture:
                            "info_exit_code": 0, "info_bytes": len(info), "info_stderr": "", "info_file": names[0],
                            "log_exit_code": 0, "log_bytes": len(log), "log_stderr": "", "log_file": names[1],
                            "reader_removed": True})
-        self.record = {"schema_version": 1, "source_commit": shard_history.SOURCE_COMMIT,
+        self.record = {"schema_version": 1, "source_commit": shard_history.native_env.ORACLE_RELEASE["commit"],
                        "before_sha256": hashlib.sha256(self.before).hexdigest(), "pgid": PGID, "acting": list(ACTING),
                        "shards": shards, "complete": True}
         self.targets = [target(COPY), target(SOURCE), target("client.4722.7:2")]
@@ -101,6 +101,15 @@ class Capture:
 
 
 class SnapshotTest(unittest.TestCase):
+    def test_requires_the_store_build_even_when_the_monitor_commit_is_valid(self):
+        capture = Capture()
+        osd = shard_history.native_env.RELEASES["squid"]
+        with patch.object(shard_history.native_env, "observed_release", side_effect={"osd": osd}.__getitem__):
+            self.assertIn("the capture record has an unexpected shape or provenance", capture.snapshot()["failures"])
+            capture.record["source_commit"] = osd["commit"]
+            receipt = capture.snapshot()
+            self.assertTrue(receipt["complete"], receipt["failures"])
+
     def test_reports_both_linked_identities_on_every_acting_shard(self):
         capture = Capture()
         receipt = capture.snapshot()
@@ -701,7 +710,7 @@ class ModeTest(unittest.TestCase):
         rados = FakeRados()
         rados.nonprimary = nonprimary
         with patch.object(oracle.mutation, "collect_placement", side_effect=self.place):
-            return oracle.mode_shardhistory(rados, None, request, self.out)
+            return oracle.HANDLERS["shardhistory"](rados, None, request, self.out)
 
     def publish_capture(self):
         (self.out / oracle.SHARD_CAPTURE).write_bytes(json.dumps(self.capture.record).encode())

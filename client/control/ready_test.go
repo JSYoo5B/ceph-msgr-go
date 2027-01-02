@@ -3,10 +3,6 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
@@ -14,7 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
@@ -189,7 +189,7 @@ func TestReadinessPreservesAuthenticationRejection(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
 	var rejecting atomic.Bool
-	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if rejecting.Load() {
 			return nil, rejection

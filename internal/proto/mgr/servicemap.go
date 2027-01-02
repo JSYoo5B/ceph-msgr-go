@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -49,16 +48,15 @@ func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err e
 			err = fmt.Errorf("%w: invalid service map: %w", message.ErrFrame, err)
 		}
 	}()
-	if limit == 0 {
-		limit = wire.DefaultLimit
+	limit = codec.Limit(limit)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.ServiceMapMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return ServiceMap{}, err
 	}
-	if m.Type != ceph.ServiceMapMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return ServiceMap{}, message.ErrFrame
-	}
-	if uint64(len(m.Front))+41 > uint64(limit) {
-		return ServiceMap{}, wire.ErrLimit
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
+	return decodeServiceMap(d, m.Front)
+}
+
+func decodeServiceMap(d *wire.Decoder, raw []byte) (result ServiceMap, err error) {
 	_, body := d.Struct(1)
 	result.Epoch = body.U32()
 	result.ModifiedSec, result.ModifiedNs = body.U32(), body.U32()
@@ -89,6 +87,6 @@ func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err e
 	if err := d.Done(); err != nil {
 		return ServiceMap{}, err
 	}
-	result.Raw = bytes.Clone(m.Front)
+	result.Raw = bytes.Clone(raw)
 	return result, nil
 }

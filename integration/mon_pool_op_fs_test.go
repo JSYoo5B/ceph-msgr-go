@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // Monitor-managed pool snapshots are disabled for pools attached to a
@@ -20,11 +21,7 @@ import (
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonPoolOpFilesystemPoolIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -63,14 +60,14 @@ func TestCephMonPoolOpFilesystemPoolIntegration(t *testing.T) {
 		return result.Code
 	}
 	snap := code(c.PoolOp(ctx, control.PoolOpRequest{Pool: data, Op: control.PoolSnapshotCreate, Name: "fs-pool-snap"}))
-	if snap != -95 {
+	if snap != -cephEOPNOTSUPP {
 		t.Fatal("a pool snapshot of a filesystem's data pool must be -EOPNOTSUPP", snap)
 	}
 	if after := info(); len(after.PoolSnaps) != len(before.PoolSnaps) || after.SnapSeq != before.SnapSeq {
 		t.Fatalf("the refused pool snapshot changed the pool: %+v -> %+v", before, after)
 	}
 	managed := code(c.PoolOp(ctx, control.PoolOpRequest{Pool: data, Op: control.SelfManagedSnapshotCreate}))
-	if after := info(); managed != -95 || after.SnapSeq != before.SnapSeq {
+	if after := info(); managed != -cephEOPNOTSUPP || after.SnapSeq != before.SnapSeq {
 		t.Fatal("a self-managed allocation on a filesystem's data pool must be -EOPNOTSUPP without consuming an id", managed, after.SnapSeq)
 	}
 	t.Logf("filesystem data pool %d: pool snapshot code %d, self-managed allocation code %d (snap_seq %d -> %d)", data, snap, managed, before.SnapSeq, info().SnapSeq)

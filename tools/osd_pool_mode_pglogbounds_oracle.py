@@ -33,7 +33,7 @@ import os
 import pathlib
 import time
 
-from osd_pool_oracle import json_mon, oracle_mode
+from osd_pool_oracle import write_claim, json_mon, oracle_mode
 
 SECTION = "osd"
 # Every write past four entries trims, a trimmed entry becomes a duplicate
@@ -165,9 +165,7 @@ def owned_settings(rados, cluster, action, out, bounds, claim_name, clock, sleep
                 raise RuntimeError(failure)
             recorded[str(osd)] = values
         receipt.update(prior=prior, prior_effective=recorded)
-        temporary = pathlib.Path(out) / (claim_name + ".tmp")
-        temporary.write_bytes(json.dumps({"prior": prior, "effective": recorded}).encode() + b"\n")
-        os.replace(temporary, pathlib.Path(out) / claim_name)
+        write_claim(pathlib.Path(out) / claim_name, {"prior": prior, "effective": recorded})
         receipt["claimed"] = True
         for name, value in bounds:
             code, _ = rados.mon(cluster, {"prefix": "config set", "who": SECTION, "name": name, "value": str(value)})

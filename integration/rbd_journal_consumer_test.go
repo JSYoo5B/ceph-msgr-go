@@ -8,15 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDJournalConsumerIntegration has the Go client consume an image
@@ -226,7 +227,7 @@ func rbdJournalConsumerPhaseOf(dir string, p nativeRBDJournalProducePhase) (*rbd
 	if p.Wait != nil {
 		v.WaitMet, v.WaitPolls = p.Wait.Met, p.Wait.Polls
 	}
-	if len(p.ClassCalls) != 11 {
+	if len(p.ClassCalls) != rbdJournalExecCount {
 		return nil, nil, errors.New("producer phase exec list is incomplete")
 	}
 	out := func(i int) ([]byte, error) {
@@ -236,14 +237,14 @@ func rbdJournalConsumerPhaseOf(dir string, p nativeRBDJournalProducePhase) (*rbd
 		}
 		return hex.DecodeString(c.OutputHex)
 	}
-	minimum, err1 := out(3)
-	active, err2 := out(4)
+	minimum, err1 := out(rbdJournalExecMinimum)
+	active, err2 := out(rbdJournalExecActive)
 	if err := errors.Join(err1, err2); err != nil || len(minimum) != 8 || len(active) != 8 {
 		return nil, nil, fmt.Errorf("producer phase object sets do not decode: %v", err)
 	}
 	v.Header.MinimumSet, v.Header.ActiveSet = binary.LittleEndian.Uint64(minimum), binary.LittleEndian.Uint64(active)
 	for i, c := range []*rbdJournalClient{&v.Header.Image, &v.Header.Go, &v.Header.Oracle} {
-		data, err := out(6 + i)
+		data, err := out(rbdJournalExecImage + i)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -276,15 +277,12 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	r, x := s.record, s.record.Consumer
 	ctx := s.ctx
 	x.Phases, x.Reads, x.GoEntries = map[string]*rbdJournalConsumerPhase{}, map[string][]rbdJournalTrimRead{}, map[string][]rbdJournalPosition{}
-	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
-		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
-	}
 	headerRoute := s.route(t, s.journalHeader)
 	conn := s.connect(t, headerRoute)
 	call := func(t *testing.T, label, method string, mode osd.CallMode, input []byte) (osd.Reply, rbdLockOwnerLossAttempt) {
 		t.Helper()
 		route := s.route(t, s.journalHeader)
-		req := s.request(route, classOp("journal", method, mode, input))
+		req := s.request(route, rbdJournalClassOp("journal", method, mode, input))
 		if mode == osd.CallWrite {
 			req.ModificationTime = s.now()
 		}
@@ -406,56 +404,11 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	// are computed from these; the producer's reads are the comparison.
 	reads := func(t *testing.T, stage string, objects []nativeRBDJournalObject, calls []nativeRBDWriteClassCall, blob []byte) ([]rbdJournalPosition, rbdJournalClient) {
 		t.Helper()
-		entries, image := []rbdJournalPosition{}, rbdJournalClient{}
-		route := s.route(t, s.journalHeader)
-		for _, c := range []struct {
-			index  int
-			method string
-			input  []byte
-		}{{3, "get_minimum_set", nil}, {4, "get_active_set", nil}, {5, "client_list", rbdJournalClientListInput()}, {6, "get_client", rbdString("")},
-			{7, "get_client", rbdString(s.plan.GoClient)}, {8, "get_client", rbdString(s.plan.OracleClient)}} {
-			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
-			reply, err := conn.Request(ctx, req)
-			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
-			s.keep(label, route, req, reply, err)
-			nc := calls[c.index]
-			read := rbdJournalTrimRead{Label: label, Object: s.journalHeader, Method: c.method, InputHex: hex.EncodeToString(c.input), Number: -1, NativeExists: true, Code: reply.Code}
-			var server *osd.Error
-			if errors.As(err, &server) {
-				read.Code = server.Code
-			}
-			if err != nil || len(reply.Operations) != 1 || nc.Method != c.method || nc.InputHex != hex.EncodeToString(c.input) || nc.Code != 0 {
-				read.Detail = fmt.Sprintf("go %v, native %s %d", err, nc.Method, nc.Code)
-			} else {
-				read.Equal = hex.EncodeToString(reply.Operations[0].Data) == nc.OutputHex
-				if c.index == 6 {
-					if image, err = decodeRBDJournalClient(reply.Operations[0].Data); err != nil {
-						t.Fatal("Go read of the image journal client", stage, err)
-					}
-				}
-			}
-			x.Reads[stage] = append(x.Reads[stage], read)
-		}
+		entries := []rbdJournalPosition{}
+		reader := rbdJournalReaderAtStage{ctx: ctx, plan: s.plan, journalHeader: s.journalHeader, route: s.route, keep: s.keep, reads: x.Reads}
+		image := reader.header(t, stage, conn, calls, true)
 		for _, no := range objects {
-			route := s.route(t, no.Object)
-			req := s.request(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 256 << 10})
-			reply, err := conn.Request(ctx, req)
-			label := fmt.Sprintf("%s_read_journal_object_%d", stage, no.Number)
-			s.keep(label, route, req, reply, err)
-			read := rbdJournalTrimRead{Label: label, Object: no.Object, Number: int(no.Number), NativeExists: no.Exists, Code: reply.Code}
-			var server *osd.Error
-			if errors.As(err, &server) {
-				read.Code = server.Code
-			}
-			switch {
-			case !no.Exists:
-				read.Equal = read.Code == -2
-			case err == nil && len(reply.Operations) == 2:
-				read.Equal = reply.Code == 0 && bytes.Equal(reply.Operations[1].Data, blob[no.Offset:no.Offset+no.Size])
-			default:
-				read.Detail = fmt.Sprint(err)
-			}
-			x.Reads[stage] = append(x.Reads[stage], read)
+			reply, err := reader.object(t, stage, conn, no, blob)
 			if err == nil && reply.Code == 0 && len(reply.Operations) == 2 {
 				decoded, err := decodeRBDJournalObject(no.Number, reply.Operations[1].Data)
 				if err != nil {

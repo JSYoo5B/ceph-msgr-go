@@ -12,10 +12,9 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -57,7 +56,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 						select {
 						case err := <-peerDone[i]:
 							if err != nil {
-								t.Logf("worker exited with %v", err)
+								t.Logf("mock peer exited with %v", err)
 							}
 						case <-time.After(3 * time.Second):
 							t.Errorf("TCP peer %d did not stop after cleanup", i)

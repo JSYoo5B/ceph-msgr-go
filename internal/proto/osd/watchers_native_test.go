@@ -7,7 +7,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,7 +21,7 @@ func TestWatchersRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "watchers-native-request-v6-list")
+	native := nativeV6Message(t, "watchers-native-request-v6-list")
 	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 		t.Fatal("native request/header differ")
 	}
@@ -43,7 +42,7 @@ func TestDecodeFreshNativeWatchersReplies(t *testing.T) {
 		{"populated", 0, 2, 146}, {"empty", 0, 0, 10}, {"enoent", -2, 0, 0}, {"eacces", -13, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "watchers-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "watchers-native-reply-v6-"+tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

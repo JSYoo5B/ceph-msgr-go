@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The pinned injector runs after copy cursor completion/digest checks and before
@@ -154,7 +155,9 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 	receipt.Option = raw
 	// Keep field names explicit: the option receipt is independently produced
 	// by the owned daemon's admin socket, not by a Messenger command response.
+	osdCommit := testcluster.ReleaseOf(t, "osd").Commit
 	var setting struct {
+		Source   string `json:"source_commit"`
 		OSD      int32  `json:"osd"`
 		MaxChunk uint64 `json:"max_chunk"`
 		Before   string `json:"effective_before"`
@@ -163,7 +166,7 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 	if err = json.Unmarshal(raw, &setting); err != nil {
 		t.Fatal(err)
 	}
-	if setting.OSD != target.ID || setting.Before != "false" || setting.Applied != "true" || setting.MaxChunk <= 64<<10 || uint64(len(data)) >= setting.MaxChunk {
+	if setting.Source != osdCommit || setting.OSD != target.ID || setting.Before != "false" || setting.Applied != "true" || setting.MaxChunk <= 64<<10 || uint64(len(data)) >= setting.MaxChunk {
 		t.Fatal("effective injector/chunk boundary differs", setting)
 	}
 	// Calibrate ONCE against a separate absent owned target. Preserve the CLI

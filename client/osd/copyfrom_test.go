@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func copyFromRequest(code Opcode) Operation {
@@ -27,12 +28,12 @@ func copyFromSyntheticReply(t *testing.T, input Request, results []int32, aggreg
 	if v8 {
 		m = replyV8ProfileMessage(input, outputs, results, aggregate, flags, false)
 	} else {
-		m = osdXattrSyntheticReply(t, input.Operations, outputs, results, aggregate, flags)
+		m = syntheticOSDReply(t, input.Operations, outputs, results, aggregate, flags)
 	}
-	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
+	start := replyOpsOffset(input.Object.Name)
 	for i, op := range input.Operations {
 		if op.Code == CopyFrom || op.Code == CopyFrom2 {
-			u := m.Front[start+38*i+6:]
+			u := m.Front[start+replyOpBytes*i+replyOpHeaderBytes:]
 			snap := op.CopyFrom.SourceSnapshot
 			if snap == 0 {
 				snap = cephosd.NoSnap
@@ -72,7 +73,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.ClientIncarnation = 23
 			input.Operations = []Operation{copyFromRequest(tc.code)}
@@ -86,19 +87,19 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			done := make(chan result, 1)
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			sent := peer.next(t)
-			if binary.LittleEndian.Uint32(sent.Front[8:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(sent.Data) == 0 || !bytes.Contains(sent.Data, []byte("src")) {
+			if binary.LittleEndian.Uint32(sent.Front[requestFlagsOffset:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(sent.Data) == 0 || !bytes.Contains(sent.Data, []byte("src")) {
 				t.Fatal("copy source not carried as indata or modes changed", sent.Data)
 			}
 			reply := copyFromSyntheticReply(t, input, []int32{tc.aggregate}, tc.aggregate, tc.flags, false)
 			reply.Transaction = sent.Transaction
 			if tc.badEcho {
-				start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
-				reply.Front[start+6+8] ^= 1
+				start := replyOpsOffset(input.Object.Name)
+				reply.Front[start+replyOpHeaderBytes+8] ^= 1
 			}
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
 			if tc.invalid {
@@ -141,24 +142,24 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		sent := peer.next(t)
 		reply := copyFromSyntheticReply(t, input, []int32{0}, 0, cephosd.FlagOnDisk, true)
 		reply.Transaction = sent.Transaction
-		if err := osdMapsWrite(peer, reply); err != nil {
+		if err := peer.writeMessage(reply); err != nil {
 			t.Fatal(err)
 		}
-		got := <-done
+		got := clienttest.Receive(t, done)
 		if got.e != nil || got.r.Submission.Placement == nil || got.r.Submission.Placement.PG != input.Placement.PG || !bytes.Equal(got.r.RawFront, reply.Front) {
 			t.Fatal("v8 copy or actual PG identity", got.r, got.e)
 		}
 	})
 	t.Run("sent cancellation", func(t *testing.T) {
 		c, peers, _ := osdTestClient(t)
-		o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+		o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		peer := <-peers
+		peer := nextOSDPeer(t, peers)
 		input := osdValidationRequest()
 		input.Operations = []Operation{copyFromRequest(CopyFrom2)}
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(osdTestContext(t))
 		defer cancel()
 		type result struct {
 			r Reply
@@ -168,7 +169,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 		sent := peer.next(t)
 		cancel()
-		got := <-done
+		got := clienttest.Receive(t, done)
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
@@ -180,28 +181,32 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 
 func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	good := copyFromRequest(CopyFrom2)
 	edit := func(f func(*Operation)) Operation { o := good; f(&o); return o }
-	for _, ops := range [][]Operation{
-		{{Code: CopyFrom2}},
-		{edit(func(o *Operation) { o.CopyFrom.SourceName = "" })},
-		{edit(func(o *Operation) { o.CopyFrom.SourcePool = -1 })},
-		{edit(func(o *Operation) { o.CopyFrom.TruncateSize = 4 })},
-		{edit(func(o *Operation) { o.Code = CopyFrom; o.CopyFrom.TruncateSequence = 2 })},
-		{edit(func(o *Operation) { o.Flags = FailOK })},
-		{good, {Code: Stat}},
-		{{Code: Stat, CopyFrom: good.CopyFrom}},
+	for _, tc := range []struct {
+		ops  []Operation
+		want error
+	}{
+		{[]Operation{{Code: CopyFrom2}}, cephosd.ErrRequest},
+		{[]Operation{edit(func(o *Operation) { o.CopyFrom.SourceName = "" })}, cephosd.ErrRequest},
+		{[]Operation{edit(func(o *Operation) { o.CopyFrom.SourcePool = -1 })}, cephosd.ErrRequest},
+		{[]Operation{edit(func(o *Operation) { o.CopyFrom.TruncateSize = 4 })}, cephosd.ErrRequest},
+		{[]Operation{edit(func(o *Operation) { o.Code = CopyFrom; o.CopyFrom.TruncateSequence = 2 })}, cephosd.ErrOperation},
+		{[]Operation{edit(func(o *Operation) { o.Flags = FailOK })}, cephosd.ErrOperation},
+		{[]Operation{good, {Code: Stat}}, cephosd.ErrOperation},
+		{[]Operation{{Code: Stat, CopyFrom: good.CopyFrom}}, cephosd.ErrRequest},
 	} {
+		ops := tc.ops
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
-		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
+		reply, err := o.Request(osdTestContext(t), input)
+		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
 			t.Fatal("invalid copy allocated submission", reply, err)
 		}
 	}
@@ -213,11 +218,11 @@ func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 // next TID, because the OSD itself answers it with -EINVAL.
 func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
+	o, err := Open(osdTestContext(t), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	target := osdValidationRequest().Object
 	self := CopyFromInput{SourcePool: target.Pool, SourceName: target.Name, SourceKey: target.Key, SourceNamespace: target.Namespace}
 	for _, code := range []Opcode{CopyFrom, CopyFrom2} {
@@ -227,7 +232,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 			input := osdValidationRequest()
 			input.Operations = []Operation{{Code: code, CopyFrom: in}}
 			before := refOf(c).osdConns().next.Load()
-			reply, err := o.Request(context.Background(), input)
+			reply, err := o.Request(osdTestContext(t), input)
 			if !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
 				t.Fatal("self source at a snap allocated a submission", code, snap, reply, err)
 			}
@@ -237,14 +242,14 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	before := refOf(c).osdConns().next.Load()
 	input := osdValidationRequest()
 	input.Operations = []Operation{{Code: CopyFrom2, CopyFrom: self}}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(osdTestContext(t))
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { _, e := o.Request(ctx, input); done <- e }()
 	sent := peer.next(t)
 	cancel()
-	if err := <-done; err != nil {
-		t.Logf("worker exited with %v", err)
+	if err := clienttest.Receive(t, done); !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, context.Canceled) {
+		t.Fatal("started request", err)
 	}
 	if sent.Transaction != before+1 {
 		t.Fatal("head self copy did not take the next TID", sent.Transaction, before)

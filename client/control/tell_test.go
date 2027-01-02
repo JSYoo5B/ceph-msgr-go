@@ -8,17 +8,15 @@ import (
 	"io"
 	"net"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -109,8 +107,8 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 				json []byte
 				code int32
 			}{{normal, normalType, []byte(`{"prefix":"status"}`), 0},
-				{tell, 97, []byte(" \n{\"prefix\":\"version\"}\t"), 0},
-				{tell, 97, []byte(`{"prefix":"deny"}`), -13},
+				{tell, ceph.TellCommandMessage, []byte(" \n{\"prefix\":\"version\"}\t"), 0},
+				{tell, ceph.TellCommandMessage, []byte(`{"prefix":"deny"}`), -cephEACCES},
 				{normal, normalType, []byte(`{"prefix":"status"}`), 0}} {
 				result, err := operation.call(ctx, ceph.Command{JSON: operation.json, Input: input})
 				var commandError *ceph.CommandError
@@ -119,7 +117,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 				if result.Code != operation.code || result.Message != "status text" || !bytes.Equal(result.Data, input) || errors.As(err, &auth) || errors.As(err, &unknown) {
 					t.Fatal("tell/normal call lost its raw server result", result, err)
 				}
-				if operation.code == 0 && err != nil || operation.code < 0 && (!errors.As(err, &commandError) || commandError.Code != -13 || commandError.Message != result.Message) {
+				if operation.code == 0 && err != nil || operation.code < 0 && (!errors.As(err, &commandError) || commandError.Code != -cephEACCES || commandError.Message != result.Message) {
 					t.Fatal("command rejection was confused with authentication or transport", result, err)
 				}
 				request := nextTellRequest(t, ctx, f)
@@ -128,7 +126,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 					t.Fatal("mixed command routes lost daemon/type/TID/raw input", request)
 				}
 				seen[m.Transaction] = true
-				if operation.typ == 97 {
+				if operation.typ == ceph.TellCommandMessage {
 					// Independent MCommand front oracle: no Paxos prefix, UUID16,
 					// one string with its exact JSON bytes, including whitespace.
 					want := append([]byte(nil), fsid[:]...)
@@ -201,17 +199,6 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 	}
 }
 
-type tellWaitingContext struct {
-	context.Context
-	once    sync.Once
-	waiting chan struct{}
-}
-
-func (c *tellWaitingContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.waiting) })
-	return c.Context.Done()
-}
-
 func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 	for _, mgr := range []bool{false, true} {
 		name := "MON"
@@ -244,16 +231,20 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			nextTellRequest(t, ctx, f) // Daemon received the started mutation.
 			waiting, stopWaiting := context.WithCancel(ctx)
 			defer stopWaiting()
-			waiter := &tellWaitingContext{Context: waiting, waiting: make(chan struct{})}
+			waiterReady := make(chan struct{}, 1)
+			waiter := clienttest.ObserveWait(waiting, waiterReady)
 			queued := make(chan error, 1)
 			go func() {
 				_, err := tell(waiter, ceph.Command{JSON: []byte(`{"prefix":"queued mutation"}`)})
 				queued <- err
 			}()
 			select {
-			case <-waiter.waiting:
+			case <-waiterReady:
 			case <-ctx.Done():
 				t.Fatal("second tell did not reach the occupied admission slot", ctx.Err())
+			}
+			if len(c.core.Calls) != 1 {
+				t.Fatal("first tell lost its admission slot")
 			}
 			stopWaiting()
 			var unknown *messenger.OutcomeUnknownError

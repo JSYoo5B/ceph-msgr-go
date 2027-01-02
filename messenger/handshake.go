@@ -21,7 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -119,11 +118,12 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 // writer in the selected mode, which a Session created by New uses; they are
 // not part of the exported API. Its owner closes Conn.
 type Transport struct {
-	Conn     net.Conn
-	reader   *transport.Reader
-	writer   *transport.Writer
-	GlobalID uint64
-	Features uint64 // Intersection of local and peer Messenger feature sets.
+	Conn          net.Conn
+	reader        *transport.Reader
+	writer        *transport.Writer
+	GlobalID      uint64
+	peerSupported uint64
+	Features      uint64 // Intersection of local and peer Messenger feature sets.
 	// Resume is the stateful Messenger identity of a fresh MDS/CephFS
 	// connection: what a later SESSION_RECONNECT must present.
 	Resume ResumeState
@@ -135,6 +135,11 @@ type Transport struct {
 	// observation.
 	Compression Compression
 }
+
+// PeerSupported returns the peer's full Messenger mask from identification.
+// Features holds only the negotiated intersection. A stateful resume
+// retains the original mask because SESSION_RECONNECT_OK carries none.
+func (t *Transport) PeerSupported() uint64 { return t.peerSupported }
 
 // Compression is a msgr2.1 onwire compression method, numbered as Ceph's
 // Compressor::CompressionAlgorithm (src/compressor/Compressor.h): the id a
@@ -181,7 +186,8 @@ type ResumeState struct {
 	// instance is the client instance that identified the session. Every
 	// resume attempt takes its global sequence from it, as fresh
 	// identifications of the same instance do.
-	instance *Instance
+	instance      *Instance
+	peerSupported uint64
 }
 
 // ErrSessionReset reports a SESSION_RESET answer to SESSION_RECONNECT: the
@@ -379,7 +385,8 @@ type DialConfig struct {
 	// in order of preference. Empty offers none. Dial rejects methods
 	// without a codec even in SecureMode.
 	Compression []Compression
-	// Limit bounds every frame, during setup and on the Transport.
+	// Limit bounds logical segment bytes per frame during setup and
+	// on the Transport. Zero selects wire.DefaultLimit (16 MiB).
 	Limit uint32
 	// Timeout bounds setup together with the context. Zero selects ten seconds.
 	Timeout time.Duration
@@ -470,7 +477,7 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 	if err = conn.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
-	channel, err := authenticateChannel(conn, &stage, target, config.PeerType, config.Auth, config.Mode, config.Limit, config.Self, config.Compression)
+	channel, err := authenticateChannel(conn, &stage, channelConfig{target: target, peer: config.PeerType, auth: config.Auth, mode: config.Mode, limit: config.Limit, self: config.Self, methods: config.Compression})
 	if err != nil {
 		return nil, err
 	}
@@ -494,7 +501,7 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 	}
 	return &Transport{
 		Conn: conn, reader: channel.r, writer: channel.w, GlobalID: channel.globalID,
-		Features: admitted.features, Resume: admitted.resume, PeerSequence: admitted.peerSequence,
+		Features: admitted.features, peerSupported: admitted.peerSupported, Resume: admitted.resume, PeerSequence: admitted.peerSequence,
 		Compression: Compression(channel.compression),
 	}, nil
 }
@@ -520,9 +527,18 @@ func (c *authenticatedChannel) write(tag transport.Tag, p []byte) error {
 // admission is what identification or resume adds to an authenticated
 // channel. It is not a transport; only dial publishes one.
 type admission struct {
-	features     uint64
-	resume       ResumeState
-	peerSequence uint64
+	features, peerSupported uint64
+	resume                  ResumeState
+	peerSequence            uint64
+}
+
+type channelConfig struct {
+	target     ceph.Address
+	self, peer uint8
+	auth       Authenticator
+	mode       ConnectionMode
+	limit      uint32
+	methods    []Compression
 }
 
 // authenticateChannel runs banner, HELLO, the authenticator's exchange, transcript
@@ -530,10 +546,10 @@ type admission struct {
 // frame from the banner through AUTH_DONE is recorded, within 1 MiB per
 // direction, for the AUTH_SIGNATURE exchange. On failure the channel is
 // discarded and its owner closes the socket.
-func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, self uint8, methods []Compression) (*authenticatedChannel, error) {
+func authenticateChannel(conn io.ReadWriter, stage *string, cfg channelConfig) (*authenticatedChannel, error) {
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
-	c := &authenticatedChannel{r: transport.NewReader(rx, limit), w: transport.NewWriter(tx, limit)}
+	c := &authenticatedChannel{r: transport.NewReader(rx, cfg.limit), w: transport.NewWriter(tx, cfg.limit)}
 	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
 	if err := transport.WriteFull(tx, local.Encode()); err != nil {
 		return nil, err
@@ -543,24 +559,24 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address,
 		return nil, err
 	}
 	*stage = "hello"
-	if self == 0 {
-		self = uint8(ceph.EntityTypeClient)
+	if cfg.self == 0 {
+		cfg.self = uint8(ceph.EntityTypeClient)
 	}
-	if c.localAddr, err = c.exchangeHello(target, self, role); err != nil {
+	if c.localAddr, err = c.exchangeHello(cfg); err != nil {
 		return nil, err
 	}
 	*stage = "authentication"
-	sessionKey, secret, err := c.exchangeAuth(tx, auth, mode)
+	sessionKey, secret, err := c.exchangeAuth(tx, cfg.auth, cfg.mode)
 	if err != nil {
 		return nil, err
 	}
 	*stage = "signature"
-	if err := c.verifyTranscripts(rx, tx, sessionKey, secret, mode); err != nil {
+	if err := c.verifyTranscripts(rx, tx, sessionKey, secret, cfg.mode); err != nil {
 		return nil, err
 	}
 	if peer.Supported&transport.Compression != 0 {
 		*stage = "compression negotiation"
-		if c.compression, err = c.negotiateCompression(mode, methods); err != nil {
+		if c.compression, err = c.negotiateCompression(cfg.mode, cfg.methods); err != nil {
 			return nil, err
 		}
 	}
@@ -569,10 +585,10 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address,
 
 // exchangeHello sends this identity's entity type and returns its address as
 // reported by the peer.
-func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uint8) (ceph.Address, error) {
+func (c *authenticatedChannel) exchangeHello(cfg channelConfig) (ceph.Address, error) {
 	hello := wire.Encoder{}
-	hello.U8(self)
-	codec.EncodeAddress(&hello, target)
+	hello.U8(cfg.self)
+	codec.EncodeAddress(&hello, cfg.target)
 	if err := c.write(transport.Hello, hello.Data); err != nil {
 		return ceph.Address{}, err
 	}
@@ -589,7 +605,7 @@ func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uin
 	if err = hd.Done(); err != nil {
 		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
-	if peerRole != role {
+	if peerRole != cfg.peer {
 		return ceph.Address{}, fmt.Errorf("%w: unexpected peer role", ErrPeerIdentity)
 	}
 	return myAddr, nil
@@ -646,16 +662,18 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 			}
 		case transport.AuthBadMethod:
 			method, code := d.U32(), int32(d.U32())
-			for field := 0; field < 2; field++ {
-				n := d.Count(4, 32) // allowed methods and allowed connection modes
-				for i := 0; i < n; i++ {
-					d.U32()
+			readIDs := func() []uint32 {
+				ids := make([]uint32, d.Count(4, 32))
+				for i := range ids {
+					ids[i] = d.U32()
 				}
+				return ids
 			}
+			methods, modes := readIDs(), readIDs()
 			if err := d.Done(); err != nil {
 				return nil, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
-			return nil, nil, &ceph.AuthenticationError{Method: method, Code: code}
+			return nil, nil, &ceph.AuthenticationError{Method: method, Code: code, AllowedMethods: methods, AllowedModes: modes}
 		case transport.AuthDone:
 			globalID := d.U64()
 			selectedMode := d.U32()
@@ -708,8 +726,8 @@ func (c *authenticatedChannel) verifyTranscripts(rx *recordingReader, tx *record
 	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expectedSig, f.Segments[0]) {
 		return transport.ErrAuthentication
 	}
-	rx.data.Reset()
-	tx.data.Reset()
+	rx.data = bytes.Buffer{}
+	tx.data = bytes.Buffer{}
 	return nil
 }
 
@@ -764,7 +782,7 @@ func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode, methods
 	if err = c.r.EnableCompression(method); err != nil {
 		return transport.CompAlgNone, err
 	}
-	if err = c.w.EnableCompression(method, 0); err != nil {
+	if err = c.w.EnableCompression(method); err != nil {
 		return transport.CompAlgNone, err
 	}
 	return method, nil
@@ -781,7 +799,7 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 	if err != nil {
 		return admission{}, err
 	}
-	return admission{features: state.Features, resume: resumed, peerSequence: peerSequence}, nil
+	return admission{features: state.Features, peerSupported: state.peerSupported, resume: resumed, peerSequence: peerSequence}, nil
 }
 
 // identify performs fresh ClientIdent/ServerIdent identification with the
@@ -824,7 +842,7 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		}
 		flags = 0
 	}
-	ident := clientIdentification{presented, target, name, globalSeq, supportedFeatures, requiredFeatures, flags, cookie}
+	ident := clientIdentification{addresses: presented, target: target, name: name, globalSeq: globalSeq, supported: supportedFeatures, required: requiredFeatures, flags: flags, cookie: cookie}
 	if err := c.write(transport.ClientIdent, ident.payload()); err != nil {
 		return admission{}, err
 	}
@@ -850,15 +868,19 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if err != nil {
 		return admission{}, err
 	}
-	serverAddresses, serverID, supported, required, serverFlags, serverCookie := id.addresses, id.name, id.supported, id.required, id.flags, id.cookie
-	if !slices.Contains(serverAddresses, target) {
+	return c.admitServer(id, ident, config, instance)
+}
+
+func (c *authenticatedChannel) admitServer(id serverIdentification, ident clientIdentification, config DialConfig, instance *Instance) (admission, error) {
+	if !slices.Contains(id.addresses, ident.target) {
 		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
 	}
-	if config.PeerID != nil && serverID != *config.PeerID {
+	if config.PeerID != nil && id.name != *config.PeerID {
 		return admission{}, fmt.Errorf("%w: unexpected peer ID", ErrPeerIdentity)
 	}
-	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
-		return admission{}, ceph.ErrFeatures
+	if ident.required&^id.supported != 0 || id.required&^ident.supported != 0 {
+		return admission{}, fmt.Errorf("%w: SERVER_IDENT local supported %#x required %#x, peer supported %#x required %#x",
+			ceph.ErrFeatures, ident.supported, ident.required, id.supported, id.required)
 	}
 	// SERVER_IDENT is authoritative. A lossy session admits only a lossy
 	// answer. A stateful one admits a single stateful transport, retaining
@@ -868,21 +890,21 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	case DefaultClient:
 		// A MGR's DaemonServer answers a MON lossy_client: the session is
 		// lossy from here, as native handle_server_ident makes it.
-		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: policy requires a lossy session, got flags %#x", ErrSessionPolicy, serverFlags)
+		if id.flags != sessionFlagLossy {
+			return admission{}, fmt.Errorf("%w: policy requires a lossy session, got flags %#x", ErrSessionPolicy, id.flags)
 		}
 	case StatefulClient:
-		if serverFlags != 0 || serverCookie == 0 {
+		if id.flags != 0 || id.cookie == 0 {
 			return admission{}, fmt.Errorf("%w: fresh session requires stateful flags 0 and a nonzero server cookie", ErrSessionPolicy)
 		}
 	default:
-		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ErrSessionPolicy, serverFlags)
+		if id.flags != sessionFlagLossy {
+			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ErrSessionPolicy, id.flags)
 		}
 	}
-	admitted := admission{features: supported & supportedFeatures}
+	admitted := admission{features: id.supported & ident.supported, peerSupported: id.supported}
 	if config.Policy == StatefulClient {
-		admitted.resume = ResumeState{Addresses: slices.Clone(presented), ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
+		admitted.resume = ResumeState{Addresses: slices.Clone(ident.addresses), ClientCookie: ident.cookie, ServerCookie: id.cookie, GlobalSeq: ident.globalSeq, Features: admitted.features, peerSupported: admitted.peerSupported, GlobalID: c.globalID, instance: instance}
 	}
 	return admitted, nil
 }
@@ -908,7 +930,7 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 	state.GlobalSeq = globalSeq
 	state.ConnectSeq++
 	for range 8 {
-		rc := reconnectRequest{state.Addresses, state.ClientCookie, state.ServerCookie, state.GlobalSeq, state.ConnectSeq, state.InSeq}
+		rc := reconnectRequest{addresses: state.Addresses, clientCookie: state.ClientCookie, serverCookie: state.ServerCookie, globalSeq: state.GlobalSeq, connectSeq: state.ConnectSeq, messageSeq: state.InSeq}
 		if err := write(transport.SessionReconnect, rc.payload()); err != nil {
 			return state, 0, err
 		}

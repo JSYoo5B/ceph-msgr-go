@@ -6,14 +6,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 type tellCallResult struct {
@@ -275,31 +277,34 @@ func TestTellCloseDistinguishesStartedAndQueuedCalls(t *testing.T) {
 }
 
 func TestTransportACKDoesNotCompleteTell(t *testing.T) {
-	h := newTellTestPeer(t)
-	h.session.Start()
-	done := h.call(h.ctx, message.Message{Type: ceph.TellCommandMessage, Front: []byte("tell")})
-	request := readRequest(t, h.reader)
-	ack := make([]byte, 8)
-	binary.LittleEndian.PutUint64(ack, request.Sequence)
-	if err := h.writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{ack}}); err != nil {
-		t.Fatal(err)
-	}
-	// A keepalive round trip is a causal barrier: the read loop has handled the
-	// preceding ACK before the peer can receive this echo.
-	if err := h.writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{ack}}); err != nil {
-		t.Fatal(err)
-	}
-	frame, err := h.reader.Read()
-	if err != nil || frame.Tag != transport.KeepaliveAck {
-		t.Fatal("ACK processing barrier failed", frame.Tag, err)
-	}
-	select {
-	case got := <-done:
-		t.Fatal("transport ACK completed tell without a daemon response", got.err)
-	default:
-	}
-	writeTellTestReply(t, h, request, ceph.TellCommandReplyMessage, 1)
-	if got := awaitTellCall(t, done); got.err != nil || string(got.message.Front) != "reply:tell" {
-		t.Fatal("tell response did not complete the still-pending operation", got.message, got.err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newTellTestPeer(t)
+		h.session.Start()
+		done := h.call(h.ctx, message.Message{Type: ceph.TellCommandMessage, Front: []byte("tell")})
+		request := readRequest(t, h.reader)
+		ack := make([]byte, 8)
+		binary.LittleEndian.PutUint64(ack, request.Sequence)
+		if err := h.writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{ack}}); err != nil {
+			t.Fatal(err)
+		}
+		// A keepalive round trip is a causal barrier: the read loop has handled the
+		// preceding ACK before the peer can receive this echo.
+		if err := h.writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{ack}}); err != nil {
+			t.Fatal(err)
+		}
+		frame, err := h.reader.Read()
+		if err != nil || frame.Tag != transport.KeepaliveAck {
+			t.Fatal("ACK processing barrier failed", frame.Tag, err)
+		}
+		synctest.Wait()
+		select {
+		case got := <-done:
+			t.Fatal("transport ACK completed tell without a daemon response", got.err)
+		default:
+		}
+		writeTellTestReply(t, h, request, ceph.TellCommandReplyMessage, 1)
+		if got := awaitTellCall(t, done); got.err != nil || string(got.message.Front) != "reply:tell" {
+			t.Fatal("tell response did not complete the still-pending operation", got.message, got.err)
+		}
+	})
 }

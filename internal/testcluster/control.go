@@ -12,16 +12,11 @@ import (
 	"time"
 )
 
-// ControlInput is one input file of one control request. The fixture's
-// handler and oracle read it under Name, but the test never writes Name
-// itself: RequestControlInput writes the data as "<Name>.<request ID>" and
-// names it on a line "input <Name>" after the request's first line, and the
-// fixture renames that file to Name only when it claims this request
-// (fixture.claim; the cluster runner for the
-// requests its loop serves). So a
-// request the test abandoned at a deadline, and that the fixture claims or
-// runs later, still reads its own input, never the input of the request
-// published after it. Private writes the file 0600. Otherwise it is public evidence (WritePublicEvidence).
+// ControlInput supplies one file to a fixture request. RequestControlInput
+// writes it under a request-specific name. The fixture renames it to Name
+// only when claiming that request. An abandoned request claimed after a
+// timeout therefore cannot read a later request's input. Private selects
+// mode 0600. Other inputs use WritePublicEvidence.
 type ControlInput struct {
 	Name    string
 	Data    []byte
@@ -73,7 +68,7 @@ func RequestEnvelope(request string, id int64) string {
 // while 0644 lets a non-root Linux host read files produced by the root
 // container test process. Keys remain separate.
 func RequestControl(ctx context.Context, control, request, response string, args ...string) error {
-	return requestControl(ctx, control, request, response, nil, args)
+	return RequestControlInput(ctx, control, request, response, nil, args...)
 }
 
 // RequestControlInput is RequestControl for a request that carries input
@@ -83,7 +78,8 @@ func RequestControl(ctx context.Context, control, request, response string, args
 // fixture may already have claimed the request and is the only one that
 // renames them afterwards.
 func RequestControlInput(ctx context.Context, control, request, response string, inputs []ControlInput, args ...string) error {
-	return requestControl(ctx, control, request, response, inputs, args)
+	_, err := requestControl(ctx, control, request, response, inputs, args)
+	return err
 }
 
 // DaemonAction names a fixture operation. Pauses and resumes use DaemonLease.
@@ -98,15 +94,15 @@ func ControlDaemonInput(ctx context.Context, control string, action DaemonAction
 	return RequestControlInput(ctx, control, string(action)+"-"+daemon, daemon+"-"+string(action), inputs, name)
 }
 
-func requestControl(ctx context.Context, control, request, response string, inputs []ControlInput, args []string) error {
+func requestControl(ctx context.Context, control, request, response string, inputs []ControlInput, args []string) (int64, error) {
 	id, err := publishRequest(control, request, inputs, args)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ack := filepath.Join(control, fmt.Sprintf("%s.%d", response, id))
 	defer func(name string) { _ = os.Remove(name) }(ack)
 	_, err = waitControl(ctx, control, ack)
-	return err
+	return id, err
 }
 
 // publishRequest writes the request's inputs and then publishes its

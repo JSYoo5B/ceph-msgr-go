@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -52,11 +53,27 @@ func TestDefaultCrushHandshakeAdmission(t *testing.T) {
 		{"MSR rule for v9", Profile{Request: true, OSDCrush: true}, defaultMap | msr, false},
 	} {
 		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
-			t.Run(tc.name, func(t *testing.T) {
+			t.Run(fmt.Sprintf("mode%d/%s", mode, tc.name), func(t *testing.T) {
 				profile := featureAdmissionProfile{role: 4, selection: tc.profile}
 				profile.supported, profile.required = handshakeFeatures(4, tc.profile)
 				checkFeatureAdmission(t, profile, mode, ^uint64(0), tc.required, tc.accept)
 			})
+		}
+	}
+}
+
+func TestDaemonDefaultCrushAdmission(t *testing.T) {
+	const crush = 1<<18 | 1<<25 | 1<<41 | 1<<48 | 1<<58
+	const admission = 1<<30 | 1<<31 | 1<<36
+	if DaemonOSDCrush(false) != 0 || DaemonOSDCrush(true) != crush {
+		t.Fatal("daemon CRUSH offer must add exactly the five opt-in bits")
+	}
+	for name, offer := range map[string]uint64{"MDS": MDSOSDFeatures, "objecter": OSDObjecterFeatures, "cluster": OSDClusterFeatures, "heartbeat": OSDHeartbeatFeatures} {
+		if offer&crush != 0 || offer&(1<<38) != 0 {
+			t.Fatal(name, "advertises unselected CRUSH features")
+		}
+		if name != "heartbeat" && offer&admission != admission {
+			t.Fatal(name, "lacks primary, EC or hash admission")
 		}
 	}
 }

@@ -21,7 +21,7 @@ import json
 import os
 import pathlib
 
-from osd_pool_oracle import json_mon, oracle_mode
+from osd_pool_oracle import write_claim, json_mon, oracle_mode
 
 SECTION, OPTION = "osd", "osd_backoff_on_degraded"
 CLAIM = "osd-backoff-degraded-claim.json"
@@ -71,9 +71,7 @@ def mode_backoffdegraded(rados, cluster, request, out):
         if claim is not None:
             raise RuntimeError("osd_backoff_on_degraded is already claimed; restore it first")
         prior = current(rados, cluster)
-        temporary = pathlib.Path(out) / (CLAIM + ".tmp")
-        temporary.write_bytes(json.dumps({"prior": prior}).encode() + b"\n")
-        os.replace(temporary, pathlib.Path(out) / CLAIM)
+        write_claim(pathlib.Path(out) / CLAIM, {"prior": prior})
         code, _ = rados.mon(cluster, {"prefix": "config set", "who": SECTION, "name": OPTION, "value": "true"})
         if code < 0:
             raise RuntimeError("native config set %s failed: %d %s" % (OPTION, code, rados.last_status))

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
@@ -17,7 +18,7 @@ import (
 func mdsClosePushBlockedWriter(t *testing.T) (*Connection, *Session, *mdsTestPeer, context.Context, func()) {
 	t.Helper()
 	_, m, s, peer, ctx := cephfsOpen(t)
-	// cephfsOpen observes RENEWCAPS, which may precede OPEN's queued ACK.
+	// cephfsOpen observes RENEWCAPS, which may carry OPEN's ACK.
 	// Drain that actual ACK before pausing the following FlushJournal write.
 	if err := peer.waitForACK(ctx, 1); err != nil {
 		t.Fatal("OPEN ACK did not drain before writer pause", err)
@@ -72,7 +73,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *Session, peer *mdsTestPeer, ct
 func mdsClosePushDrain(t *testing.T, peer *mdsTestPeer) {
 	t.Helper()
 	for range 65 {
-		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
+		mdsSessionNext(t, peer, cephmds.SessionRequestFlushMDLog)
 	}
 }
 
@@ -105,6 +106,10 @@ func TestMDSClosePushDuringQueueAdmissionResendsCurrentSequence(t *testing.T) {
 }
 
 func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
+	synctest.Test(t, testMDSClosePushFailedAdmissionRollsBackWithoutResend)
+}
+
+func testMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 	_, s, peer, ctx, release := mdsClosePushBlockedWriter(t)
 	firstCtx, cancel := context.WithCancel(ctx)
 	observed := mdsAdmissionObserve(firstCtx)
@@ -144,15 +149,20 @@ func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	// A failed first admission must not trigger a stale automatic CLOSE after
-	// the confirmed second one. Bound this negative wire observation locally.
+	// the confirmed second one. Let the writer and peer drain first.
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("failed Close admission generated another request", extra.Type)
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 }
 
 func TestMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
+	synctest.Test(t, testMDSClosePushLossBeforeAdmissionDoesNotResend)
+}
+
+func testMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
 	_, s, peer, ctx, release := mdsClosePushBlockedWriter(t)
 	closeCtx, cancel := context.WithCancel(ctx)
 	observed := mdsAdmissionObserve(closeCtx)
@@ -176,10 +186,11 @@ func TestMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
 	}
 	release()
 	mdsClosePushDrain(t, peer)
+	synctest.Wait()
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("lost session generated an automatic CLOSE", extra.Type)
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 }
 
@@ -228,7 +239,7 @@ func TestMDSClosePushWriterPauseCanSelectStandaloneACK(t *testing.T) {
 		t.Fatal("released ACK was not observed", err)
 	}
 	for range 64 {
-		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
+		mdsSessionNext(t, peer, cephmds.SessionRequestFlushMDLog)
 	}
 }
 

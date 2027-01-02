@@ -9,7 +9,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -28,9 +27,15 @@ import (
 // so MOSDAlive, MOSDFull, MOSDPGCreated, MOSDPGReadyToMerge and both purged
 // snaps messages are 1/1 on the wire.
 
+// Mark-down echoes must identify the same request. PG creation, scrub,
+// recovery and snapshot purge direct changes to persistent state, so no
+// unrecognized instruction may be dropped. The accepting MON likewise
+// needs complete boot, liveness and PG reports to decide map changes.
+//
 // Structure versions of the raw nested structures, from
 // ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc: OSDSuperblock 11/5,
-// pg_history_t 10/4 and PastIntervals 1/1 (pg_stat_t is PGStatVersion). A
+// pg_history_t 10/4 and PastIntervals 1/1 (pg_stat_t is PGStatVersion).
+// Ceph v21.2.2 writes pg_history_t 11/4 with the same compatibility floor. A
 // raw structure is admitted when its compat is at most
 // the pinned version, as a pinned DECODE_START admits it.
 const (
@@ -42,15 +47,16 @@ const (
 const MaxOSDControlEntries = 1 << 20
 
 func encodeSPGID(e *wire.Encoder, pg cephosd.SPGID) {
-	inner := wire.Encoder{}
-	EncodePGID(&inner, pg.PG)
-	inner.U8(uint8(pg.Shard))
-	e.Struct(1, 1, inner.Data)
+	encodeSPG(e, PG(pg.PG), pg.Shard)
+}
+
+func readSPG(p *wire.Decoder, requireNoPreferred bool) cephosd.SPGID {
+	return cephosd.SPGID{PG: readPGID(p, requireNoPreferred), Shard: int8(p.U8())}
 }
 
 func decodeSPGID(d *wire.Decoder) cephosd.SPGID {
 	v, p := d.Struct(1)
-	pg := cephosd.SPGID{PG: DecodePGID(p), Shard: int8(p.U8())}
+	pg := readSPG(p, false)
 	codec.End(d, v, 1, p)
 	return pg
 }
@@ -81,7 +87,7 @@ func OSDControl(h codec.Header, e *wire.Encoder, limit uint32) (message.Message,
 
 // EncodeOSDBoot builds MOSDBoot 7/7.
 func EncodeOSDBoot(b cephosd.OSDBoot, limit uint32) (message.Message, error) {
-	if uint64(len(b.Superblock))+41 > uint64(codec.Limit(limit)) {
+	if uint64(len(b.Superblock))+message.HeaderSize > uint64(codec.Limit(limit)) {
 		return message.Message{}, fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, wire.ErrLimit)
 	}
 	if !codec.CheckRawStructure(b.Superblock, superblockVersion) {
@@ -181,7 +187,10 @@ func EncodeOSDBeacon(b cephosd.OSDBeacon, limit uint32) (message.Message, error)
 
 // EncodeOSDPGTemp builds MOSDPGTemp 2/1.
 func EncodeOSDPGTemp(t cephosd.OSDPGTemp, limit uint32) (message.Message, error) {
-	if len(t.PGTemp) > MaxOSDControlEntries || !codec.Ascending(t.PGTemp, func(a, b cephosd.PGTempEntry) int { return ComparePGID(a.PG, b.PG) }) {
+	if len(t.PGTemp) > MaxOSDControlEntries {
+		return message.Message{}, fmt.Errorf("%w: pg_temp exceeds %d entries", cephosd.ErrOSDControlContent, MaxOSDControlEntries)
+	}
+	if !codec.Ascending(t.PGTemp, func(a, b cephosd.PGTempEntry) int { return ComparePGID(a.PG, b.PG) }) {
 		return message.Message{}, fmt.Errorf("%w: pg_temp keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
 	e := wire.Encoder{}
@@ -229,26 +238,10 @@ func EncodeMonGetPurgedSnaps(g cephosd.MonGetPurgedSnaps, limit uint32) (message
 	return OSDControl(codec.Header{Type: ceph.MonGetPurgedSnapsMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
-// exactDecoder admits exactly one header version and compat, an empty
-// middle and data segment, and a front within limit.
-func exactDecoder(m message.Message, h codec.Header, limit uint32) (*wire.Decoder, error) {
-	limit = codec.Limit(limit)
-	if m.Type != h.Type || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return nil, message.ErrFrame
-	}
-	if m.Version != h.Version || m.CompatVersion != h.Compat {
-		return nil, fmt.Errorf("%w: header %d/%d, admitted %d/%d", wire.ErrVersion, m.Version, m.CompatVersion, h.Version, h.Compat)
-	}
-	if uint64(len(m.Front)) > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	return wire.NewDecoderLimit(m.Front, limit), nil
-}
-
 // DecodeOSDMarkMeDown reads MOSDMarkMeDown 4/3, as a MON echoes it.
 func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r cephosd.OSDMarkMeDown, err error) {
-	defer codec.WrapDecode("mark-me-down", &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDMarkMeDownMessage, Version: 4, Compat: 3}, limit)
+	defer codec.AbortDecode("MOSDMarkMeDown", &r, &err)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.OSDMarkMeDownMessage, Version: 4, Compat: 3}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -267,8 +260,8 @@ func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r cephosd.OSDMarkMeDo
 // DecodeMonGetPurgedSnapsReply reads MMonGetPurgedSnapsReply 1/1. Epochs,
 // pools and intervals are in their encoded (ascending key) order.
 func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r cephosd.MonGetPurgedSnapsReply, err error) {
-	defer codec.WrapDecode("purged snapshots reply", &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.MonGetPurgedSnapsReplyMessage, Version: 1, Compat: 1}, limit)
+	defer codec.AbortDecode("MMonGetPurgedSnapsReply", &r, &err)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.MonGetPurgedSnapsReplyMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -296,8 +289,8 @@ func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r cephosd.Mo
 
 // DecodeOSDPGCreate2 reads MOSDPGCreate2 2/1.
 func DecodeOSDPGCreate2(m message.Message, limit uint32) (c cephosd.OSDPGCreate2, err error) {
-	defer codec.WrapDecode("PG create", &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDPGCreate2Message, Version: 2, Compat: 1}, limit)
+	defer codec.AbortDecode("MOSDPGCreate2", &c, &err)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.OSDPGCreate2Message, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return c, err
 	}
@@ -362,8 +355,8 @@ func EncodeOSDForceRecovery(r cephosd.OSDForceRecovery, limit uint32) (message.M
 
 // DecodeOSDScrub2 reads MOSDScrub2 1/1.
 func DecodeOSDScrub2(m message.Message, limit uint32) (s cephosd.OSDScrub2, err error) {
-	defer codec.WrapDecode("scrub request", &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDScrub2Message, Version: 1, Compat: 1}, limit)
+	defer codec.AbortDecode("MOSDScrub2", &s, &err)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.OSDScrub2Message, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return s, err
 	}
@@ -380,8 +373,8 @@ func DecodeOSDScrub2(m message.Message, limit uint32) (s cephosd.OSDScrub2, err 
 // DecodeOSDForceRecovery reads MOSDForceRecovery 2/2 and refuses the 1/1
 // form.
 func DecodeOSDForceRecovery(m message.Message, limit uint32) (f cephosd.OSDForceRecovery, err error) {
-	defer codec.WrapDecode("force recovery request", &err)
-	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDForceRecoveryMessage, Version: 2, Compat: 2}, limit)
+	defer codec.AbortDecode("MOSDForceRecovery", &f, &err)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.OSDForceRecoveryMessage, Version: 2, Compat: 2}, limit)
 	if err != nil {
 		return f, err
 	}
@@ -395,9 +388,5 @@ func DecodeOSDForceRecovery(m message.Message, limit uint32) (f cephosd.OSDForce
 }
 
 func encodeBool(e *wire.Encoder, v bool) {
-	if v {
-		e.U8(1)
-	} else {
-		e.U8(0)
-	}
+	e.U8(boolByte(v))
 }

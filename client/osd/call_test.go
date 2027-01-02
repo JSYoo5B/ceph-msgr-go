@@ -5,14 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func osdCallOp(mode CallMode, method string, input []byte, budget uint32) Operation {
@@ -34,7 +34,7 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
+	peer := nextOSDPeer(t, peers)
 	check := func(name string, want error, mtime bool, ops ...Operation) {
 		t.Helper()
 		input := osdValidationRequest()
@@ -121,7 +121,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = []Operation{tc.op}
 			if tc.op.Class.Mode == CallWrite {
@@ -138,12 +138,12 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 			if tc.op.Class.Mode == CallWrite {
 				mode = uint32(osdproto.FlagWrite)
 			}
-			if binary.LittleEndian.Uint32(m.Front[8:12]) != mode|uint32(cephosd.FlagOnDisk|osdproto.FlagReturnVec) || !bytes.Equal(m.Data, append([]byte("hello"+tc.op.Class.Method), tc.op.Data...)) {
+			if binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:]) != mode|uint32(cephosd.FlagOnDisk|osdproto.FlagReturnVec) || !bytes.Equal(m.Data, append([]byte("hello"+tc.op.Class.Method), tc.op.Data...)) {
 				t.Fatalf("CALL request flags/data differ: %q", m.Data)
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{osdCallReplyOp(tc.op, tc.outputLength)}, [][]byte{tc.output}, []int32{tc.result}, tc.code, tc.flags)
+			reply := syntheticOSDReply(t, []Operation{osdCallReplyOp(tc.op, tc.outputLength)}, [][]byte{tc.output}, []int32{tc.result}, tc.code, tc.flags)
 			reply.Transaction = m.Transaction
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
@@ -199,7 +199,7 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer := <-peers
+			peer := nextOSDPeer(t, peers)
 			input := osdValidationRequest()
 			input.Operations = tc.ops
 			input.ModificationTime = Time{Seconds: 1700000000}
@@ -220,7 +220,7 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 					}
 				}
 			}
-			if binary.LittleEndian.Uint32(m.Front[8:12]) != flags || !bytes.Equal(m.Data, want) {
+			if binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:]) != flags || !bytes.Equal(m.Data, want) {
 				t.Fatalf("compound request flags/data differ: %q", m.Data)
 			}
 			echo := make([]Operation, len(tc.ops))
@@ -230,9 +230,9 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 					echo[i] = osdCallReplyOp(op, tc.lengths[i])
 				}
 			}
-			reply := osdXattrSyntheticReply(t, echo, tc.outputs, tc.results, tc.code, ondisk)
+			reply := syntheticOSDReply(t, echo, tc.outputs, tc.results, tc.code, ondisk)
 			reply.Transaction = m.Transaction
-			_ = osdMapsWrite(peer, reply)
+			_ = peer.writeMessage(reply)
 			got := <-done
 			var server *Error
 			if tc.code < 0 {

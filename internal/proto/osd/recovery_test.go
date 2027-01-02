@@ -1,9 +1,12 @@
 package osd
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -35,12 +38,12 @@ func checkRecoveryFrame[T any](t *testing.T, v T, encode func(T, uint32) (messag
 	for i := range m.Front {
 		short := m
 		short.Front = short.Front[:i]
-		if _, err := decode(short, size); err == nil {
+		if got, err := decode(short, size); !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(got, *new(T)) {
 			t.Fatalf("accepted prefix %d", i)
 		}
 	}
 	m.Version++
-	if _, err := decode(m, size); !errors.Is(err, wire.ErrVersion) {
+	if _, err := decode(m, size); !errors.Is(err, wire.ErrVersion) || !strings.Contains(err.Error(), "MOSD") || !strings.Contains(err.Error(), "admitted") {
 		t.Fatal("version", err)
 	}
 }
@@ -80,7 +83,8 @@ func TestRecoveryAggregateLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary.LittleEndian.PutUint32(m.Front[21:], maxPushCount+1)
+	const batchCount = 17 + 4 // pg_t and map epoch
+	binary.LittleEndian.PutUint32(m.Front[batchCount:], maxPushCount+1)
 	if _, err := DecodeOSDPGPush(m, 1024); !errors.Is(err, c.ErrRecoveryPushCount) {
 		t.Fatal(err)
 	}
@@ -95,4 +99,98 @@ func TestRecoveryControlBounds(t *testing.T) {
 	checkRecoveryFrame(t, c.OSDPGBackfillRemove{PG: pg, Objects: objects}, EncodeOSDPGBackfillRemove, DecodeOSDPGBackfillRemove)
 	checkRecoveryFrame(t, c.OSDPGRecoveryDelete{RecoveryBatch: c.RecoveryBatch{PG: pg, Cost: 10}, Objects: objects}, EncodeOSDPGRecoveryDelete, DecodeOSDPGRecoveryDelete)
 	checkRecoveryFrame(t, c.OSDPGRecoveryDeleteReply{PG: pg, Objects: objects}, EncodeOSDPGRecoveryDeleteReply, DecodeOSDPGRecoveryDeleteReply)
+}
+
+func TestRecoveryExtentRefusals(t *testing.T) {
+	push := c.RecoveryPush{Info: []byte{3, 1, 0, 0, 0, 0}, Data: []byte("abc"), Included: []c.RecoveryExtent{{Offset: 100, Length: 1}, {Offset: 200, Length: 2}}}
+	encode := func(p c.RecoveryPush) (message.Message, error) {
+		return EncodeOSDPGPush(c.OSDPGPush{Pushes: []c.RecoveryPush{p}}, 4096)
+	}
+	good, err := encode(push)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecodeOSDPGPush(good, 4096); err != nil {
+		t.Fatal(err)
+	}
+	// Locate the second extent by its unique wire value.
+	var extent wire.Encoder
+	extent.U64(200)
+	extent.U64(2)
+	start := bytes.Index(good.Front, extent.Data)
+	if start < 0 || start != bytes.LastIndex(good.Front, extent.Data) {
+		t.Fatal("ambiguous extent")
+	}
+	for _, tc := range []struct {
+		name           string
+		offset, length uint64
+	}{
+		{"overlap", 100, 2}, {"wrap", math.MaxUint64, 2}, {"short data", 200, 3}, {"long data", 200, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := good
+			bad.Front = bytes.Clone(good.Front)
+			binary.LittleEndian.PutUint64(bad.Front[start:], tc.offset)
+			binary.LittleEndian.PutUint64(bad.Front[start+8:], tc.length)
+			got, err := DecodeOSDPGPush(bad, 4096)
+			if !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(got, c.OSDPGPush{}) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+	push.Included = append(push.Included, c.RecoveryExtent{Offset: 300})
+	if _, err := encode(push); !errors.Is(err, c.ErrOSDPeerContent) {
+		t.Fatal("empty extent", err)
+	}
+}
+
+func TestRecoveryOperationRefusals(t *testing.T) {
+	scan := c.OSDPGScan{Op: 2, Digest: []byte{0, 0, 0, 0}}
+	m, err := EncodeOSDPGScan(scan, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []uint32{1, 3} {
+		scan.Op = op
+		if _, err := EncodeOSDPGScan(scan, 4096); !errors.Is(err, c.ErrOSDPeerContent) {
+			t.Fatal(op, err)
+		}
+		binary.LittleEndian.PutUint32(m.Front, op)
+		if _, err := DecodeOSDPGScan(m, 4096); !errors.Is(err, message.ErrFrame) {
+			t.Fatal(op, err)
+		}
+	}
+	const reserveOp = 17 + 4 // pg_t and query epoch
+	reserve, err := EncodeOSDRecoveryReserve(c.OSDRecoveryReserve{Op: 3}, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(reserve.Front[reserveOp:], 4)
+	if _, err := DecodeOSDRecoveryReserve(reserve, 4096); !errors.Is(err, message.ErrFrame) {
+		t.Fatal(err)
+	}
+	if _, err := EncodeOSDRecoveryReserve(c.OSDRecoveryReserve{Op: 4}, 4096); !errors.Is(err, c.ErrOSDPeerContent) {
+		t.Fatal(err)
+	}
+	if _, err := EncodeOSDBackfillReserve(c.OSDBackfillReserve{Op: 6}, 4096); !errors.Is(err, c.ErrOSDPeerContent) {
+		t.Fatal(err)
+	}
+	for _, legacy := range []bool{false, true} {
+		last := uint32(5)
+		if legacy {
+			last = 2
+		}
+		m, err := EncodeOSDBackfillReserve(c.OSDBackfillReserve{Op: last, Legacy: legacy}, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binary.LittleEndian.PutUint32(m.Front[reserveOp:], last+1)
+		if _, err := DecodeOSDBackfillReserve(m, 4096); !errors.Is(err, message.ErrFrame) {
+			t.Fatal(legacy, err)
+		}
+		m.CompatVersion++
+		if _, err := DecodeOSDBackfillReserve(m, 4096); !errors.Is(err, wire.ErrVersion) || !strings.Contains(err.Error(), "3/3 or 5/4") {
+			t.Fatal(err)
+		}
+	}
 }

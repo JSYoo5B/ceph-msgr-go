@@ -6,7 +6,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -30,7 +29,7 @@ func TestOmapRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
-	native := xattrNativeMessage(t, "omap-native-request-v6-read-all")
+	native := nativeV6Message(t, "omap-native-request-v6-read-all")
 	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 325 || len(native.Data) != 75 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatal("Go OMAP request header/front/data differ from fresh native encoding")
 	}
@@ -54,7 +53,7 @@ func TestDecodeFreshNativeOmapReplies(t *testing.T) {
 		{"omap-native-reply-v6-bykeys-empty-value", []Operation{{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"a\x00\xff"}, MaxOutputBytes: 64}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 {
 				t.Fatal("native OMAP reply envelope changed")
 			}

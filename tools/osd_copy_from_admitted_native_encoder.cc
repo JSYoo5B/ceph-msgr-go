@@ -14,6 +14,7 @@
 // xattr suffix under a write SnapContext and an erasure-coded shard. v6 is
 // produced only for the shapes that have no v6 vector in
 // copy-from-native.json. Nothing about copy execution follows.
+#include "native_vector.h"
 #include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
@@ -44,19 +45,8 @@ uint64_t features(unsigned version) {
   if (version == 9) return native_policy::replicatedPGRequestV9Features;
   throw std::runtime_error("unsupported oracle request version");
 }
-std::string hex(const std::string& bytes) {
-  constexpr char digits[] = "0123456789abcdef";
-  std::string result;
-  for (unsigned char byte : bytes) {
-    result += digits[byte >> 4]; result += digits[byte & 15];
-  }
-  return result;
-}
-void write(const std::filesystem::path& path, const ceph::buffer::list& bytes) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  const auto value = bytes.to_str(); out.write(value.data(), value.size());
-}
+using native_vector::hex;
+
 constexpr unsigned read_flags = CEPH_OSD_COPY_FROM_FLAG_IGNORE_OVERLAY |
   CEPH_OSD_COPY_FROM_FLAG_IGNORE_CACHE | CEPH_OSD_COPY_FROM_FLAG_MAP_SNAP_CLONE;
 struct Shape {
@@ -133,7 +123,6 @@ void emit(const std::filesystem::path& root, const std::string& name,
   // Exactly one canonical encode selects the version from native features.
   source.encode(features(version), MSG_CRC_ALL, true);
   const auto& header = source.get_header();
-  const auto& footer = source.get_footer();
   if (header.type != 42 || header.version != version || header.compat_version != 3 ||
       header.front_len != source.get_payload().length() || header.middle_len ||
       header.data_len != source.get_data().length())
@@ -144,20 +133,7 @@ void emit(const std::filesystem::path& root, const std::string& name,
     throw std::runtime_error("native v9 OTEL envelope is not empty");
   // Offline projection into the real native v2 MessageFrame, not a live
   // ProtocolV2 session. Sequence/ACK/priority are explicit test inputs.
-  ceph_msg_header2 h{};
-  h.seq=header.seq; h.tid=header.tid; h.type=header.type;
-  h.priority=header.priority; h.version=header.version;
-  h.data_off=header.data_off; h.ack_seq=3; h.flags=footer.flags;
-  h.compat_version=header.compat_version; h.reserved=header.reserved;
-  auto frame=ceph::msgr::v2::MessageFrame::Encode(h, source.get_payload(),
-                                               source.get_middle(), source.get_data());
-  ceph::buffer::list encoded;
-  encoded.append(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header()));
-  if (encoded.length()!=41) throw std::runtime_error("native header2 size changed");
-  write(root/(name+".header.bin"),encoded);
-  write(root/(name+".front.bin"),source.get_payload());
-  write(root/(name+".middle.bin"),source.get_middle());
-  write(root/(name+".data.bin"),source.get_data());
+  native_vector::project(root, name, source, true);
 
   auto decoded=ceph::make_message<MOSDOp>();
   decoded->set_header(header);

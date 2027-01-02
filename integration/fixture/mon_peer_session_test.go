@@ -44,8 +44,11 @@ func TestMonPeerSetupDiagnostics(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "mon-session-input.json"), input, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "daemon-releases.json"), []byte(`{"oracle":{"family":"tentacle"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	worker := strings.ReplaceAll(monPeerSessionWorker, "/out/", "./")
-	cmd := exec.Command("python3", "-c", monSetupStandIns+worker)
+	cmd := exec.CommandContext(t.Context(), fixturePython(t), "-I", "-c", monSetupStandIns+worker)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if strings.Contains(string(output), "private-diagnostic") {

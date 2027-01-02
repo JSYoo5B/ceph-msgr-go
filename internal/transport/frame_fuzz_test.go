@@ -3,8 +3,9 @@ package transport
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const fuzzFrameLimit = 4096

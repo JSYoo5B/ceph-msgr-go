@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -96,16 +95,8 @@ func pgListPayload(r PGListRequest, cursor []byte) (uint16, []byte, error) {
 }
 
 func initialPGCursor() []byte {
-	b := wire.Encoder{}
-	b.String("")
-	b.String("")
-	b.U64(0)
-	b.U32(0)
-	b.U8(0)
-	b.String("")
-	b.U64(1 << 63)
-	e := wire.Encoder{}
-	e.Struct(4, 3, b.Data)
+	var e wire.Encoder
+	encodeHObject(&e, cephosd.HObject{Pool: math.MinInt64})
 	return e.Data
 }
 
@@ -163,7 +154,7 @@ func DecodePGList(data []byte, count uint64) (PGListPage, error) {
 		b.Fail(wire.ErrLimit)
 	}
 	if b.Err() != nil {
-		return page, b.Err()
+		return PGListPage{}, b.Err()
 	}
 	page.Entries = make([]cephosd.PGListEntry, n)
 	for i := range page.Entries {

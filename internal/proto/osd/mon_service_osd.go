@@ -8,21 +8,17 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSD control messages at an accepting MON: the
-// MON-side decoders of what the OSD role's encoders in internal/proto/osd write
-// (the same structures and header versions), and the encoders of the MON's
-// MOSDPGCreate2 and MMonGetPurgedSnapsReply, whose OSD-side decoders are
-// there too. The MON's acknowledgement of MOSDMarkMeDown is EncodeOSDMarkMeDown
+// An accepting MON decodes OSD control messages and sends MOSDPGCreate2
+// and MMonGetPurgedSnapsReply. EncodeOSDMarkMeDown handles acknowledgement
 // (the pinned MON echoes the request). The whole message, header included,
 // is bounded before decoding.
 
 // DecodeOSDBoot reads MOSDBoot 7/7.
 func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err error) {
-	defer codec.WrapDecode("MOSDBoot", &err)
+	defer codec.AbortDecode("MOSDBoot", &b, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDBootMessage, Version: 7, Compat: 7}, limit)
 	if err != nil {
 		return b, err
@@ -40,7 +36,7 @@ func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err erro
 
 // DecodeOSDAlive reads MOSDAlive 1/1.
 func DecodeOSDAlive(m message.Message, limit uint32) (a cephosd.OSDAlive, err error) {
-	defer codec.WrapDecode("MOSDAlive", &err)
+	defer codec.AbortDecode("MOSDAlive", &a, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDAliveMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return a, err
@@ -52,7 +48,7 @@ func DecodeOSDAlive(m message.Message, limit uint32) (a cephosd.OSDAlive, err er
 
 // DecodeOSDFailure reads MOSDFailure 4/4.
 func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, err error) {
-	defer codec.WrapDecode("MOSDFailure", &err)
+	defer codec.AbortDecode("MOSDFailure", &f, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDFailureMessage, Version: 4, Compat: 4}, limit)
 	if err != nil {
 		return f, err
@@ -70,7 +66,7 @@ func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, er
 // DecodeMonOSDMarkMeDown reads MOSDMarkMeDown 4/3 at the MON, bounding the
 // whole message first.
 func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (decoded cephosd.OSDMarkMeDown, decodeErr error) {
-	defer codec.WrapDecode("MonOSDMarkMeDown", &decodeErr)
+	defer codec.AbortDecode("MOSDMarkMeDown", &decoded, &decodeErr)
 	limit = codec.Limit(limit)
 	if m.FrameSize() > uint64(limit) {
 		return cephosd.OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w", wire.ErrLimit)
@@ -83,7 +79,7 @@ func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (decoded cephosd.OS
 
 // DecodeOSDMarkMeDead reads MOSDMarkMeDead 1/1.
 func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r cephosd.OSDMarkMeDead, err error) {
-	defer codec.WrapDecode("MOSDMarkMeDead", &err)
+	defer codec.AbortDecode("MOSDMarkMeDead", &r, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDMarkMeDeadMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err
@@ -97,7 +93,7 @@ func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r cephosd.OSDMarkMeDe
 
 // DecodeOSDFull reads MOSDFull 1/1.
 func DecodeOSDFull(m message.Message, limit uint32) (f cephosd.OSDFull, err error) {
-	defer codec.WrapDecode("MOSDFull", &err)
+	defer codec.AbortDecode("MOSDFull", &f, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDFullMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return f, err
@@ -109,7 +105,7 @@ func DecodeOSDFull(m message.Message, limit uint32) (f cephosd.OSDFull, err erro
 
 // DecodeOSDBeacon reads MOSDBeacon 3/1; PGs keep their encoded order.
 func DecodeOSDBeacon(m message.Message, limit uint32) (b cephosd.OSDBeacon, err error) {
-	defer codec.WrapDecode("MOSDBeacon", &err)
+	defer codec.AbortDecode("MOSDBeacon", &b, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDBeaconMessage, Version: 3, Compat: 1}, limit)
 	if err != nil {
 		return b, err
@@ -128,7 +124,7 @@ func DecodeOSDBeacon(m message.Message, limit uint32) (b cephosd.OSDBeacon, err 
 
 // DecodeOSDPGTemp reads MOSDPGTemp 2/1; PGs strictly ascending.
 func DecodeOSDPGTemp(m message.Message, limit uint32) (t cephosd.OSDPGTemp, err error) {
-	defer codec.WrapDecode("MOSDPGTemp", &err)
+	defer codec.AbortDecode("MOSDPGTemp", &t, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDPGTempMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return t, err
@@ -153,7 +149,7 @@ func DecodeOSDPGTemp(m message.Message, limit uint32) (t cephosd.OSDPGTemp, err 
 
 // DecodeOSDPGCreated reads MOSDPGCreated 1/1.
 func DecodeOSDPGCreated(m message.Message, limit uint32) (c cephosd.OSDPGCreated, err error) {
-	defer codec.WrapDecode("MOSDPGCreated", &err)
+	defer codec.AbortDecode("MOSDPGCreated", &c, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDPGCreatedMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return c, err
@@ -165,7 +161,7 @@ func DecodeOSDPGCreated(m message.Message, limit uint32) (c cephosd.OSDPGCreated
 
 // DecodeOSDPGReadyToMerge reads MOSDPGReadyToMerge 1/1.
 func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r cephosd.OSDPGReadyToMerge, err error) {
-	defer codec.WrapDecode("MOSDPGReadyToMerge", &err)
+	defer codec.AbortDecode("MOSDPGReadyToMerge", &r, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.OSDPGReadyToMergeMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err
@@ -181,7 +177,7 @@ func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r cephosd.OSDPGRe
 
 // DecodeMonGetPurgedSnaps reads MMonGetPurgedSnaps 1/1.
 func DecodeMonGetPurgedSnaps(m message.Message, limit uint32) (g cephosd.MonGetPurgedSnaps, err error) {
-	defer codec.WrapDecode("MMonGetPurgedSnaps", &err)
+	defer codec.AbortDecode("MMonGetPurgedSnaps", &g, &err)
 	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGetPurgedSnapsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
@@ -233,13 +229,12 @@ func EncodeOSDPGCreate2(c cephosd.OSDPGCreate2, limit uint32) (message.Message, 
 	e := codec.NewMonEncoder(limit)
 	e.U32(c.Epoch)
 	spg := func(pg cephosd.SPGID) {
-		e.Struct(1, 1, func(b *codec.MonEncoder) {
-			b.U8(1)
-			b.U64(pg.PG.Pool)
-			b.U32(pg.PG.Seed)
-			b.U32(0xffffffff)
-			b.U8(uint8(pg.Shard))
-		})
+		// Reserve the fixed spg_t envelope, pg_t and shard together so
+		// request encoders can use the same concrete writer without escaping.
+		const spgSize = 6 + (1 + 8 + 4 + 4) + 1
+		if e.Take(spgSize) {
+			encodeSPGID(&e.Encoder, pg)
+		}
 	}
 	e.U32(uint32(len(c.PGs)))
 	for _, pg := range c.PGs {

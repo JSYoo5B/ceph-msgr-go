@@ -3,12 +3,16 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 )
 
 type pinnedMonitorClient struct {
@@ -38,7 +42,7 @@ func assertLeaderStopClientIdentity(t *testing.T, c *control.Client, before cont
 }
 
 // pinnedMonitorClients dials one client per monitor seed, each seeded only
-// with that monitor, and marks the quorum leader. It skips with fewer than
+// with that monitor, and marks the quorum leader. It requires at least
 // two monitors. Clients close with the test.
 func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *control.Client, configure ...func(*control.Options)) []pinnedMonitorClient {
 	t.Helper()
@@ -116,4 +120,71 @@ func fixtureQuorum(t *testing.T, ctx context.Context, client *control.Client, fu
 		}
 	}
 	return s
+}
+
+func anyOSDFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
+	t.Helper()
+	if isReplicatedPGFixtureProfile() {
+		return replicatedPGFixture(t)
+	}
+	return osdFixture(t)
+}
+
+func restrictedOptions(t *testing.T, name string) control.Options {
+	t.Helper()
+	options := integrationOptions(t)
+	raw, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), name+".key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.Key, err = ceph.ParseKey(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.Identity = "client." + name
+	return options
+}
+
+// runningMonitorDuration reads each daemon's effective value, including
+// settings supplied in its local configuration file.
+func runningMonitorDuration(t *testing.T, ctx context.Context, admin *control.Client, key string) time.Duration {
+	t.Helper()
+	cmd, err := json.Marshal(map[string]string{"prefix": "config get", "var": key, "format": "json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var duration time.Duration
+	for _, member := range admin.Snapshot().Monitor.Members {
+		result, err := admin.MonTellTo(ctx, member.Name, ceph.Command{JSON: cmd})
+		if err != nil || result.Code != 0 {
+			t.Fatalf("MON %s running %s: code %d %q %v", member.Name, key, result.Code, result.Message, err)
+		}
+		var values map[string]string
+		if err := json.Unmarshal(result.Data, &values); err != nil {
+			t.Fatal(member.Name, key, err)
+		}
+		seconds, err := strconv.ParseFloat(values[key], 64)
+		if err != nil || seconds < 1 {
+			t.Fatal("MON", member.Name, key, values[key], err)
+		}
+		running := time.Duration(seconds * float64(time.Second))
+		if duration != 0 && running != duration {
+			t.Fatal("MONs disagree on", key, duration, running)
+		}
+		duration = running
+	}
+	if duration <= 0 {
+		t.Fatal("no running MON duration for", key)
+	}
+	return duration
+}
+
+// waitMonitorLease lets a full lease elapse without renewal by the leader.
+func waitMonitorLease(t *testing.T, ctx context.Context, duration time.Duration) {
+	t.Helper()
+	select {
+	case <-time.After(duration):
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 }

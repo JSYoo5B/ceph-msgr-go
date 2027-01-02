@@ -4,29 +4,30 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The MDS role's OSD sessions (part 3) against a synthetic OSD: the identity
+// The MDS role's OSD sessions against a synthetic OSD: the identity
 // they present, the operation subset, TIDs from one daemon counter, native
 // replies through the CLIENT OSD session's checks, raw delivery of unsolicited
 // messages and the not-sent and unknown outcomes. The stock OSD is the
@@ -52,7 +53,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) error {
 		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
 		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	if o.vectorPeer {
-		cfg.ServerFeatures &^= policy.MDSOSDMapAdmissionFeatures
+		cfg.ServerFeatures &^= policy.DaemonOSDMapAdmissionFeatures | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 	}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
@@ -265,6 +266,9 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 // end each release their slot, and a request queued for a slot when the
 // session ends returns ErrPeerExpired.
 func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
+	synctest.Test(t, testObjectSlotAdmission)
+}
+func testObjectSlotAdmission(t *testing.T) {
 	fake := &fakeMDSOSD{requests: make(chan message.Message, 16), conns: make(chan *daemontest.FakeMonConn, 4)}
 	var dials atomic.Int32
 	f := newFakeMDSMon(t)
@@ -310,10 +314,14 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	}
 	notSent := func() {
 		t.Helper()
+		synctest.Wait()
+		if got := d.objects.InFlight(); got != 2 {
+			t.Fatal("occupied slots", got)
+		}
 		select {
 		case m := <-fake.requests:
 			t.Fatal("request beyond MaxInFlight sent", m.Transaction)
-		case <-time.After(100 * time.Millisecond):
+		default:
 		}
 	}
 

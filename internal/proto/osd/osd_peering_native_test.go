@@ -5,29 +5,25 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // The OSD role's peering and replication messages
-// compared with native vectors. Regenerate
-// testdata/osd-role-peering-native-provenance.json on a Linux
-// amd64 Docker host with the tools directory mounted writable at /tools and
-// a cache or empty directory at /work:
+// compared with native vectors. Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/osd_role_peering_native_encoder.py --work /work --wrapper /tools/osd_role_peering_native_encoder.cc
+//	python3 tools/native_vectors.py compare osd_role_peering 20.2.4
 //
-// The last JSON line of its output is the provenance file. Every vector
+// Every vector
 // comes from a fresh native message through Message::encode, decoded again
 // natively before it was written, encoded for CEPH_FEATURES_ALL or, for the
 // older nested EC forms, for that mask without their selecting bit. The
@@ -243,7 +239,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	for _, name := range []string{"repop-middle", "repop-data", "repop-trace"} {
 		cases[name] = peeringCase{
 			want: func(m message.Message) any {
-				op := cephosd.OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: reqID, PG: rep, Object: repObject, AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk,
+				op := cephosd.OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: reqID, PG: rep, Object: repObject, AcksWanted: cephosd.FlagAck | cephosd.FlagOnDisk,
 					Version: ceph.EVersion{Version: 13, Epoch: 50}, LogEntries: p.structure(t, "repop.logbl"), PGStats: p.structure(t, "repop.pg-stats"),
 					PGTrimTo: ceph.EVersion{Version: 2, Epoch: 40}, NewTempObject: p.structure(t, "repop.no-temp"), DiscardTempObject: p.structure(t, "repop.no-temp"),
 					From: ceph.PGShard{OSD: 1, Shard: -1}, PGCommittedTo: ceph.EVersion{Version: 12, Epoch: 50}, Middle: m.Middle, Data: m.Data}
@@ -265,7 +261,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				// The native constructor's correlation, rebuilt by Reply
 				// from the request the producer answered.
 				request := cephosd.OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: reqID, PG: cephosd.SPGID{PG: pgEC, Shard: 2}, From: ceph.PGShard{OSD: 1, Shard: 0}}
-				r := request.Reply(ceph.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.OSDFlagOnDisk, ceph.EVersion{Version: 1, Epoch: 51})
+				r := request.Reply(ceph.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.FlagOnDisk, ceph.EVersion{Version: 1, Epoch: 51})
 				if traced(name) {
 					r.Trace = trace
 				}
@@ -428,6 +424,14 @@ func TestOSDPeeringMatchesNative(t *testing.T) {
 //spec:vector OSD daemon peering and replication messages
 func TestOSDPeeringNativeRefusals(t *testing.T) {
 	p := loadPeeringProof(t)
+	read := p.message(t, "ec-read")
+	read.Version = 3
+	read.Front = read.Front[:len(read.Front)-8] // construct the older layout without cost
+	r, err := DecodeOSDECSubOpRead(read, 1<<20)
+	checkOldOSDRefusal(t, err, "header 3/1", "Squid 19.2.8")
+	if !reflect.ValueOf(r).IsZero() {
+		t.Fatal("returned a partial EC read")
+	}
 	cases := peeringNativeCases(t, p)
 	for name, versions := range map[string][]uint16{
 		"repop-middle": {1, 2}, "repop-data": {1, 2}, "repop-reply": {1}, "update-log-missing": {1, 2}, "update-log-missing-reply": {1, 2},

@@ -153,7 +153,7 @@ func setChunkRefsEncoding(count int, name string, hash uint32, pool int64) []byt
 // refusals and two disjoint chunks once each, and observes source/target bytes,
 // the target's cls_cas chunk_refs attribute and the source's own reference
 // count before and after; deleting the source releases both references and
-// the target. No product client sends SET_CHUNK.
+// the target.
 //
 // Expected codes are restated here independently of the oracle's gates: absent
 // source -2, zero length -22, out-of-range extent -34, missing WITH_REFERENCE

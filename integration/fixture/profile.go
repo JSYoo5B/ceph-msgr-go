@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -201,17 +202,50 @@ func loadPinnedFields(getenv func(string) string) (profile, error) {
 }
 
 func admitProfile(p profile, getenv func(string) string) (profile, error) {
+	if p.runtime == "host" || p.rgwNative {
+		for _, variable := range slices.Sorted(maps.Keys(fixtureInputs)) {
+			if p.rgwNative && variable == rgwCeph.variable {
+				continue
+			}
+			if fixtureInputs[variable] != suitePartInput && getenv(variable) != "" {
+				return profile{}, fmt.Errorf("%s requires the container test runtime", variable)
+			}
+		}
+	}
+	if err := p.checkUpgrade(); err != nil {
+		return profile{}, err
+	}
+	oldest, err := p.checkReleases()
+	if err != nil {
+		return profile{}, err
+	}
+	if getenv("CEPH_MSGR_TEST_KEY_TYPE") == "" {
+		p.keyType = oldest.keyTypes()[0]
+	}
+	if getenv("CEPH_MSGR_TEST_SERVICE_CIPHER") == "" {
+		p.serviceCipher = p.keyType
+	}
 	capabilities, err := parseCapabilities(p.capabilities, p.testRun)
 	if err != nil {
 		return profile{}, err
 	}
 	p.capabilities = capabilities
+	for _, in := range []*fixtureInput{rgwCeph, destinationCeph} {
+		if v := p.input(in); v != "" {
+			r, err := cephReleases.selectRelease(v)
+			mon := p.release()
+			if err != nil || mon.Number < 19 || r.Number < 19 || r.Commit == "" || r.Version == mon.Version || p.image != mon.Image ||
+				(in == rgwCeph && (!p.rgwNative || r.Number > mon.Number)) || (in == destinationCeph && !p.admits(capRBDMirror)) {
+				return profile{}, fmt.Errorf("unsupported %s=%s with %s", in.name, v, mon.Version)
+			}
+		}
+	}
 	for _, choice := range []struct {
 		name, value string
 		allowed     []string
 	}{
-		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, p.release().keyTypes()},
-		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, p.release().keyTypes()},
+		{"CEPH_MSGR_TEST_KEY_TYPE", p.keyType, oldest.keyTypes()},
+		{"CEPH_MSGR_TEST_SERVICE_CIPHER", p.serviceCipher, oldest.keyTypes()},
 		{"CEPH_MSGR_TEST_RUNTIME", p.runtime, []string{"container", "host"}},
 		{"CEPH_MSGR_TEST_MODE_REJECTION", p.modeRejection, []string{"", "mon", "mgr"}},
 		{"CEPH_MSGR_TEST_CONNECTION_MODE", p.connectionMode, []string{"secure", "crc"}},
@@ -573,16 +607,8 @@ func (p profile) mdsFreshTopology() (active, standby int) {
 // acceptance restore or verify owned filesystem, configuration, blocklist and
 // identity state before removal.
 func (p profile) cleanupBudget() time.Duration {
-	if p.mdsCephFSRanksReplay {
-		// Four owned daemons, a runtime journal pause to verify discarded or
-		// restored, nested pins and the follower's return after the takeover.
-		return 4 * time.Minute
-	}
-	if p.mdsCephFSRanks || p.mdsCephFSCompletion {
-		// Pin restoration, standby return and three owned daemons; or the
-		// completion acceptance's runtime, central and blocklist restoration
-		// after up to four owned restarts.
-		return 3 * time.Minute
+	if p.mdsFresh {
+		return p.mdsFinishBudget() + time.Minute
 	}
 	if p.rbdMirrorSelected() {
 		// A checkpoint that failed before its own finish still terminates
@@ -599,10 +625,7 @@ func (p profile) cleanupBudget() time.Duration {
 		// filesystem, its pools and MDS here.
 		return 3 * time.Minute
 	}
-	if p.mdsSessions || p.mdsCephFS || p.mdsCephFSData || p.rbdBase {
-		// The CephFS data cleanup reads the namespace back natively before
-		// removing two identities. The RBD cleanup removes its owned pool (with the temporary
-		// mon_allow_pool_delete window and all images in the pool) and two identities.
+	if p.rbdBase {
 		return 2 * time.Minute
 	}
 	return time.Minute
@@ -623,8 +646,8 @@ func (p profile) osdPGV8() bool {
 
 func (p profile) monitors() string { return p.monAddresses }
 
-func (p profile) containerEnvironment() map[string]string {
-	env := map[string]string{
+func (p profile) commonEnvironment() map[string]string {
+	return map[string]string{
 		"CEPH_MSGR_TEST_MDS_FRESH":               flagValue(p.mdsFresh),
 		"CEPH_MSGR_TEST_MDS_COMMANDS":            flagValue(p.mdsCommands),
 		"CEPH_MSGR_TEST_MDS_SESSIONS":            flagValue(p.mdsSessions),
@@ -636,10 +659,7 @@ func (p profile) containerEnvironment() map[string]string {
 		"CEPH_MSGR_TEST_RBD":                     flagValue(p.rbdBase),
 		"CEPH_MSGR_TEST_KEY_TYPE":                p.keyType,
 		"CEPH_MSGR_TEST_SERVICE_CIPHER":          p.serviceCipher,
-		"CEPH_MSGR_TEST_IP_FAMILY":               p.ipFamily,
 		"CEPH_MSGR_TEST_MGR_COUNT":               p.mgrCount,
-		"CEPH_MSGR_TEST_RUNTIME":                 p.runtime,
-		"CEPH_MSGR_TEST_RACE":                    flagValue(p.race),
 		"CEPH_MSGR_TEST_EXPIRE_TICKETS":          flagValue(p.expireTickets),
 		"CEPH_MSGR_TEST_IDLE_SESSIONS":           flagValue(p.idleSessions),
 		"CEPH_MSGR_TEST_AUTH_EPOCH":              flagValue(p.authEpoch),
@@ -659,6 +679,15 @@ func (p profile) containerEnvironment() map[string]string {
 		"CEPH_MSGR_TEST_OSD_SOAK":                p.osdSoak,
 		"CEPH_MSGR_TEST_MON_FREEZE":              p.monFreeze.value(),
 	}
+}
+
+func (p profile) containerEnvironment() map[string]string {
+	env := map[string]string{
+		"CEPH_MSGR_TEST_IP_FAMILY": p.ipFamily,
+		"CEPH_MSGR_TEST_RUNTIME":   p.runtime,
+		"CEPH_MSGR_TEST_RACE":      flagValue(p.race),
+	}
+	maps.Copy(env, p.commonEnvironment())
 	// Declared inputs are available to capability requirements and tests
 	// in the container runtime. The host test environment omits them.
 	for variable, value := range p.declaredInputs() {
@@ -705,54 +734,25 @@ func (p profile) testEnvironment(controlDir, proxy string) map[string]string {
 		writeSameMarker = "1"
 	}
 	result := map[string]string{
-		"CEPH_MSGR_TEST_MDS_FRESH":               flagValue(p.mdsFresh),
-		"CEPH_MSGR_TEST_MDS_COMMANDS":            flagValue(p.mdsCommands),
-		"CEPH_MSGR_TEST_MDS_SESSIONS":            flagValue(p.mdsSessions),
-		"CEPH_MSGR_TEST_MDS_CEPHFS":              flagValue(p.mdsCephFS),
-		"CEPH_MSGR_TEST_MDS_CEPHFS_RANKS":        flagValue(p.mdsCephFSRanks),
-		"CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY": flagValue(p.mdsCephFSRanksReplay),
-		"CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION":   flagValue(p.mdsCephFSCompletion),
-		"CEPH_MSGR_TEST_MDS_CEPHFS_DATA":         flagValue(p.mdsCephFSData),
-		"CEPH_MSGR_TEST_RBD":                     flagValue(p.rbdBase),
-		copyFromLateErrorMarker:                  copyErrorMarker,
-		copyFromMultiChunkMarker:                 multiChunkMarker,
-		rbdMirrorMarker:                          mirrorMarker,
-		monForcedKillMarker:                      monKillMarker,
-		shardHistoryMarker:                       shardHistory,
-		"CEPH_MSGR_NATIVE_SPARSE_READ_ORACLE":    marker,
-		"CEPH_MSGR_NATIVE_MAPEXT_ORACLE":         mapMarker,
-		"CEPH_MSGR_NATIVE_U64_XATTR_ORACLE":      u64Marker,
-		"CEPH_MSGR_NATIVE_WRITESAME_ORACLE":      writeSameMarker,
-		"CEPH_MSGR_MONITORS":                     p.monitors(),
-		"CEPH_MSGR_KEY_FILE":                     filepath.Join(controlDir, "key"),
-		"CEPH_MSGR_IDENTITY":                     "client.test",
-		"CEPH_MSGR_FSID":                         p.fsid,
-		"CEPH_MSGR_TEST_PEERS":                   p.peers,
-		"CEPH_MSGR_CONTROL_DIR":                  controlDir,
-		"CEPH_MSGR_TEST_KEY_TYPE":                p.keyType,
-		"CEPH_MSGR_TEST_SERVICE_CIPHER":          p.serviceCipher,
-		"CEPH_MSGR_TEST_MGR_COUNT":               p.mgrCount,
-		"CEPH_MSGR_TEST_EXPIRE_TICKETS":          flagValue(p.expireTickets),
-		"CEPH_MSGR_TEST_IDLE_SESSIONS":           flagValue(p.idleSessions),
-		"CEPH_MSGR_TEST_AUTH_EPOCH":              flagValue(p.authEpoch),
-		"CEPH_MSGR_TEST_AUTH_EPOCH_CYCLES":       p.authEpochCycles,
-		"CEPH_MSGR_TEST_SHORT_TICKETS":           flagValue(p.shortTickets),
-		"CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION":  flagValue(p.nativeMgrPreparation),
-		"CEPH_MSGR_TEST_MON_PING":                flagValue(p.monPing),
-		"CEPH_MSGR_TEST_OSD_CACHE_POOLS":         flagValue(p.osdCachePools),
-		"CEPH_MSGR_TEST_MGR_SERVICE":             flagValue(p.mgrService),
-		"CEPH_MSGR_TEST_MODE_REJECTION":          p.modeRejection,
-		"CEPH_MSGR_TEST_CONNECTION_MODE":         p.connectionMode,
-		"CEPH_MSGR_TEST_MAPPED_IPV6":             flagValue(p.mappedIPv6),
-		"CEPH_MSGR_TEST_OSD":                     flagValue(p.osd),
-		"CEPH_MSGR_TEST_OSD_STORE":               p.osdStore,
-		"CEPH_MSGR_TEST_OSD_REPLICAS":            p.osdReplicas,
-		"CEPH_MSGR_TEST_OSD_PROFILE":             p.osdProfile,
-		"CEPH_MSGR_TEST_STRESS_DURATION":         p.stressDuration,
-		"CEPH_MSGR_TEST_OSD_SOAK":                p.osdSoak,
-		"CEPH_MSGR_TEST_MON_FREEZE":              p.monFreeze.value(),
-		"CEPH_MSGR_TEST_PROXY":                   proxy,
+		copyFromLateErrorMarker:               copyErrorMarker,
+		copyFromMultiChunkMarker:              multiChunkMarker,
+		rbdMirrorMarker:                       mirrorMarker,
+		monForcedKillMarker:                   monKillMarker,
+		shardHistoryMarker:                    shardHistory,
+		"CEPH_MSGR_NATIVE_SPARSE_READ_ORACLE": marker,
+		"CEPH_MSGR_NATIVE_MAPEXT_ORACLE":      mapMarker,
+		"CEPH_MSGR_NATIVE_U64_XATTR_ORACLE":   u64Marker,
+		"CEPH_MSGR_NATIVE_WRITESAME_ORACLE":   writeSameMarker,
+		"CEPH_MSGR_MONITORS":                  p.monitors(),
+		"CEPH_MSGR_KEY_FILE":                  filepath.Join(controlDir, "key"),
+		"CEPH_MSGR_IDENTITY":                  "client.test",
+		"CEPH_MSGR_FSID":                      p.fsid,
+		"CEPH_MSGR_TEST_PEERS":                p.peers,
+		"CEPH_MSGR_CONTROL_DIR":               controlDir,
+		"CEPH_MSGR_TEST_AUTH_EPOCH_CYCLES":    p.authEpochCycles,
+		"CEPH_MSGR_TEST_PROXY":                proxy,
 	}
+	maps.Copy(result, p.commonEnvironment())
 	if p.osdSoak != "" {
 		result["CEPH_MSGR_TEST_SOURCE_SHA"] = p.sourceSHA
 	}
@@ -789,6 +789,9 @@ func (p profile) testEnvironment(controlDir, proxy string) map[string]string {
 	if p.rbdBase {
 		result["CEPH_MSGR_RBD_BASE_IDENTITY"] = p.rbdBaseIdentity
 		result["CEPH_MSGR_RBD_BASE_KEY_FILE"] = filepath.Join(controlDir, "rbd-base.key")
+	}
+	if p.rolling() {
+		result["CEPH_MSGR_ROLLING_TO"] = p.input(upgradeCeph)
 	}
 	return result
 }

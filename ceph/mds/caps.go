@@ -2,18 +2,31 @@ package mds
 
 // Capability operations (CEPH_CAP_OP_*).
 const (
+	// CapOpGrant grants the client capabilities.
 	CapOpGrant uint32 = iota
+	// CapOpRevoke asks the client to return capabilities.
 	CapOpRevoke
+	// CapOpTrunc reports a file truncation to the client.
 	CapOpTrunc
+	// CapOpExport notifies the client of a capability transfer out.
 	CapOpExport
+	// CapOpImport notifies the client of a capability transfer in.
 	CapOpImport
+	// CapOpUpdate reports client capability state to the MDS.
 	CapOpUpdate
+	// CapOpDrop relinquishes unused client capabilities.
 	CapOpDrop
+	// CapOpFlush submits dirty client metadata to the MDS.
 	CapOpFlush
+	// CapOpFlushAck confirms the metadata flush to the client.
 	CapOpFlushAck
+	// CapOpFlushSnap submits client snapshot metadata to the MDS.
 	CapOpFlushSnap
+	// CapOpFlushSnapAck confirms a snapshot flush to the client.
 	CapOpFlushSnapAck
+	// CapOpRelease returns a capability to the MDS.
 	CapOpRelease
+	// CapOpRenew requests a capability renewal from the MDS.
 	CapOpRenew
 )
 
@@ -48,11 +61,12 @@ type CapPeer struct {
 // flush TID for FLUSH and FLUSH_ACK. The encoder derives the lengths of
 // Xattrs (sent in the middle segment) and SnapTrace from their contents.
 // For EXPORT only Peer is meaningful in the zero-padded wire body.
-// A Quincy MDS sends version 11, which has no fscrypt fields. FscryptAuth and
+// Quincy clients and ranks send version 11 without fscrypt fields. FscryptAuth and
 // FscryptFile are then nil, whatever the inode holds.
 type Caps struct {
 	// SubvolumeID is present in Umbrella, including when its value is zero.
-	// A nil pointer selects the earlier layout on encode.
+	// A nil pointer selects the earlier layout on encode. A server sending
+	// version 11 refuses a non-nil ID or nonempty fscrypt fields.
 	SubvolumeID                 *uint64
 	Op                          uint32
 	Ino, Realm, CapID           uint64

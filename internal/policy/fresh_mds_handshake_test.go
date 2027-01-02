@@ -5,12 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -18,7 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
@@ -97,9 +97,9 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 		want error
 	}
 	cases := []testCase{
-		{"rank_zero_is_checked", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 1 }, nil},
-		{"rank_mismatch", 1, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 0 }, nil},
-		{"gid_is_not_rank", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 42 }, nil},
+		{"rank_zero_is_checked", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 1 }, messenger.ErrPeerIdentity},
+		{"rank_mismatch", 1, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 0 }, messenger.ErrPeerIdentity},
+		{"gid_is_not_rank", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 42 }, messenger.ErrPeerIdentity},
 		{"zero_cookie", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Cookie = 0 }, messenger.ErrSessionPolicy},
 		{"lossy_server", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 1 }, messenger.ErrSessionPolicy},
 		{"unknown_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 2 }, messenger.ErrSessionPolicy},
@@ -121,7 +121,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 		{"transcript_signature", 0, func(c *messengertest.FreshMDSPeerConfig) { c.BadSignature = true }, transport.ErrAuthentication},
 	}
 	for _, role := range []uint8{1, 4, 16} {
-		cases = append(cases, testCase{fmt.Sprintf("wrong_role%d", role), 0, func(c *messengertest.FreshMDSPeerConfig) { c.Role = role }, nil})
+		cases = append(cases, testCase{fmt.Sprintf("wrong_role%d", role), 0, func(c *messengertest.FreshMDSPeerConfig) { c.Role = role }, messenger.ErrPeerIdentity})
 	}
 	for _, feature := range []uint{18, 21, 25, 29, 30, 41, 48, 49, 56, 58} {
 		cases = append(cases, testCase{fmt.Sprintf("unsupported_required%d", feature), 0,
@@ -153,7 +153,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 					Mode:     mode,
 					Limit:    4096,
 					Timeout:  time.Second}, tc.rank)
-				if tr != nil || err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
+				if tr != nil || err == nil || !errors.Is(err, tc.want) {
 					t.Error("invalid admission returned a transport or wrong failure class", err)
 				}
 				if cfg.TruncateIdent > 0 && !errors.Is(err, io.ErrUnexpectedEOF) {

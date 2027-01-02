@@ -5,19 +5,19 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -34,6 +34,7 @@ type mdsTestPeer struct {
 	client   *mdsTestClientConn
 	// Only standalone ACK frames count here. A message's piggyback ACK
 	// does not prove that the client's separately queued ACK has drained.
+	ackMu               sync.Mutex
 	ackedServerSequence atomic.Uint64
 	ackChanged          chan struct{} // guarded by mu; allocated only for ACK waiters
 	// sessions admits MClientSession messages for CephFS session tests.
@@ -43,6 +44,7 @@ type mdsTestPeer struct {
 	cephfs bool
 	// serverFeatures overrides the features advertised in ServerIdent.
 	serverFeatures uint64
+	credential     []byte
 	// rank is the active rank reported in ServerIdent.
 	rank uint64
 	// reconnect answers SESSION_RECONNECT (see peerConfig.reconnect).
@@ -82,18 +84,33 @@ func (p *mdsTestPeer) pauseNextClientWrite() *mdsTestWritePause {
 	return pause
 }
 
+// OPEN can be acknowledged by either RENEWCAPS or a standalone frame.
+// Keep this lock independent of the peer writer, which may be blocked in Send.
+func (p *mdsTestPeer) observeACK(seq uint64) {
+	p.ackMu.Lock()
+	defer p.ackMu.Unlock()
+	if seq <= p.ackedServerSequence.Load() {
+		return
+	}
+	p.ackedServerSequence.Store(seq)
+	if p.ackChanged != nil {
+		close(p.ackChanged)
+		p.ackChanged = nil
+	}
+}
+
 func (p *mdsTestPeer) waitForACK(ctx context.Context, sequence uint64) error {
 	for {
-		p.mu.Lock()
+		p.ackMu.Lock()
 		if p.ackedServerSequence.Load() >= sequence {
-			p.mu.Unlock()
+			p.ackMu.Unlock()
 			return nil
 		}
 		if p.ackChanged == nil {
 			p.ackChanged = make(chan struct{})
 		}
 		changed := p.ackChanged
-		p.mu.Unlock()
+		p.ackMu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -108,7 +125,7 @@ func (p *mdsTestPeer) serve() {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
 	_ = p.conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq, Payload: p.payload})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Credential: p.credential, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq, Payload: p.payload})
 	if err != nil {
 		p.errors <- err
 		return
@@ -133,13 +150,7 @@ func (p *mdsTestPeer) serve() {
 				p.errors <- errors.New("MDS peer received malformed ACK")
 				return
 			}
-			p.mu.Lock()
-			p.ackedServerSequence.Store(binary.LittleEndian.Uint64(frame.Segments[0]))
-			if p.ackChanged != nil {
-				close(p.ackChanged)
-				p.ackChanged = nil
-			}
-			p.mu.Unlock()
+			p.observeACK(binary.LittleEndian.Uint64(frame.Segments[0]))
 			continue
 		}
 		if frame.Tag != transport.Message {
@@ -150,10 +161,11 @@ func (p *mdsTestPeer) serve() {
 			p.errors <- err
 			return
 		}
-		// D2 opens no filesystem client session. Session OPEN, map selection
+		p.observeACK(m.AckSequence)
+		// A command-only client opens no filesystem client session. Session OPEN, map selection
 		// or any other MDS message would violate the command-only contract.
-		cephfsType := m.Type == ceph.ClientMetricsMessage || m.Type == 23 || m.Type == 24 || m.Type == 0x310 || m.Type == 0x311 || m.Type == 0x313
-		if m.Type != ceph.TellCommandMessage && (m.Type != 22 && m.Type != 27 || !p.sessions.Load()) && (!cephfsType || !p.cephfs) {
+		cephfsType := m.Type == ceph.ClientMetricsMessage || m.Type == ceph.ClientReconnectMessage || m.Type == ceph.ClientRequestMessage || m.Type == ceph.ClientCapsMessage || m.Type == ceph.ClientLeaseMessage || m.Type == ceph.ClientCapReleaseMessage
+		if m.Type != ceph.TellCommandMessage && (m.Type != ceph.ClientSessionMessage && m.Type != ceph.ClientReclaimMessage || !p.sessions.Load()) && (!cephfsType || !p.cephfs) {
 			p.errors <- fmt.Errorf("MDS command transport unexpectedly sent message %d", m.Type)
 			return
 		}
@@ -277,4 +289,38 @@ func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*control.Client
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return c, peers, ctx, &dials
+}
+
+type mdsCommandOutcome struct {
+	result CommandResult
+	err    error
+}
+
+func mdsStartCommand(m *Connection, ctx context.Context) <-chan mdsCommandOutcome {
+	done := make(chan mdsCommandOutcome, 1)
+	go func() {
+		r, e := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"raw test"}`), Input: []byte{0, 255}})
+		done <- mdsCommandOutcome{r, e}
+	}()
+	return done
+}
+func mdsAwaitOutcome(t *testing.T, ctx context.Context, done <-chan mdsCommandOutcome) mdsCommandOutcome {
+	t.Helper()
+	select {
+	case got := <-done:
+		return got
+	case <-ctx.Done():
+		t.Fatal("MDS command did not complete", ctx.Err())
+		return mdsCommandOutcome{}
+	}
+}
+func mdsNextPeer(t *testing.T, ctx context.Context, peers <-chan *mdsTestPeer) *mdsTestPeer {
+	t.Helper()
+	select {
+	case peer := <-peers:
+		return peer
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return nil
+	}
 }

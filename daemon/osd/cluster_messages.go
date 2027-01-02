@@ -35,7 +35,9 @@ func decodeOSDCluster(limit uint32) func(*messenger.Link, messenger.LinkIdentity
 	return func(_ *messenger.Link, id messenger.LinkIdentity, m message.Message) (v any, err error) {
 		switch {
 		case m.Type == ceph.OSDMapMessage:
-			if m.Version == 4 && m.CompatVersion == 3 {
+			// Retain legacy batches raw. Current and later maps keep the
+			// original segments alongside the decoded epoch and blob views.
+			if m.Version >= 4 {
 				v, err = decodeOSDMapBatch(m, limit)
 			}
 		case m.Type == ceph.OSDBackfillReserveMessage && (m.Version == 3) != legacyBackfill(id.Features):
@@ -469,7 +471,7 @@ type RepOpResponse struct {
 // builds (cephosd.OSDRepOp.Reply): the header TID, request ID and PG (the primary's
 // shard) come from the request. The caller supplies From, Result, MapEpoch,
 // AckType and LastCompleteOnDisk. A stock primary counts
-// the write committed on a reply with cephosd.OSDFlagOnDisk.
+// the write committed on a reply with cephosd.FlagOnDisk.
 func (m *ClusterMessage) ReplyRepOp(ctx context.Context, response RepOpResponse) (presence.Send, error) {
 	return m.answer(ctx, ceph.OSDRepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDRepOpReply(r.repOp.Reply(response.From, response.Result, response.MapEpoch, response.AckType, response.LastCompleteOnDisk), limit)

@@ -1,6 +1,10 @@
 // Package osd provides the messengers, sessions, authentication and messages
 // an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
 //
+// The role targets Tentacle (20) and Umbrella (21). The client packages
+// start at Quincy (17). A MON minimum of 20 alone cannot establish the
+// release of each peer during an upgrade.
+//
 // # Umbrella v21.2.2
 //
 // The OSD keeps the Tentacle feature masks and sub-operation headers.
@@ -277,7 +281,9 @@
 //
 //   - On the MON session, OSDMAP_ENC (39) pairs with CRUSH_CHOOSE_ARGS
 //     (21) so the MON can preserve per-pool weight-sets in full OSDMaps.
-//     The role decodes the MOSDMap envelope and leaves maps opaque.
+//     MON and cluster sessions offer SERVER_REEF (31) with OSDMAP_ENC
+//     for primary overrides. The role decodes the MOSDMap envelope and
+//     leaves maps opaque. The caller applies overrides to select targets.
 //   - Encoders that assert a feature of the session they encode for (plain
 //     assert; whether it is active in the release image depends on its NDEBUG
 //     setting, not verified): MOSDBoot, MOSDFailure, MOSDMarkMeDown, MOSDPGLog
@@ -413,6 +419,18 @@
 // bytes it does not decode. Nested state structures are consumer-supplied raw
 // bytes (ownership section); the library exposes each session's negotiated
 // features so the consumer encodes them for that peer.
+//
+// # OSD peers during an upgrade
+//
+// The role and its OSD peers support Tentacle from 20.2.4 and Umbrella
+// from 21.2.2. Dial checks min_mon_release >= 20 for MONs only. Before
+// boot or cluster sessions, check require_osd_release in ceph osd dump
+// -f json for tentacle or umbrella and verify peer patches with ceph osd
+// metadata. The consumer owns this check because OSDMaps are raw.
+// Wait if either check is inconclusive or Reef or Squid OSDs remain.
+// MOSDECSubOpRead 3/1 and MOSDScrubReserve 1/1 end a cluster session
+// with ErrOSDPeerVersion. The error names the wire version. A header
+// cannot identify the exact peer patch.
 //
 // # Admitted header versions
 //
@@ -835,6 +853,11 @@
 // the OSD service authorizer from the daemon ticket and lossy_client with
 // OSDREPLYMUX (Tentacle ceph_osd.cc). Sessions share an instance nonce,
 // increasing global sequence, transaction counter and MaxInFlight budget.
+// EnableOSDDefaultCrush offers the default tunables and straw2 on both
+// sides of cluster and heartbeat links and on outbound object sessions.
+// Without it, a stock OSD enforcing these requirements refuses identification.
+// The caller handles placement including primary affinity and overrides.
+// Object sessions with bit 58 negotiated receive v8 replies.
 // The v6 request carries the caller's client incarnation and the negotiated
 // MDS object mask plus OSD_CACHEPOOL for tier admission. The base flags
 // are ONDISK, KNOWN_REDIR and SUPPORTSPOOLEIO (osdc/Objecter.cc).

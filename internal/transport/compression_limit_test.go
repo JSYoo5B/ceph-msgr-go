@@ -3,18 +3,11 @@ package transport
 import (
 	"bytes"
 	"errors"
-	"math/rand/v2"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-func incompressible(n int) []byte {
-	p := make([]byte, n)
-	source := rand.NewChaCha8([32]byte{1})
-	_, _ = source.Read(p)
-	return p
-}
 
 // The frame limit bounds the frame before compression in both directions: a
 // frame that does not shrink is sent uncompressed, and a peer's compressed
@@ -22,16 +15,16 @@ func incompressible(n int) []byte {
 func TestFrameLimitBoundsTheUncompressedFrame(t *testing.T) {
 	const limit = 1 << 20
 	for _, method := range SupportedCompressionMethods {
-		segs := [][]byte{incompressible(41), nil, incompressible(limit - 41)}
+		segs := [][]byte{compressionInput("incompressible", message.HeaderSize), nil, compressionInput("incompressible", limit-message.HeaderSize)}
 		var b bytes.Buffer
 		w := NewWriter(&b, limit)
-		if err := w.EnableCompression(method, 0); err != nil {
+		if err := w.EnableCompression(method); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.Write(Frame{Tag: Message, Segments: segs}); err != nil {
 			t.Fatalf("method %d: incompressible frame at the limit: %v", method, err)
 		}
-		if b.Bytes()[26]&FrameEarlyDataCompressed != 0 {
+		if b.Bytes()[flagsOffset]&FrameEarlyDataCompressed != 0 {
 			t.Errorf("method %d: a frame that did not shrink is flagged compressed", method)
 		}
 		r := NewReader(&b, limit)
@@ -52,7 +45,7 @@ func TestFrameLimitBoundsTheUncompressedFrame(t *testing.T) {
 func TestReaderAdmitsAPeersIncompressibleFrameAtTheLimit(t *testing.T) {
 	const limit = 1 << 20
 	for _, method := range SupportedCompressionMethods {
-		segs := [][]byte{incompressible(41), nil, incompressible(limit - 41)}
+		segs := [][]byte{compressionInput("incompressible", message.HeaderSize), nil, compressionInput("incompressible", limit-message.HeaderSize)}
 		compressed, err := compressSegments(method, segs)
 		if err != nil {
 			t.Fatal(err)

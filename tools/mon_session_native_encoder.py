@@ -8,12 +8,9 @@ python3 /tools/mon_session_native_encoder.py --work /work --wrapper
 import argparse
 import json
 from pathlib import Path
-import struct
-
-from native_builder import COMMIT, build_role, digest
 from native_features import receipt_mask
+from native_builder import COMMIT, HEADER, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 
 SHAPES = {"kv-" + form: (54, 1, 1) for form in ("full", "incremental", "deletion", "empty")}
 SHAPES.update({"osdmap-mgr": (41, 4, 3), "log-push-mgr": (52, 1, 1)})

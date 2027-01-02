@@ -6,12 +6,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // These synthetic peers send independently generated native envelopes: the
@@ -19,8 +20,9 @@ import (
 // (regenerate with `encode-osd-mapext` and `encode-osd-checksum`, see
 // runNativeEncoder in integration/fixture). The checksum suite has one request
 // and four logical replies for each of CRC32C, xxHash32 and xxHash64, with
-// xxHash64 seed and result bits above uint32. The current CHECKSUM receipt
-// binds the byte-identical regenerated segments to the shared SDK. The
+// xxHash64 seed and result bits above uint32. Run
+// python3 tools/native_vectors.py compare osd_checksum 20.2.4 to compare
+// regenerated segments with the recorded segments_sha256 digests. The
 // native wrappers feed logical outputs to the real reply encoder, so the vectors
 // prove wire format, not allocation layout or hash execution; actual
 // daemon/native-librados acceptance is covered by the opt-in integration tests.
@@ -57,7 +59,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				peer := <-peers
+				peer := nextOSDPeer(t, peers)
 				input := Request{ReadSnapshot: snapshot, ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: tc.kind + "-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{tc.op}}
 				type response struct {
 					r Reply
@@ -77,7 +79,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 					t.Fatal("public native request differs")
 				}
 				front, data := nativeAllocHintFixture(t, tc.reply+tc.suffix, "front"), nativeAllocHintFixture(t, tc.reply+tc.suffix, "data")
-				_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
+				_ = peer.writeMessage(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 				got := <-done
 				if tc.code < 0 {
 					var unknown *messenger.OutcomeUnknownError

@@ -2,7 +2,6 @@ package mgr
 
 import (
 	"errors"
-	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"testing"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -111,7 +111,7 @@ func TestMgrMonitorDeliversEveryMessageInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ack, err := mon.EncodeMonCommandAck(cephmon.MonCommandAck{Result: -13, Output: []byte("out")}, 0)
+	ack, err := mon.EncodeMonCommandAck(cephmon.MonCommandAck{Result: -cephEACCES, Output: []byte("out")}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestMgrMonitorDeliversEveryMessageInOrder(t *testing.T) {
 				t.Fatal(got)
 			}
 		case ceph.MonCommandReplyMessage:
-			if got.CommandReply == nil || got.CommandReply.Result != -13 {
+			if got.CommandReply == nil || got.CommandReply.Result != -cephEACCES {
 				t.Fatal(got)
 			}
 		case ceph.LogAckMessage:

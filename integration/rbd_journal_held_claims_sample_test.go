@@ -2,12 +2,13 @@ package integration_test
 
 import (
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdJournalHeldSample is a consistent record of one held-request run in
@@ -274,10 +275,10 @@ func TestRBDJournalHeldClaims(t *testing.T) {
 		"append placed at a later map":  {"*", "observe-held", func(r *rbdJournalLostAppendRecord) { r.Held.SentAtEpoch = 31 }},
 		"append placed at an older map": {"*", "observe-held", func(r *rbdJournalLostAppendRecord) { r.Held.SentAtEpoch = 29 }},
 		"lock not taken":                {"*", "observe-held", func(r *rbdJournalLostAppendRecord) { r.Views["observe-locked"].LockOwner = "client.1" }},
-		"outcome of another transaction": {"*", "replay", func(r *rbdJournalLostAppendRecord) {
+		"outcome of another transaction": {"*", "outcome", func(r *rbdJournalLostAppendRecord) {
 			r.Outcome.Submission.Transaction, r.Outcome.ReplyTransaction = 11, map[bool]uint64{true: 11}[r.Outcome.ReplyTransaction != 0]
 		}},
-		"two invocations": {"*", "replay", func(r *rbdJournalLostAppendRecord) { r.Outcome.CallerInvocations = 2 }},
+		"two invocations": {"*", "outcome", func(r *rbdJournalLostAppendRecord) { r.Outcome.CallerInvocations = 2 }},
 		"replay lists one journal object fewer": {"*", "replay", func(r *rbdJournalLostAppendRecord) {
 			v := r.Views["replay"]
 			v.ObjectSizes, v.ObjectSHA256, v.ObjectExists = v.ObjectSizes[:len(v.ObjectSizes)-1], v.ObjectSHA256[:len(v.ObjectSHA256)-1], v.ObjectExists[:len(v.ObjectExists)-1]
@@ -475,13 +476,19 @@ func TestRBDJournalHeldClaims(t *testing.T) {
 			// earlier ones do not see the change.
 			// An empty stage marks a change the claims must accept.
 			at := slices.Index(stages, c.stage)
+			if c.stage == "outcome" {
+				at = slices.IndexFunc(stages, func(s string) bool { return s == "observe-answered" || s == "observe-recorded" })
+			}
 			if at < 0 && c.stage != "" {
 				t.Fatalf("%s (%s): unknown stage %s", name, mode, c.stage)
 			}
 			for i, stage := range stages {
 				problems := judge(r, full, stage)
-				if c.stage == "" && len(problems) != 0 {
+				if (c.stage == "" || i < at) && len(problems) != 0 {
 					t.Errorf("%s (%s): refused at %s: %v", name, mode, stage, problems)
+				}
+				if c.stage == "outcome" && i >= at && !slices.ContainsFunc(problems, func(s string) bool { return strings.HasPrefix(s, "outcome: not one invocation") }) {
+					t.Errorf("%s (%s): missing transaction refusal at %s: %v", name, mode, stage, problems)
 				}
 				if c.stage != "" && i >= at && len(problems) == 0 {
 					t.Errorf("%s (%s): accepted at %s", name, mode, stage)

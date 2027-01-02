@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -26,12 +25,16 @@ func newPausedHook() *pausedHook {
 	return &pausedHook{entered: make(chan struct{}), release: make(chan struct{})}
 }
 
-func (h *pausedHook) authorize(context.Context, PeerIdentity) error {
+func (h *pausedHook) authorize(ctx context.Context, _ PeerIdentity) error {
 	first := false
 	h.once.Do(func() { first = true })
 	if first {
 		close(h.entered)
-		<-h.release
+		select {
+		case <-h.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	return nil
 }
@@ -305,25 +308,24 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 	}
 	current := a.daemon.role.naming.Load()
 	close(hook.release)
-	// mds.b's session may begin again under the new name; nothing that
-	// presented the earlier one is returned.
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	for {
-		p, err := a.messenger.AcceptPeer(ctx)
-		if err != nil {
-			break
-		}
-		if id := p.link.Identity(); id.Name != current.name || id.NameEpoch != current.epoch {
-			t.Fatalf("AcceptPeer returned a session presenting name %d epoch %d, not %+v", id.Name, id.NameEpoch, *current)
-		}
-	}
-	r, err := a.messenger.WaitRefusal(daemontest.Bounded(t), 0)
+	ctx := daemontest.Bounded(t)
+	r, err := a.messenger.WaitRefusal(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Stage != "admission" || !errors.Is(r.Err, ErrMessengerRenamed) {
 		t.Fatalf("refusal %+v", r)
+	}
+	// mds.b's session may begin again under the new name; nothing that
+	// presented the earlier one is returned.
+	for range stateAfterHandshakes(t, ctx, a.messenger).PendingPeers {
+		p, err := a.messenger.AcceptPeer(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id := p.link.Identity(); id.Name != current.name || id.NameEpoch != current.epoch {
+			t.Fatalf("AcceptPeer returned a session presenting name %d epoch %d, not %+v", id.Name, id.NameEpoch, *current)
+		}
 	}
 }
 

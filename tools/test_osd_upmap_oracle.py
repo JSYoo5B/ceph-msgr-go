@@ -374,6 +374,12 @@ class UpmapOracleTests(unittest.TestCase):
         self.action("finish")
         self.assertEqual(sum(v[:2] == ["osd", "rm-pg-upmap-items"] for v in self.model.mutations), 1)
 
+    def test_umbrella_compatibility_floor(self):
+        self.model.dump["require_min_compat_client"] = "umbrella"
+        self.action("prepare")
+        self.action("finish")
+        self.assertEqual(self.model.dump["require_min_compat_client"], "umbrella")
+
     def test_native_compatibility_prerequisite_is_read_only_and_not_silently_raised(self):
         for value in (None, "jewel", "unknown"):
             self.model.dump["require_min_compat_client"] = value

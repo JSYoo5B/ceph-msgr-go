@@ -3,11 +3,11 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -60,8 +60,12 @@ func TestV8RequestValidatesTargetSnapshotAndWholeFrameBudget(t *testing.T) {
 	for _, edit := range []func(*RoutedRequest){func(r *RoutedRequest) { r.PG.Pool++ }, func(r *RoutedRequest) { r.PG.Pool = 1 << 63 }, func(r *RoutedRequest) { r.Shard = -2 }, func(r *RoutedRequest) { r.MapEpoch = 0 }, func(r *RoutedRequest) { r.Locator.Hash = 0 }, func(r *RoutedRequest) { r.Object = "" }, func(r *RoutedRequest) { r.Operations = nil }, func(r *RoutedRequest) { r.MTimeSeconds = 1 }, func(r *RoutedRequest) { r.ReadSnap = SnapDir }, func(r *RoutedRequest) { r.OrderSnap = true }} {
 		r := nativeV8Request("read")
 		edit(&r)
-		if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); err == nil {
-			t.Fatal("invalid v8 request admitted", r)
+		want := ErrRequest
+		if r.Shard < -1 {
+			want = cephosd.ErrOperation
+		}
+		if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, want) {
+			t.Fatal("invalid v8 request admitted", r, err)
 		}
 	}
 	r := nativeV8Request("read")
@@ -78,8 +82,8 @@ func TestV8RequestValidatesTargetSnapshotAndWholeFrameBudget(t *testing.T) {
 	}
 	r = nativeV8Request("snapshot")
 	r.Snaps = []uint64{5, 7}
-	if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); err == nil {
-		t.Fatal("invalid v8 snapcontext admitted")
+	if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+		t.Fatal("invalid v8 snapcontext admitted", err)
 	}
 }
 

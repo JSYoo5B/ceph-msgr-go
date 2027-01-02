@@ -7,42 +7,97 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const configFixtureOption = "client_mount_timeout"
 const configFixtureRaw = "ceph_msgr_config_fixture_raw"
 
-type configSlotContext struct {
+// Stop a real command at its first context check while it owns the slot.
+// An extra pre-admission check cannot open the gate early.
+type slotContext struct {
 	context.Context
-	checks           atomic.Uint32
-	entered, release chan struct{}
-	once             sync.Once
+	calls   chan struct{}
+	entered chan struct{}
+	once    sync.Once
 }
 
-func (ctx *configSlotContext) Err() error {
-	// A warmed MON command reaches Session.Call's first Err check after the
-	// public API owns its sole command slot, before anything is queued to TCP.
-	if ctx.checks.Add(1) == 3 {
-		close(ctx.entered)
-		<-ctx.release
+func (g *slotContext) Err() error {
+	if soleSlotHeld(g.calls) {
+		g.once.Do(func() { close(g.entered) })
+		<-g.Done()
 	}
-	return ctx.Context.Err()
+	return g.Context.Err()
 }
 
-func (ctx *configSlotContext) unblock() { ctx.once.Do(func() { close(ctx.release) }) }
+func holdCommandSlot(t *testing.T, ctx context.Context, c *control.Client) func() {
+	t.Helper()
+	held, cancel := context.WithCancel(ctx)
+	gate := &slotContext{Context: held, calls: client.Of(c).Calls, entered: make(chan struct{})}
+	if len(gate.calls) != 0 || cap(gate.calls) != 1 {
+		cancel()
+		t.Fatal("expected one free command slot")
+	}
+	finished := make(chan error, 1)
+	go func() {
+		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		finished <- err
+	}()
+	release := sync.OnceFunc(func() {
+		cancel()
+		select {
+		case err := <-finished:
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
+				t.Errorf("unsent command cancellation: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("command did not release the slot")
+		}
+	})
+	t.Cleanup(release)
+	select {
+	case <-gate.entered:
+		if !soleSlotHeld(gate.calls) {
+			t.Fatal("command lost the slot")
+		}
+	case err := <-finished:
+		finished <- err
+		t.Fatal("command returned before occupying the slot", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return release
+}
+
+func soleSlotHeld(calls chan struct{}) bool { return cap(calls) == 1 && len(calls) == 1 }
+
+func countManagerDials(o *control.Options, counter *atomic.Uint32) {
+	dial := o.DialContext
+	o.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		_, role, _ := testcluster.SplitPeer(address)
+		if strings.HasPrefix(role, "mgr.") {
+			counter.Add(1)
+		}
+		return dial(ctx, network, address)
+	}
+}
 
 func configFixtureSubset(config map[string]string) map[string]string {
 	selected := make(map[string]string)

@@ -17,7 +17,8 @@ var (
 	errZeroFSID = errors.New("ceph: zero FSID")
 )
 
-// ParseFSID parses a nonzero cluster UUID in its canonical 36-character form.
+// ParseFSID parses a nonzero cluster UUID in hyphenated 36-character form.
+// Hexadecimal digits may be upper or lower case.
 func ParseFSID(s string) (FSID, error) {
 	id, err := parseFSID(s)
 	if err == nil && id == (FSID{}) {
@@ -47,7 +48,8 @@ func (f FSID) String() string {
 // MarshalText is the canonical form, also for the zero FSID.
 func (f FSID) MarshalText() ([]byte, error) { return []byte(f.String()), nil }
 
-// UnmarshalText accepts the canonical form, including the zero FSID.
+// UnmarshalText accepts the same case-insensitive UUID syntax as ParseFSID
+// and also accepts the zero FSID. Invalid input leaves the receiver unchanged.
 func (f *FSID) UnmarshalText(text []byte) error {
 	id, err := parseFSID(string(text))
 	if err != nil {

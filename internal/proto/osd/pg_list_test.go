@@ -3,10 +3,14 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"errors"
+	"io"
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -27,6 +31,16 @@ func pgListTestPage() []byte {
 	return e.Data
 }
 
+// The outer length is checked against the configured byte limit before
+// the decoder attempts to read the complete body.
+func truncatedEnvelopeCause(cut, size int) error {
+	const header = 6
+	if cut == 0 || cut >= 2 && cut < 4 || cut >= header && cut < size-header {
+		return wire.ErrLimit
+	}
+	return io.ErrUnexpectedEOF
+}
+
 func TestPGListBoundsAndMalformedCursor(t *testing.T) {
 	r := pgListNativeRequest()
 	if _, err := EncodePGListRequest(r, oracleFeatures, 1024); err != nil {
@@ -38,28 +52,36 @@ func TestPGListBoundsAndMalformedCursor(t *testing.T) {
 	} {
 		bad := r
 		edit(&bad)
-		if _, err := EncodePGListRequest(bad, oracleFeatures, 1024); err == nil {
-			t.Fatal("accepted invalid PG list", bad)
+		want := ErrRequest
+		if len(bad.Cursor) != 0 {
+			want = io.ErrUnexpectedEOF
+		}
+		if _, err := EncodePGListRequest(bad, oracleFeatures, 1024); !errors.Is(err, want) {
+			t.Fatalf("bad request %+v: got %v, want %v", bad, err, want)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLS}}, 1024); err == nil {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLS}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("object request admitted PG opcode without PGOP")
 	}
 	cursor := initialPGCursor()
 	for n := 0; n < len(cursor); n++ {
-		if _, err := DecodePGCursor(cursor[:n]); err == nil {
-			t.Fatal("truncated cursor admitted", n)
+		if _, err := DecodePGCursor(cursor[:n]); !errors.Is(err, truncatedEnvelopeCause(n, len(cursor))) {
+			t.Fatalf("cursor prefix %d: %v, want %v", n, err, truncatedEnvelopeCause(n, len(cursor)))
 		}
 	}
 	max := bytes.Clone(cursor)
-	max[26] = 2 // max byte follows key/oid/snap/hash.
-	if _, err := DecodePGCursor(max); err == nil {
+	const (
+		cursorSnap = 6 + 4 + 4          // structure header and two empty strings
+		cursorMax  = cursorSnap + 8 + 4 // snap and hash
+	)
+	max[cursorMax] = 2
+	if _, err := DecodePGCursor(max); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal("nonboolean max admitted")
 	}
 	max = bytes.Clone(cursor)
-	max[26] = 1
-	max[14] = 1
-	if _, err := DecodePGCursor(max); err == nil {
+	max[cursorMax] = 1
+	max[cursorSnap] = 1
+	if _, err := DecodePGCursor(max); !errors.Is(err, ErrRequest) {
 		t.Fatal("noncanonical max admitted")
 	}
 	c, err := DecodePGCursor(cursor)
@@ -75,16 +97,20 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 		t.Fatal(page, err)
 	}
 	for n := 0; n < len(data); n++ {
-		if _, err := DecodePGList(data[:n], 2); err == nil {
-			t.Fatal("truncated page admitted", n)
+		if _, err := DecodePGList(data[:n], 2); !errors.Is(err, truncatedEnvelopeCause(n, len(data))) {
+			t.Fatalf("page prefix %d: %v, want %v", n, err, truncatedEnvelopeCause(n, len(data)))
 		}
 	}
-	for _, bad := range [][]byte{append(bytes.Clone(data), 0), func() []byte { v := bytes.Clone(data); binary.LittleEndian.PutUint32(v[45:], ^uint32(0)); return v }()} {
-		if _, err := DecodePGList(bad, 2); err == nil {
-			t.Fatal("malformed page admitted")
-		}
+	if _, err := DecodePGList(append(bytes.Clone(data), 0), 2); err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatal("PG list trailing byte", err)
 	}
-	if _, err := DecodePGList(data, 1); err == nil {
+	badCount := bytes.Clone(data)
+	const pageHeader = 6
+	binary.LittleEndian.PutUint32(badCount[pageHeader+len(initialPGCursor()):], ^uint32(0))
+	if _, err := DecodePGList(badCount, 2); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("PG list entry count", err)
+	}
+	if got, err := DecodePGList(data, 1); !errors.Is(err, wire.ErrLimit) || !reflect.DeepEqual(got, PGListPage{}) {
 		t.Fatal("server exceeded requested count")
 	}
 	r := pgListNativeRequest()
@@ -92,15 +118,44 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 	if err := ValidatePGListReply(r, reply, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, edit := range []func(*Reply){func(r *Reply) { r.Result = 2 }, func(r *Reply) { r.Object = "x" }, func(r *Reply) { r.PG.Seed++ }, func(r *Reply) { r.RetryAttempt = 1 }, func(r *Reply) { r.Operations[0].Flags = 1 }, func(r *Reply) { r.Operations[0].Length |= 1 << 32 }, func(r *Reply) { r.Operations[0].TruncateSize = 1 }, func(r *Reply) { r.Operations[0].Result = 1 }, func(r *Reply) { r.Operations[0].PayloadLength-- }} {
-		bad := reply
-		bad.Operations = append([]OperationResult(nil), reply.Operations...)
-		edit(&bad)
-		if err := ValidatePGListReply(r, bad, false); err == nil {
-			t.Fatal("invalid reply admitted", bad)
-		}
+	for _, tc := range []struct {
+		name, reason string
+		edit         func(*Reply)
+	}{
+		{"result", "completion result", func(r *Reply) { r.Result = 2 }},
+		{"object", "identity", func(r *Reply) { r.Object = "x" }},
+		{"seed", "identity", func(r *Reply) { r.PG.Seed++ }},
+		{"retry", "identity", func(r *Reply) { r.RetryAttempt = 1 }},
+		{"count", "identity", func(r *Reply) { r.Operations = nil }},
+		{"opcode", "union", func(r *Reply) { r.Operations[0].Code = ceph.OSDOpRead }},
+		{"flags", "union", func(r *Reply) { r.Operations[0].Flags = 1 }},
+		{"offset", "union", func(r *Reply) { r.Operations[0].Offset++ }},
+		{"epoch", "union", func(r *Reply) { r.Operations[0].Length |= 1 << 32 }},
+		{"truncate size", "union", func(r *Reply) { r.Operations[0].TruncateSize = 1 }},
+		{"truncate sequence", "union", func(r *Reply) { r.Operations[0].TruncateSequence = 1 }},
+		{"op result", "completion result", func(r *Reply) { r.Operations[0].Result = 1 }},
+		{"payload", "union", func(r *Reply) { r.Operations[0].PayloadLength-- }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := reply
+			bad.Operations = append([]OperationResult(nil), reply.Operations...)
+			tc.edit(&bad)
+			if err := ValidatePGListReply(r, bad, false); err == nil || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatal(err)
+			}
+		})
 	}
-	if err := ValidatePGListReply(r, reply, true); err == nil {
+	other := r
+	other.Namespace = "other"
+	if err := ValidatePGListReply(other, reply, false); err == nil || !strings.Contains(err.Error(), "namespace") {
+		t.Fatal(err)
+	}
+	small := r
+	small.MaxOutputBytes = uint32(len(data) - 1)
+	if err := ValidatePGListReply(small, reply, false); err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatal(err)
+	}
+	if err := ValidatePGListReply(r, reply, true); err == nil || !strings.Contains(err.Error(), "failed OSD PG listing has output") {
 		t.Fatal("redirect returned inventory")
 	}
 }
@@ -112,7 +167,7 @@ func TestPGListRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	native := xattrNativeMessage(t, "pg-list-native-request-v6-list")
+	native := nativeV6Message(t, "pg-list-native-request-v6-list")
 	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 		t.Fatal("native PGOP request differs")
 	}
@@ -130,7 +185,7 @@ func TestDecodeFreshNativePGListReplies(t *testing.T) {
 		n    int
 	}{{"populated", 0, 2}, {"empty-end", 1, 0}, {"einval", -22, 0}, {"eacces", -13, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, "pg-list-native-reply-v6-"+tc.name)
+			m := nativeV6Message(t, "pg-list-native-reply-v6-"+tc.name)
 			reply, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

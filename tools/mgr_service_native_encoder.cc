@@ -2,6 +2,7 @@
 // and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Each producer is fresh; each decoder is a different object.
+#include "native_bytes.h"
 #include "messages/MMgrOpen.h"
 #include "messages/MMgrUpdate.h"
 #include "messages/MMgrReport.h"
@@ -25,12 +26,7 @@ const Map task{{"task", "x"}};
 void require(bool condition, const char* reason) {
   if (!condition) throw std::runtime_error(reason);
 }
-std::string hex(const std::string& input) {
-  const char* digits = "0123456789abcdef";
-  std::string out;
-  for (unsigned char b : input) { out += digits[b >> 4]; out += digits[b & 15]; }
-  return out;
-}
+using native_vector::hex;
 std::string json_map(const Map& input) {
   std::string out = "{";
   for (const auto& [key, value] : input) {
@@ -44,11 +40,6 @@ std::string json_optional(const boost::optional<Map>& input) {
 }
 std::string identity(const std::string& service, const std::string& daemon) {
   return "\"service_hex\":\"" + hex(service) + "\",\"daemon_hex\":\"" + hex(daemon) + "\"";
-}
-void write(const std::filesystem::path& path, const std::string& value) {
-  std::ofstream out(path, std::ios::binary);
-  out.exceptions(std::ios::failbit | std::ios::badbit);
-  out.write(value.data(), value.size());
 }
 
 template<class T, class Verify>
@@ -69,18 +60,18 @@ void emit(const std::filesystem::path& root, const std::string& name,
   h2.compat_version = h.compat_version; h2.reserved = h.reserved;
   auto frame = ceph::msgr::v2::MessageFrame::Encode(
       h2, message->get_payload(), message->get_middle(), message->get_data());
-  write(root / (name + ".header.bin"),
+  native_vector::write_segment(root / (name + ".header.bin"),
         std::string(reinterpret_cast<const char*>(&frame.header()), sizeof(frame.header())));
-  write(root / (name + ".front.bin"), message->get_payload().to_str());
-  write(root / (name + ".middle.bin"), message->get_middle().to_str());
-  write(root / (name + ".data.bin"), message->get_data().to_str());
+  native_vector::write_segment(root / (name + ".front.bin"), message->get_payload().to_str());
+  native_vector::write_segment(root / (name + ".middle.bin"), message->get_middle().to_str());
+  native_vector::write_segment(root / (name + ".data.bin"), message->get_data().to_str());
   auto decoded = ceph::make_message<T>();
   decoded->set_header(h);
   ceph::buffer::list copy(message->get_payload());
   decoded->set_payload(copy);
   decoded->decode_payload();
   const auto fields = verify(*decoded);
-  write(root / (name + ".decoded.json"), "{" + fields + "}\n");
+  native_vector::write_segment(root / (name + ".decoded.json"), "{" + fields + "}\n");
   std::cout << name << " type=" << uint16_t(h.type) << " v=" << unsigned(h.version)
             << " compat=" << unsigned(h.compat_version) << " front=" << uint32_t(h.front_len) << "\n";
 }

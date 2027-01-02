@@ -2,9 +2,10 @@ package osd
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 func TestTruncateFieldAdmission(t *testing.T) {

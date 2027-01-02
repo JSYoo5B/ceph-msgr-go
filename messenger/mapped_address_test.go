@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
@@ -56,7 +58,7 @@ func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
 			select {
 			case err := <-finished:
 				if err != nil {
-					t.Logf("worker exited with %v", err)
+					peertest.Check(t, err)
 				}
 			case <-ctx.Done():
 				t.Fatal("handshake peer did not stop", ctx.Err())

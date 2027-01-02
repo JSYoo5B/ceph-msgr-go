@@ -452,7 +452,7 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 	sleep := func() error {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("%s: last PG %s epoch %d down %v ops %d: %w", action, r.PGID, r.Epoch, r.Down, len(r.Ops), ctx.Err())
 		case <-time.After(ops.pause):
 			return nil
 		}
@@ -481,6 +481,7 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 		r.OSD, r.Ops = wait.osd, got
 		return nil
 	}
+	var lastQuery error
 	switch action {
 	case "observe-placed", "observe-settled":
 		if err := look(); err != nil {
@@ -519,16 +520,22 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 			}
 			if p := r.Objects[0]; slices.Contains(r.Down, wait.osd) && p.ActingPrimary >= 0 && p.ActingPrimary != wait.osd {
 				q, err := ops.query(ctx, r.PGID)
+				if err != nil {
+					lastQuery = err
+				} else {
+					r.Query = &q
+					lastQuery = nil
+				}
 				if err == nil && strings.HasPrefix(q.State, "active") && slices.Equal(q.Acting, p.Acting) && !slices.Contains(q.Acting, wait.osd) {
 					r.Query, r.Settled = &q, true
 					return r, nil
 				}
 			}
 			if !time.Now().Before(deadline) {
-				return r, nil
+				return r, lastQuery
 			}
 			if err := sleep(); err != nil {
-				return r, err
+				return r, errors.Join(err, lastQuery)
 			}
 		}
 	case "observe-primary-back":
@@ -543,16 +550,22 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 			}
 			if p := r.Objects[0]; !slices.Contains(r.Down, wait.osd) && slices.Equal(p.Acting, wait.acting) && slices.Equal(p.Up, wait.acting) {
 				q, err := ops.query(ctx, r.PGID)
+				if err != nil {
+					lastQuery = err
+				} else {
+					r.Query = &q
+					lastQuery = nil
+				}
 				if err == nil && q.State == "active+clean" && slices.Equal(q.Acting, wait.acting) && slices.Equal(q.Up, wait.acting) {
 					r.Query, r.Settled = &q, true
 					return r, nil
 				}
 			}
 			if !time.Now().Before(deadline) {
-				return r, nil
+				return r, lastQuery
 			}
 			if err := sleep(); err != nil {
-				return r, err
+				return r, errors.Join(err, lastQuery)
 			}
 		}
 	default:
@@ -570,21 +583,21 @@ func (c *fixtureCluster) rbdJournalHeldOps() rbdJournalHeldOps {
 	return rbdJournalHeldOps{
 		place: c.rbdJournalPrimaryOps().place,
 		query: func(ctx context.Context, pgid string) (rbdJournalPGQuery, error) {
-			data, err := c.cluster.Ceph(ctx, "pg", pgid, "query", "--format", "json")
+			data, err := c.cephCommand(ctx, "pg", pgid, "query", "--format", "json")
 			if err != nil {
 				return rbdJournalPGQuery{}, err
 			}
 			return decodeRBDJournalPGQuery(pgid, data)
 		},
 		inFlight: func(ctx context.Context, osd int) ([]rbdJournalHeldOp, error) {
-			data, err := c.cluster.Ceph(ctx, "tell", "osd."+strconv.Itoa(osd), "dump_ops_in_flight")
+			data, err := c.cephCommand(ctx, "tell", "osd."+strconv.Itoa(osd), "dump_ops_in_flight")
 			if err != nil {
 				return nil, err
 			}
 			return decodeRBDJournalHeldOps(osd, data)
 		},
 		down: func(ctx context.Context) (uint32, []int, error) {
-			data, err := c.cluster.Ceph(ctx, "osd", "dump", "--format", "json")
+			data, err := c.cephCommand(ctx, "osd", "dump", "--format", "json")
 			var dump struct {
 				FSID  string `json:"fsid"`
 				Epoch uint32 `json:"epoch"`

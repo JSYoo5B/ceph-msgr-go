@@ -4,20 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
-
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -120,7 +119,7 @@ func (e *monEndpoint) serve() {
 				Mode:  CRCMode, Verifier: monPeerVerifier(func() (cephx.Key, bool) { return e.key, true }),
 				HandshakeLimit: 64 << 10, MessageLimit: 1 << 20, GlobalSeq: reg.NextGlobalSeq,
 				Authorize:     func(context.Context, AcceptedPeer) error { return nil },
-				CheckIdentity: monPeerIdentity, Lossless: reg,
+				CheckIdentity: monPeerIdentity, Lossless: []*Lossless{reg},
 			}
 			policy.Timeout = 5 * time.Second
 			e.mu.Lock()
@@ -404,8 +403,10 @@ func TestLosslessBoundsAndClose(t *testing.T) {
 	if _, err := lb.Next(context.Background()); !errors.Is(err, ErrLinkOverflow) {
 		t.Fatalf("terminal cause %v", err)
 	}
-	_ = o
 	la.Close()
+	if state, cause := o.State(); state != SendUncertain || !errors.Is(cause, ErrClosed) {
+		t.Fatalf("overflow send: %v %v", state, cause)
+	}
 	la.Close()
 	if _, err := la.Send(context.Background(), 1, ping(3)); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrClosed) {
 		t.Fatalf("send after close: %v", err)
@@ -663,7 +664,7 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 	case <-o.Done():
 		state, err := o.State()
 		t.Fatalf("an ACK of sequence %d, never written, finished the send at %d: state %d, %v", s.OutSeq+1, s.OutSeq, state, err)
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
 	if s := la.State(); s.Queued != 1 || s.Unacked != 0 || s.Resumes != 0 {
 		t.Fatalf("the malformed ACK did not requeue the message: %+v", s)

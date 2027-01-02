@@ -3,10 +3,11 @@ package control
 import (
 	"context"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
 )
 
 func TestClosedClientRejectsCommandsBeforeValidation(t *testing.T) {

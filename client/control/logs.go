@@ -10,7 +10,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -280,7 +279,7 @@ func (c *Client) handleLog(source *messenger.Session, m message.Message) error {
 	} else if s.hasVersion && decoded.Version <= s.lastVersion {
 		c.core.Mu.Unlock()
 		return nil
-	} else if len(s.queue) == 64 || bytes > s.limit-s.bufferedBytes {
+	} else if len(s.queue) == client.MaxQueueItems || bytes > s.limit-s.bufferedBytes {
 		err = ErrWatchOverflow
 	}
 	if err != nil {

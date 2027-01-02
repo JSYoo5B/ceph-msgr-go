@@ -11,14 +11,14 @@ import hashlib
 import json
 import pathlib
 import struct
-
 import native_builder as sdk
+from native_features import FEATURES
+from native_builder import HEADER, exact
+
 
 TARGET = "osd_tier_op_native_encoder"
 # Default implemented features. The tier operations target a pool that is not
 # a cache tier, so the OSD_CACHEPOOL capability (bit 35) is absent.
-from native_features import FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("promote", "flush", "evict")
 ONDISK, WRITE, READ, RETURNVEC = 0x4, 0x20, 0x10, 0x4000000
 IGNORE_CACHE, SKIPRWLOCKS, IGNORE_OVERLAY = 0x8000, 0x10000, 0x20000
@@ -39,17 +39,6 @@ def expected_operations(shape):
     code = MODEL[shape][0]
     return [dict(code=code, flags=0, offset=0, length=0, payload_len=0,
                  union_hex=bytes(28).hex(), indata_hex="", outdata_hex="", result=0)]
-
-
-def exact(got, want):
-    # bool is an int subclass: preserve JSON type as part of the proof contract.
-    if type(got) is not type(want):
-        return False
-    if isinstance(want, dict):
-        return got.keys() == want.keys() and all(exact(got[k], v) for k, v in want.items())
-    if isinstance(want, list):
-        return len(got) == len(want) and all(exact(a, b) for a, b in zip(got, want))
-    return got == want
 
 
 def collect(output):

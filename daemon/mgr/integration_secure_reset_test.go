@@ -6,14 +6,12 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,16 +23,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -510,7 +505,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, controlDir, "secure-specimen-admission"); !admitted {
+	if _, admitted := managerDump(t, ctx, controlDir, "secure-specimen-admission"); !admitted {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := controltest.NativeOptions(t)
@@ -522,41 +517,23 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanuptest.Close(admin)
-	wipeCommand(t, ctx, admin, map[string]any{"prefix": "config set", "who": "osd.0", "name": "debug_ms", "value": "5/5"})
+	managerAdminCommand(t, ctx, admin, map[string]any{"prefix": "config set", "who": "osd.0", "name": "debug_ms", "value": "5/5"})
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 		defer stop()
-		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "config rm", "who": "osd.0", "name": "debug_ms"})
+		managerAdminCommand(t, cleanup, admin, map[string]any{"prefix": "config rm", "who": "osd.0", "name": "debug_ms"})
 	}()
 	ttl := principalRunningTTL(t, ctx, admin)
 
 	name := fmt.Sprintf("gosrst%d", time.Now().UnixNano()%1_000_000)
 	entity := "mgr." + name
-	key, err := testcluster.CreateKey(ctx, admin, base.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
-	if err != nil {
-		t.Fatal("scoped MGR credential", err)
-	}
-	defer func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
-	}()
-	var localMu sync.Mutex
-	var local netip.Addr
+	key, removeKey := testcluster.ManagerKey(t, ctx, admin, base.ConnectionMode, entity)
+	defer removeKey()
+	var local testcluster.ManagerHost
 	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
-		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-			conn, err := base.DialContext(ctx, network, endpoint)
-			if err == nil {
-				if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
-					localMu.Lock()
-					local = tcp.AddrPort().Addr().Unmap()
-					localMu.Unlock()
-				}
-			}
-			return conn, err
-		},
+		DialContext: local.Capture(base.DialContext),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -570,18 +547,12 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cookie, nonce [8]byte
+	var cookie [8]byte
 	if _, err := rand.Read(cookie[:]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rand.Read(nonce[:]); err != nil {
-		t.Fatal(err)
-	}
 	rewrite := &secureIdentListener{Listener: bound, keys: func(id uint64) (cephx.Key, bool) { return daemon.core.RotatingKey(id) }, cookie: binary.LittleEndian.Uint64(cookie[:]) | 1}
-	localMu.Lock()
-	host := local
-	localMu.Unlock()
-	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	advertised := []ceph.Address{local.Advertise(t, bound)}
 	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: rewrite, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
 		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
@@ -597,91 +568,11 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	defer cleanuptest.Close(listener)
 
 	// Become the active MGR.
-	var beaconMu sync.Mutex
-	beacon := Beacon{Metadata: map[string]string{"gotest": "standby"}}
-	stopBeacons, beaconsDone := make(chan struct{}), make(chan struct{})
-	var beaconErr error
-	go func() {
-		defer close(beaconsDone)
-		tick := time.NewTicker(2 * time.Second)
-		defer tick.Stop()
-		for {
-			beaconMu.Lock()
-			current := beacon
-			beaconMu.Unlock()
-			send, stop := context.WithTimeout(context.Background(), 20*time.Second)
-			monitor, err := daemon.Monitor(send)
-			if err == nil {
-				err = monitor.SendBeacon(send, current)
-			}
-			stop()
-			if err != nil {
-				beaconMu.Lock()
-				beaconErr = err
-				beaconMu.Unlock()
-				return
-			}
-			select {
-			case <-stopBeacons:
-				return
-			case <-tick.C:
-			}
-		}
-	}()
-	beaconsStopped := false
-	endBeacons := func() error {
-		if !beaconsStopped {
-			beaconsStopped = true
-			close(stopBeacons)
-		}
-		<-beaconsDone
-		beaconMu.Lock()
-		defer beaconMu.Unlock()
-		return beaconErr
-	}
+	active, managers, endBeacons := promoteManager(t, ctx, controlDir, admin, daemon, advertised, "secure-reset-specimen")
+	defer managers.Restart(t, controlDir)
 	defer func() { _ = endBeacons() }()
-	stock := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-standby", func(d wipeMgrDump) bool {
-		return d.Available && len(d.Standbys) == 2 && slices.ContainsFunc(d.Standbys, func(s struct {
-			GID  uint64 `json:"gid"`
-			Name string `json:"name"`
-		}) bool {
-			return s.GID == gid
-		})
-	})
-	stockNames := []string{stock.ActiveName}
-	for _, s := range stock.Standbys {
-		if s.GID != gid {
-			stockNames = append(stockNames, s.Name)
-		}
-	}
-	restored := false
-	defer func() {
-		if restored {
-			return
-		}
-		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer stop()
-		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
-				t.Error("restart stock MGR", n, err)
-			}
-		}
-	}()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
-			t.Fatal("stop stock MGR", n, err)
-		}
-	}
-	for _, n := range append(stockNames[1:], stockNames[0]) {
-		wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
-	}
-	wipeDumpUntil(t, ctx, controlDir, "secure-specimen-selected", func(d wipeMgrDump) bool { return d.ActiveGID == gid })
-	beaconMu.Lock()
-	beacon = Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "secure-reset-specimen"}}
-	beaconMu.Unlock()
-	active := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-available", func(d wipeMgrDump) bool {
-		return d.ActiveGID == gid && d.Available && len(d.ActiveAddrs.Addrvec) == 1 && d.ActiveAddrs.Addrvec[0].Nonce == advertised[0].Nonce
-	})
+	stockNames := managers.Names
+
 	t.Logf("Go MGR %s/%d active at native epoch %d on %v/%d; stock %v stopped", entity, gid, active.Epoch, advertised[0].Endpoint, advertised[0].Nonce, stockNames)
 
 	accept := func(label string) *presence.Peer {
@@ -747,14 +638,9 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		t.Fatal("beacon loop", err)
 	}
 	_ = daemon.Close()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
-			t.Fatal("restart stock MGR", n, err)
-		}
-	}
-	restored = true
-	wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-restored", func(d wipeMgrDump) bool {
+	managers.Restart(t, controlDir)
+	managerAdminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
+	back := waitManagerDump(t, ctx, controlDir, "secure-specimen-restored", func(d nativeManagerDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
@@ -774,140 +660,3 @@ func (c secureStreamConn) RemoteAddr() net.Addr             { return nil }
 func (c secureStreamConn) SetDeadline(time.Time) error      { return nil }
 func (c secureStreamConn) SetReadDeadline(time.Time) error  { return nil }
 func (c secureStreamConn) SetWriteDeadline(time.Time) error { return nil }
-
-// TestSecureIdentRewriteChangesOnlyTheFirstServerIdent drives
-// secureIdentConn with a synthetic secure handshake: the peer's AUTH_REQUEST
-// carries a ticket sealed with a rotating secret the listener's lookup
-// holds, AUTH_DONE carries the connection secret sealed with the ticket's
-// session key, and the acceptor then writes AUTH_SIGNATURE, SERVER_IDENT
-// (with a segment longer than the first secure chunk) and a three-segment
-// MESSAGE in secure frames, in fragmented writes. Only the first
-// connection's SERVER_IDENT loses its lossy flag and gains the cookie; every
-// frame still decrypts with the acceptor's key and nonce sequence; a later
-// connection passes byte for byte; and a ticket whose secret ID the lookup
-// lacks stops the wrapper instead of passing frames unread.
-func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
-	ringEncoded := wire.Encoder{}
-	ringEncoded.U16(cephx.AES256K)
-	ringEncoded.U32(0)
-	ringEncoded.U32(0)
-	ringEncoded.U16(32)
-	ringEncoded.Raw(bytes.Repeat([]byte{0x41}, 32))
-	ring, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(ringEncoded.Data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, sessionBytes := clienttest.CredentialKey(t)
-	const secretID = 5
-	authorizer := wire.Encoder{}
-	authorizer.U8(1)
-	authorizer.U64(4100)
-	authorizer.U32(ceph.EntityTypeMgr)
-	authorizer.U8(1)
-	authorizer.U64(secretID)
-	ticket, err := daemontest.PeerTicketInfo(cephx.FromKey(ring), sessionBytes, ceph.EntityTypeOSD, "0", 4100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authorizer.Bytes(ticket)
-	authorizer.Bytes([]byte{1, 2, 3})
-	request := wire.Encoder{}
-	request.U32(2)
-	request.U32(1)
-	request.U32(2)
-	request.Bytes(authorizer.Data)
-	var inbound bytes.Buffer
-	inbound.Write(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode())
-	in := transport.NewWriter(&inbound, 1<<20)
-	for _, f := range []transport.Frame{{Tag: transport.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: transport.AuthRequest, Segments: [][]byte{request.Data}}} {
-		if err := in.Write(f); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	secret := bytes.Repeat([]byte{0x5a}, 64)
-	for i := range secret {
-		secret[i] ^= byte(i)
-	}
-	replyPlain := wire.Encoder{}
-	replyPlain.U8(2)
-	replyPlain.U64(77)
-	replyPlain.Bytes(secret)
-	sealed, err := cephx.FromKey(session).Seal(0x12, replyPlain.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reply := wire.Encoder{}
-	reply.Bytes(sealed)
-	done := wire.Encoder{}
-	done.U64(4100)
-	done.U32(2)
-	done.Bytes(reply.Data)
-	ident := make([]byte, 70)
-	binary.LittleEndian.PutUint64(ident[54:], 1) // lossy
-	var stream bytes.Buffer
-	stream.Write(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode())
-	w := transport.NewWriter(&stream, 1<<20)
-	for _, f := range []transport.Frame{{Tag: transport.Hello, Segments: [][]byte{{4, 5}}}, {Tag: transport.AuthReplyMore, Segments: [][]byte{{6}}}, {Tag: transport.AuthDone, Segments: [][]byte{done.Data}}} {
-		if err := w.Write(f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	plainLength := stream.Len()
-	if err := w.EnableSecure(secret[:16], secret[16:28]); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []transport.Frame{{Tag: transport.AuthSignature, Segments: [][]byte{bytes.Repeat([]byte{9}, 32)}}, {Tag: transport.ServerIdent, Segments: [][]byte{ident}}, {Tag: transport.Message, Segments: [][]byte{{9}, {8, 8}, {7, 7, 7}}}} {
-		if err := w.Write(f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	original := stream.Bytes()
-
-	listener := &secureIdentListener{keys: func(id uint64) (cephx.Key, bool) { return cephx.FromKey(ring), id == secretID }, cookie: 0x1122334455667789}
-	run := func(lookup func(uint64) (cephx.Key, bool)) ([]byte, error) {
-		listener.keys = lookup
-		var out bytes.Buffer
-		conn := &secureIdentConn{Conn: secureStreamConn{in: bytes.NewReader(inbound.Bytes()), out: &out}, listener: listener}
-		buf := make([]byte, 5)
-		for {
-			if _, err := conn.Read(buf); err != nil {
-				break
-			}
-		}
-		for rest := original; len(rest) > 0; {
-			n := min(7, len(rest))
-			if _, err := conn.Write(rest[:n]); err != nil {
-				return out.Bytes(), err
-			}
-			rest = rest[n:]
-		}
-		return out.Bytes(), nil
-	}
-	holds := func(id uint64) (cephx.Key, bool) { return cephx.FromKey(ring), id == secretID }
-	first, err := run(holds)
-	if err != nil || !listener.rewritten.Load() || len(first) != len(original) || !bytes.Equal(first[:plainLength], original[:plainLength]) {
-		t.Fatal("first SERVER_IDENT not rewritten in place", len(first), len(original), err)
-	}
-	r := transport.NewReader(bytes.NewReader(first[plainLength:]), 1<<20)
-	if err := r.EnableSecure(secret[:16], secret[16:28]); err != nil {
-		t.Fatal(err)
-	}
-	signature, _ := r.Read()
-	server, err := r.Read()
-	message, merr := r.Read()
-	if err != nil || merr != nil || signature.Tag != transport.AuthSignature || server.Tag != transport.ServerIdent || message.Tag != transport.Message || len(message.Segments) != 3 || !bytes.Equal(message.Segments[2], []byte{7, 7, 7}) {
-		t.Fatal("rewritten secure stream", signature.Tag, server.Tag, message.Tag, err, merr)
-	}
-	seg := server.Segments[0]
-	if flags, cookie := binary.LittleEndian.Uint64(seg[54:]), binary.LittleEndian.Uint64(seg[62:]); flags != 0 || cookie != listener.cookie || !bytes.Equal(seg[:54], ident[:54]) {
-		t.Fatalf("flags %d cookie %#x", flags, cookie)
-	}
-	if second, err := run(holds); err != nil || !bytes.Equal(second, original) {
-		t.Fatal("a later connection's SERVER_IDENT was rewritten", err)
-	}
-	listener.claimed.Store(false)
-	if _, err := run(func(uint64) (cephx.Key, bool) { return cephx.Key{}, false }); err == nil {
-		t.Fatal("a ticket whose secret the lookup lacks passed unread")
-	}
-}

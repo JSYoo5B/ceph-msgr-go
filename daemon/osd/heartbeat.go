@@ -3,7 +3,6 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"net"
 	"net/netip"
 	"slices"
@@ -14,10 +13,10 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -176,11 +175,11 @@ func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, pe
 		return nil, errors.New("ceph: a heartbeat client needs 1 to 16 presented addresses")
 	}
 	for _, a := range self {
-		if (a.Type != 1 && a.Type != 2) || !a.Endpoint.IsValid() {
+		if (a.Type != ceph.AddressLegacy && a.Type != ceph.AddressMsgr2) || !a.Endpoint.IsValid() {
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}
-	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures, Compression: o.role.compression}
+	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures | o.role.osdCrush, Required: messenger.RequiredFeatures, Compression: o.role.compression}
 	p, err := o.dialPeer(ctx, address, peerID, identity)
 	if err != nil {
 		return nil, err
@@ -268,7 +267,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
 	l := &HeartbeatListener{options: options}
 	a := osdListener[*HeartbeatSession, HeartbeatIdentity]{
-		what: "heartbeat", peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
+		what: "heartbeat", peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures | o.role.osdCrush, Required: messenger.RequiredFeatures}},
 		identify: l.identity, authorize: options.Authorize,
 		publish: func(p *osdPeer, id HeartbeatIdentity) *HeartbeatSession {
 			return &HeartbeatSession{peer: p, identity: id}

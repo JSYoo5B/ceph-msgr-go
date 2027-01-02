@@ -183,7 +183,7 @@ func (c *fixtureCluster) controlMDSRolePeer(ctx context.Context, out string, fie
 	var err error
 	switch action {
 	case "max-mds":
-		_, err = c.cluster.Ceph(call, "fs", "set", mgrPeerMDSFilesystem, "max_mds", argument)
+		_, err = c.cephCommand(call, "fs", "set", mgrPeerMDSFilesystem, "max_mds", argument)
 	case "services":
 		for _, setting := range [][2]string{{"debug_mds", "20"}, {"debug_mds_balancer", "25"}, {"mds_bal_interval", "3"}} {
 			if _, err = mdsRolePeerAdminSocket(call, s, "config", "set", setting[0], setting[1]); err != nil {
@@ -191,12 +191,12 @@ func (c *fixtureCluster) controlMDSRolePeer(ctx context.Context, out string, fie
 			}
 		}
 		if err == nil {
-			_, err = c.cluster.Ceph(call, "fs", "set", mgrPeerMDSFilesystem, "balance_automate", "true")
+			_, err = c.cephCommand(call, "fs", "set", mgrPeerMDSFilesystem, "balance_automate", "true")
 		}
 	case "trace-reset":
 		_, err = mdsRolePeerAdminSocket(call, s, "config", "set", "debug_ms", "1")
 	case "fs-fail":
-		_, err = c.cluster.Ceph(call, "fs", "fail", mgrPeerMDSFilesystem)
+		_, err = c.cephCommand(call, "fs", "fail", mgrPeerMDSFilesystem)
 	case "pin", "mkdir":
 		r.Pin, err = c.mdsRolePeerPin(call, action, argument)
 	case "export":
@@ -242,7 +242,7 @@ func (c *fixtureCluster) mdsRolePeerPin(ctx context.Context, action, name string
 
 // mdsRolePeerAdminSocket runs one admin socket command of the owned
 // filesystem's stock MDS in its container and returns its bounded JSON
-// output (null for a command that prints nothing JSON).
+// output. Only a silent config set may omit its result.
 func mdsRolePeerAdminSocket(ctx context.Context, s *mgrPeerMDSScope, command ...string) (json.RawMessage, error) {
 	mds := s.fs.MDSs()[0]
 	code, stream, err := mds.Exec(ctx, append([]string{"ceph", "daemon", "mds." + mds.DaemonName}, command...), tcexec.Multiplexed())
@@ -255,10 +255,13 @@ func mdsRolePeerAdminSocket(ctx context.Context, s *mgrPeerMDSScope, command ...
 	}
 	data = bytes.TrimSpace(data)
 	if code != 0 || len(data) > mdsRoleJSONLimit {
-		return nil, fmt.Errorf("mds.%s admin socket %v exited %d with %d bytes", mds.DaemonName, command, code, len(data))
+		return nil, fmt.Errorf("mds.%s admin socket %v exited %d with %d bytes: %.256q", mds.DaemonName, command, code, len(data), data)
+	}
+	if len(data) == 0 && len(command) >= 2 && command[0] == "config" && command[1] == "set" {
+		return json.RawMessage("null"), nil
 	}
 	if !json.Valid(data) {
-		return json.RawMessage("null"), nil
+		return nil, fmt.Errorf("mds.%s admin socket %v returned invalid JSON: %.256q", mds.DaemonName, command, data)
 	}
 	return data, nil
 }

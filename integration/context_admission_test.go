@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // A context may inspect the client while checking its own lifetime. Snapshot
@@ -82,7 +83,7 @@ func TestCephContextAdmissionIntegration(t *testing.T) {
 					if tc.name == "server-error" {
 						var server *ceph.CommandError
 						var unknown *messenger.OutcomeUnknownError
-						if !errors.As(err, &server) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" || errors.As(err, &unknown) {
+						if !errors.As(err, &server) || result.Code != -cephEINVAL || server.Code != result.Code || server.Message != result.Message || result.Message == "" || errors.As(err, &unknown) {
 							t.Fatal("reentrant context lost the server rejection", result.Code, err)
 						}
 					} else {

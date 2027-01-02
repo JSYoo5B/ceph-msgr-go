@@ -6,11 +6,9 @@ line as internal/proto/command/testdata/mgr-osd-native-provenance.json.
 import argparse
 import json
 from pathlib import Path
-import struct
+from native_builder import COMMIT, HEADER, build_role, digest
 
-from native_builder import COMMIT, build_role, digest
 
-HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = {"request1": (1, 97, b""), "request2": (2, 97, b"input"),
           "reply1": (1, 98, b"output"), "reply2": (2, 98, b"")}
 PARTS = ("header", "front", "middle", "data")

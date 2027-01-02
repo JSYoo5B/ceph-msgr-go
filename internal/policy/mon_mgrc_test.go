@@ -3,14 +3,14 @@ package policy
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer runs the
@@ -47,7 +47,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer lossless.Close()
-			policy.Lossless = lossless
+			policy.Lossless = []*messenger.Lossless{lossless}
 		}
 		done := make(chan acceptResult, 1)
 		go func() {

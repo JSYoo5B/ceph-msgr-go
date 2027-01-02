@@ -5,14 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -35,7 +35,7 @@ func osdMessageFixture(t testing.TB, version uint16) message.Message {
 	if version == 4 {
 		name, compat = "v4.front", 3
 	}
-	return message.Message{Type: osdMapMessage, Version: version, CompatVersion: compat, Front: osdMessageBytes(t, name)}
+	return message.Message{Type: ceph.OSDMapMessage, Version: version, CompatVersion: compat, Front: osdMessageBytes(t, name)}
 }
 
 // TestDecodeNativeValidatedOSDMessages decodes testdata/osd-message. The v1
@@ -104,7 +104,7 @@ func TestOSDMessageBoundsAndUnsupportedPayloads(t *testing.T) {
 		{"type", func(m *message.Message) { m.Type = 42 }, message.ErrFrame},
 		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, message.ErrFrame},
 		{"data", func(m *message.Message) { m.Data = []byte{0} }, message.ErrFrame},
-		{"new version", func(m *message.Message) { m.Version = 5 }, wire.ErrVersion},
+		{"new version", func(m *message.Message) { m.Version, m.CompatVersion = 5, 5 }, wire.ErrVersion},
 		{"unsupported branch", func(m *message.Message) { m.Version = 2; m.CompatVersion = 2 }, wire.ErrVersion},
 		{"compat", func(m *message.Message) { m.CompatVersion = 4 }, wire.ErrVersion},
 		{"empty fsid", func(m *message.Message) { clear(m.Front[:16]) }, message.ErrFrame},
@@ -137,7 +137,7 @@ func TestOSDMessageAggregateCountAndOpaqueBlobs(t *testing.T) {
 		e.Bytes([]byte{255}) // Deliberately opaque, not an inner-map codec test.
 	}
 	e.U32(0)
-	m := message.Message{Type: osdMapMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	m := message.Message{Type: ceph.OSDMapMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 	r, err := DecodeOSDMessage(m, wire.DefaultLimit)
 	if err != nil || len(r.IncrementalMaps) != MaxOSDMapBlobs || !bytes.Equal(r.IncrementalMaps[0].Data, []byte{255}) {
 		t.Fatal("opaque blobs or exact count limit", err)
@@ -158,7 +158,7 @@ func FuzzOSDMessage(f *testing.F) {
 		f.Add(m.Front, m.Version, m.CompatVersion)
 	}
 	f.Fuzz(func(t *testing.T, front []byte, version, compat uint16) {
-		r, err := DecodeOSDMessage(message.Message{Type: osdMapMessage, Version: version, CompatVersion: compat, Front: front}, 64*1024)
+		r, err := DecodeOSDMessage(message.Message{Type: ceph.OSDMapMessage, Version: version, CompatVersion: compat, Front: front}, 64*1024)
 		if err != nil {
 			return
 		}

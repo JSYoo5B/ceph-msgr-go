@@ -8,10 +8,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // sendable reports whether the session can carry a client CephFS message.
@@ -23,17 +22,17 @@ func (s *Session) sendable() error {
 	return err
 }
 
-func (s *Session) sendMessage(ctx context.Context, message message.Message) error {
+func (s *Session) sendMessage(ctx context.Context, msg message.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := s.sendable(); err != nil {
 		return err
 	}
-	if uint64(len(message.Front))+uint64(len(message.Middle))+41 > uint64(s.conn.client.options.MaxFrameSize) {
+	if msg.FrameSize() > uint64(s.conn.client.options.MaxFrameSize) {
 		return fmt.Errorf("ceph: MDS message exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	return s.conn.session.SendControl(ctx, message)
+	return s.conn.session.SendControl(ctx, msg)
 }
 
 // SendCaps sends one client MClientCaps (UPDATE, DROP, FLUSH, FLUSHSNAP,
@@ -52,25 +51,30 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 // only a correlated ACK resolves that uncertainty. The library never resends
 // an admitted or refused message on another session by itself.
 //
-// FscryptAuth and FscryptFile need Reef. On a Quincy cluster or MDS SendCaps
+// FscryptAuth and FscryptFile need Reef. Without SERVER_REEF, SendCaps
 // refuses them with ceph.ErrRelease, because that MDS would ignore them. Until
 // the first OPEN arrives it refuses them with ErrSessionNotOpen, also on a
 // session that is closing.
 func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
-	if err := s.checkFscrypt(capsUseFscrypt(caps)); err != nil {
-		return err
-	}
 	s.mu.Lock()
-	extended := s.extendedCaps
+	extended, opened, cause := s.extendedCaps, s.opened, s.err
 	s.mu.Unlock()
+	if capsUseFscrypt(caps) {
+		if !opened {
+			return cmp.Or(cause, ErrSessionNotOpen)
+		}
+		if err := s.conn.checkFscrypt(true); err != nil {
+			return err
+		}
+	}
 	if extended && caps.SubvolumeID == nil {
 		caps.SubvolumeID = new(uint64)
 	}
-	message, err := encodeMDSCaps(caps, flushTID, s.conn.client.options.MaxFrameSize)
+	msg, err := encodeMDSCaps(caps, flushTID, s.conn.client.options.MaxFrameSize)
 	if err != nil {
 		return err
 	}
-	return s.sendMessage(ctx, message)
+	return s.sendMessage(ctx, msg)
 }
 
 // capsUseFscrypt reports whether an MDS without fscrypt fields would lose a part
@@ -79,37 +83,14 @@ func capsUseFscrypt(caps cephmds.Caps) bool {
 	return len(caps.FscryptAuth) != 0 || len(caps.FscryptFile) != 0
 }
 
-// checkFscrypt refuses a message that uses fscrypt fields if the MDS would skip
-// them without an error. The decoders of v17.2.8 stop before them, and its SETATTR
-// ignores the mask bits that select them. The OPEN also identifies an MDS that
-// is not upgraded yet while the MONs already are. Before that OPEN the MDS is
-// unknown, so the fields are refused with ErrSessionNotOpen even if the session
-// could carry the message by the time it is sent.
-func (s *Session) checkFscrypt(used bool) error {
-	if !used {
-		return nil
-	}
-	s.mu.Lock()
-	opened, refused, cause := s.opened, s.noFscrypt, s.err
-	s.mu.Unlock()
-	if !opened {
-		return cmp.Or(cause, ErrSessionNotOpen)
-	}
-	if refused || s.conn.client.owner.Snapshot().Monitor.MinimumRelease < 18 {
-		return fmt.Errorf("%w: CephFS fscrypt fields require Reef or later", ceph.ErrRelease)
+// SERVER_REEF uses incarnation 3. Quincy stops decoding before the
+// fscrypt fields and silently ignores their SETATTR mask bits.
+func (m *Connection) checkFscrypt(used bool) error {
+	const reef = 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerMimic | 1<<ceph.FeatureServerJewel
+	if used && m.PeerSupported()&reef != reef {
+		return fmt.Errorf("%w: CephFS fscrypt fields require SERVER_REEF", ceph.ErrRelease)
 	}
 	return nil
-}
-
-// mdsCapsFrameBytes includes the message header and every variable-length
-// field before allocating the encoded front or cloning the xattr middle.
-// The encoder supplies the fixed header and trailer size rather than maintaining a
-// second copy of that layout here.
-func mdsCapsFrameBytes(caps cephmds.Caps) uint64 {
-	base := mdsproto.EncodeCaps(cephmds.Caps{SubvolumeID: caps.SubvolumeID}, 0)
-	return uint64(41+len(base.Front)) + uint64(len(caps.SnapTrace)) + uint64(len(caps.Xattrs)) +
-		uint64(len(caps.Flock)) + uint64(len(caps.InlineData)) + uint64(len(caps.Layout.PoolNamespace)) +
-		uint64(len(caps.FscryptAuth)) + uint64(len(caps.FscryptFile))
 }
 
 func encodeMDSCaps(caps cephmds.Caps, flushTID uint64, limit uint32) (message.Message, error) {
@@ -118,7 +99,7 @@ func encodeMDSCaps(caps cephmds.Caps, flushTID uint64, limit uint32) (message.Me
 	default:
 		return message.Message{}, fmt.Errorf("ceph: MDS capability operation %d is not a client operation", caps.Op)
 	}
-	if mdsCapsFrameBytes(caps) > uint64(limit) {
+	if mdsproto.CapsFrameBytes(caps) > uint64(limit) {
 		return message.Message{}, fmt.Errorf("ceph: MDS capability message exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	// EncodeCaps copies front fields and clones the middle; queued messages

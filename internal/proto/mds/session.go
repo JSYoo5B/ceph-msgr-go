@@ -2,11 +2,11 @@ package mds
 
 import (
 	"bytes"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,16 +22,6 @@ const (
 	MaxSessionMetadata uint32 = 1024
 	MaxSessionCapAuths uint32 = 4096
 	MaxSessionCapGIDs  uint32 = 4096
-)
-
-// Session operations from include/ceph_fs.h. The numeric values are wire data.
-const (
-	SessionFlushMessageAck   uint32 = 9
-	SessionReject            uint32 = 11
-	SessionRequestFlushMDLog uint32 = 12
-
-	// SessionFlagBlocklisted is MClientSession::SESSION_BLOCKLISTED.
-	SessionFlagBlocklisted uint32 = 1
 )
 
 // ClientFeatures is the exact CephFS client feature bitset the session
@@ -137,7 +127,7 @@ func EncodeRequestOpen(metadata map[string]string, features []byte) message.Mess
 // REQUEST_CLOSE, FLUSHMSG_ACK or REQUEST_FLUSH_MDLOG). With empty metadata and features the native
 // encoder selects header version 1, so oldest_client_tid is not transmitted.
 func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
-	if op != cephmds.SessionRequestRenewCaps && op != cephmds.SessionRequestClose && op != SessionFlushMessageAck && op != SessionRequestFlushMDLog {
+	if op != cephmds.SessionRequestRenewCaps && op != cephmds.SessionRequestClose && op != cephmds.SessionFlushMessageAck && op != cephmds.SessionRequestFlushMDLog {
 		return message.Message{}, ErrSession
 	}
 	e := wire.Encoder{}
@@ -146,22 +136,17 @@ func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
 }
 
 // DecodeClientSession decodes a server MClientSession. Pinned MDS producers
-// emit only header version 1 (head only), 5 (v17.2.8) or 7. Other versions and
-// trailing bytes are refused rather than guessed. Version 5 ends after the
+// emit only header version 1 (head only), 5 (v17.2.8) or 7. Later compatible versions
+// retain their header version and use the v7 prefix. Version 5 ends after the
 // flags: CapAuths stays nil and OldestClientTID is NoOldestClientTID.
 func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.ClientSession, decodeErr error) {
 	defer codec.WrapDecode("ClientSession", &decodeErr)
 	var result cephmds.ClientSession
-	if limit == 0 {
-		limit = wire.DefaultLimit
+	limit = codec.Limit(limit)
+	if err := codec.CheckFrame(m, codec.Header{Type: ceph.ClientSessionMessage}, limit); err != nil {
+		return result, err
 	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return result, wire.ErrLimit
-	}
-	if m.Type != ceph.ClientSessionMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return result, message.ErrFrame
-	}
-	if m.CompatVersion != 1 || m.Version != 1 && m.Version != 5 && m.Version != 7 {
+	if codec.Compatible(m, 1, 7) != nil || m.Version != 1 && m.Version != 5 && m.Version < 7 {
 		return result, wire.ErrVersion
 	}
 	d := wire.NewDecoderLimit(bytes.Clone(m.Front), limit)
@@ -173,17 +158,17 @@ func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.Clien
 	if m.Version >= 5 {
 		result.Metadata = codec.DecodeSortedStringMap(d, MaxSessionMetadata, ErrSession)
 		result.SupportedFeatures = decodeBitset(d)
-		metric := currentStruct(d, 1, 1)
+		metricVersion, metric := clientStruct(d, 1, 1, 1)
 		result.MetricFlags = decodeBitset(metric)
-		d.Fail(metric.Done())
+		codec.End(d, metricVersion, 1, metric)
 		result.Flags = d.U32()
 	}
-	if m.Version == 7 {
+	if m.Version >= 7 {
 		n := d.Count(6+6+8+4+4+4+1+2, MaxSessionCapAuths)
 		result.CapAuths = make([]cephmds.CapAuth, n)
 		for i := range result.CapAuths {
-			auth := currentStruct(d, 1, 1)
-			match := currentStruct(auth, 1, 1)
+			authVersion, auth := clientStruct(d, 1, 1, 1)
+			matchVersion, match := clientStruct(auth, 1, 1, 1)
 			entry := cephmds.CapAuth{UID: int64(match.U64())}
 			g := match.Count(4, MaxSessionCapGIDs)
 			entry.GIDs = make([]uint32, g)
@@ -191,14 +176,14 @@ func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.Clien
 				entry.GIDs[j] = match.U32()
 			}
 			entry.Path, entry.FilesystemName, entry.RootSquash = match.String(), match.String(), match.Bool()
-			auth.Fail(match.Done())
+			codec.End(auth, matchVersion, 1, match)
 			entry.Readable, entry.Writeable = auth.Bool(), auth.Bool()
-			d.Fail(auth.Done())
+			codec.End(d, authVersion, 1, auth)
 			result.CapAuths[i] = entry
 		}
 		result.OldestClientTID = d.U64()
 	}
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 7); err != nil {
 		return cephmds.ClientSession{}, err
 	}
 	return result, nil

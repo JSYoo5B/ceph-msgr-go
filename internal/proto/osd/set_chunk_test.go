@@ -4,16 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// setChunkFeatures are the default implemented features of the native vectors;
-// SET_CHUNK on a plain pool needs no cache-pool capability.
-var setChunkFeatures = map[uint16]uint64{6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
 
 func setChunkUnitRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "set-chunk-codec", Hash: 0x11223344,
@@ -21,15 +18,7 @@ func setChunkUnitRequest() Request {
 }
 
 func setChunkEncode(r Request, version uint16, shard int8) error {
-	var err error
-	switch version {
-	case 6:
-		_, err = EncodeRequest(r, setChunkFeatures[6], wire.DefaultLimit)
-	case 8:
-		_, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}, setChunkFeatures[8], wire.DefaultLimit)
-	case 9:
-		_, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}, setChunkFeatures[9], wire.DefaultLimit)
-	}
+	_, err := encodeNativeRequest(version, r, nativeRequestFeatures[version], shard)
 	return err
 }
 
@@ -43,15 +32,19 @@ func TestSetChunkEncodesReadWithReferenceAndIndata(t *testing.T) {
 	if err != nil || mode != FlagRead || size != uint64(len(want)) {
 		t.Fatalf("mode %#x size %d, want READ and %d: %v", mode, size, len(want), err)
 	}
-	m, err := EncodeRequest(r, setChunkFeatures[6], wire.DefaultLimit)
+	m, err := EncodeRequest(r, nativeRequestFeatures[6], wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:]) != uint32(cephosd.FlagOnDisk|FlagReturnVec|FlagRead) || !bytes.Equal(m.Data, want) {
+	if binary.LittleEndian.Uint32(m.Front[nativeFlagsOffset(6):]) != uint32(cephosd.FlagOnDisk|FlagReturnVec|FlagRead) || !bytes.Equal(m.Data, want) {
 		t.Fatal("SET_CHUNK request flags or indata differ")
 	}
 	// u64 src_offset, u64 src_length, object_locator_t, object_t, u64 tgt_offset.
-	if binary.LittleEndian.Uint64(want) != 0 || binary.LittleEndian.Uint64(want[8:]) != 8 || want[16] != 6 || want[17] != 3 ||
+	const (
+		sourceLengthOffset = 8
+		locatorOffset      = sourceLengthOffset + 8
+	)
+	if binary.LittleEndian.Uint64(want) != 0 || binary.LittleEndian.Uint64(want[sourceLengthOffset:]) != 8 || want[locatorOffset] != 6 || want[locatorOffset+1] != 3 ||
 		!bytes.HasSuffix(want, append(binary.LittleEndian.AppendUint32(nil, 16), "set-chunk-target\x00\x00\x00\x00\x00\x00\x00\x00"...)) {
 		t.Fatalf("SET_CHUNK indata layout differs: %x", want)
 	}
@@ -95,6 +88,9 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 		"copy-from input": func(r *Request) { op(r).CopyFrom.Object = "x" },
 		"compound":        func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
 		"leading stat":    func(r *Request) { r.Operations = append([]Operation{{Code: ceph.OSDOpStat}}, r.Operations...) },
+		"mtime nanos":     func(r *Request) { r.MTimeNanoseconds = 1 },
+		"snap vector":     func(r *Request) { r.Snaps = []uint64{1} },
+		"full force":      func(r *Request) { r.FullForce = true },
 		"mtime":           func(r *Request) { r.MTimeSeconds = 1 },
 		"snapshot read":   func(r *Request) { r.ReadSnap = 1 },
 		"snap context":    func(r *Request) { r.SnapSeq = 1 },
@@ -115,8 +111,32 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 			for _, version := range []uint16{6, 8, 9} {
 				r := setChunkUnitRequest()
 				edit(&r)
-				if err := setChunkEncode(r, version, -1); err == nil {
-					t.Fatal("invalid SET_CHUNK request encoded", version)
+				// Exercise the scope check before unrelated flags or snapshot
+				// rules in the encoder can reject the same request.
+				switch name {
+				case "compound", "leading stat":
+					if err := ValidateSetChunkRequest(r); !errors.Is(err, cephosd.ErrOperation) {
+						t.Fatal(err)
+					}
+				case "mtime", "mtime nanos", "snapshot read", "snap context", "snap vector", "order snap",
+					"enforce snapc", "balance reads", "localize reads", "ignore redirect", "rw ordered", "skip locks",
+					"ignore cache", "ignore overlay", "full try", "full force", "retry":
+					if err := ValidateSetChunkRequest(r); !errors.Is(err, ErrRequest) {
+						t.Fatal(err)
+					}
+				}
+				want := ErrRequest
+				switch name {
+				case "without reference", "reference and failok", "fadvise", "non-zero source offset", "compound", "leading stat":
+					want = cephosd.ErrOperation
+				}
+				features := nativeRequestFeatures[version]
+				if r.IgnoreCache {
+					// Reach the request checks with cache pooling negotiated.
+					features |= FeatureCachePool
+				}
+				if _, err := encodeNativeRequest(version, r, features, -1); !errors.Is(err, want) {
+					t.Fatalf("SET_CHUNK v%d: got %v, want %v", version, err, want)
 				}
 			}
 		})
@@ -132,12 +152,12 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 	}
 	// WITH_REFERENCE and the chunk input belong to SET_CHUNK alone.
 	read := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1, Flags: OpWithReference}}}
-	if _, err := EncodeRequest(read, setChunkFeatures[6], wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
+	if _, err := EncodeRequest(read, nativeRequestFeatures[6], wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("WITH_REFERENCE admitted outside SET_CHUNK", err)
 	}
 	read.Operations[0].Flags = 0
 	read.Operations[0].SetChunk.SourceLength = 1
-	if _, err := EncodeRequest(read, setChunkFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequest(read, nativeRequestFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("chunk input admitted outside SET_CHUNK", err)
 	}
 }
@@ -158,9 +178,19 @@ func TestSetChunkAcceptsDistinctTargets(t *testing.T) {
 		}
 	}
 	r := setChunkUnitRequest()
-	r.Operations[0].SetChunk.TargetObject = string(make([]byte, wire.DefaultLimit))
-	if err := setChunkEncode(r, 6, -1); err == nil {
-		t.Fatal("unbounded SET_CHUNK target encoded")
+	// Keep the target valid so only the byte budget can reject it.
+	r.Operations[0].SetChunk.TargetObject = strings.Repeat("x", 1024)
+	msg, err := EncodeRequest(r, nativeRequestFeatures[6], wire.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := uint32(msg.FrameSize())
+	if _, err := EncodeRequest(r, nativeRequestFeatures[6], limit); err != nil {
+		t.Fatal("exact SET_CHUNK budget", err)
+	}
+	r.Operations[0].SetChunk.TargetObject += "x"
+	if _, err := EncodeRequest(r, nativeRequestFeatures[6], limit); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("one extra target byte", err)
 	}
 }
 

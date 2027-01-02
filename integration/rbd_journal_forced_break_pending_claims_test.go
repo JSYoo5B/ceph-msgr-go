@@ -1,10 +1,11 @@
 package integration_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // rbdJournalForcedPendingSample is a consistent record of one pending

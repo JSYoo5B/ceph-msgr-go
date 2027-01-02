@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -178,13 +178,7 @@ func nativeMonTellSummary(receipt nativeMonTellReceipt) string {
 	views := receipt.Views
 	rank, stable := nativeMonTellStable(views, receipt.Target)
 	effective, _ := parseMonTellEffective(views.ConfigGet.Data)
-	override := "absent"
-	if entry := views.ConfigDiff.Entry; entry != nil && entry.OverridePresent {
-		override = "present"
-		if entry.Override != nil {
-			override += "=" + *entry.Override
-		}
-	}
+	override := overrideSummary(views.ConfigDiff.Entry)
 	return fmt.Sprintf("phase=%s request=%d target=mon.%s rank=%d bracketed=%t get_code=%d get=%q effective=%d diff_code=%d diff_valid=%t diff_keys=%v diff_entries=%d override=%s",
 		receipt.Phase, receipt.RequestID, receipt.Target, rank, stable, views.ConfigGet.Code, views.ConfigGet.Data, effective,
 		views.ConfigDiff.Code, views.ConfigDiff.Valid, views.ConfigDiff.TopLevelKeys, views.ConfigDiff.DiffEntries, override)
@@ -195,25 +189,14 @@ func nativeMonTellSummary(receipt nativeMonTellReceipt) string {
 // previous one fails immediately.
 func requireNativeMonTellState(t *testing.T, ctx context.Context, control, token, phase, target string, want nativeMonTellState, previous *int64, finished <-chan error) nativeMonTellReceipt {
 	t.Helper()
-	for {
-		receipt, err := observeNativeMonTell(ctx, control, token, phase, target)
-		if err != nil {
-			t.Fatal("native MON Tell observation", phase, err)
-		}
-		if nativeMonTellMatches(receipt.Views, target, want) {
-			return receipt
-		}
-		if value, ok := parseMonTellEffective(receipt.Views.ConfigGet.Data); ok && value != want.value && (previous == nil || value != *previous) {
-			t.Fatalf("native MON Tell %s: unexpected value; %s", phase, nativeMonTellSummary(receipt))
-		}
-		select {
-		case err := <-finished:
-			t.Fatal("original caller ended before the native state was observed", phase, err)
-		case <-ctx.Done():
-			t.Fatalf("native MON Tell %s did not reach the wanted state: %v; %s", phase, ctx.Err(), nativeMonTellSummary(receipt))
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
+	return observeMutation(t, ctx, phase, finished,
+		func() (nativeMonTellReceipt, error) { return observeNativeMonTell(ctx, control, token, phase, target) },
+		func(r nativeMonTellReceipt) bool { return nativeMonTellMatches(r.Views, target, want) },
+		func(r nativeMonTellReceipt) bool {
+			value, ok := parseMonTellEffective(r.Views.ConfigGet.Data)
+			return !ok || value == want.value || previous != nil && value == *previous
+		},
+		nativeMonTellSummary)
 }
 
 // Test-only local submission metadata. Write counts are local net.Conn facts,
@@ -236,4 +219,46 @@ type monTellOutcomeIdentity struct {
 func writeMonTellOutcomeIdentity(t *testing.T, control string, value monTellOutcomeIdentity) {
 	t.Helper()
 	writeOutcomeIdentity(t, control, "mon-tell-outcome-identity.json", value)
+}
+
+func overrideSummary(entry *nativeMonTellEntry) string {
+	if entry == nil || !entry.OverridePresent {
+		return "absent"
+	}
+	if entry.Override == nil {
+		return "present"
+	}
+	return "present=" + *entry.Override
+}
+
+// A single bracketed read follows a reply barrier. Without that barrier,
+// repeat only read-only observations that still show a possible transition.
+func observeMutation[R any](t *testing.T, ctx context.Context, phase string, finished <-chan error, read func() (R, error), matches, between func(R) bool, summary func(R) string) R {
+	t.Helper()
+	for {
+		r, err := read()
+		if err != nil {
+			t.Fatal("native observation", phase, err)
+		}
+		if matches(r) {
+			return r
+		}
+		if between == nil || !between(r) {
+			t.Fatalf("unexpected native state for %s: %s", phase, summary(r))
+		}
+		select {
+		case err := <-finished:
+			t.Fatal("original caller ended before the native state was observed", phase, err)
+		case <-ctx.Done():
+			t.Fatalf("native state for %s: %v; %s", phase, ctx.Err(), summary(r))
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func (state nativeMonTellState) between(previous, want nativeMonTellState) bool {
+	override := func(of nativeMonTellState) bool {
+		return sameMonTellState(nativeMonTellState{override: state.override}, nativeMonTellState{override: of.override})
+	}
+	return (state.value == previous.value || state.value == want.value) && (override(previous) || override(want))
 }

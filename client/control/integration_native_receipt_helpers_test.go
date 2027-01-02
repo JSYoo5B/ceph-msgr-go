@@ -1,11 +1,11 @@
 package control_test
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
 	"encoding/json"
 	"io"
 	"os"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // readNativeReceiptFile shares only file IO and bounded JSON decoding. Each
@@ -22,7 +22,10 @@ func readNativeReceiptFile(path string, limit int64, boundErr error, receipt any
 
 func decodeNativeReceipt(reader io.Reader, limit int64, boundErr error, receipt any) error {
 	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil || int64(len(data)) > limit {
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) > limit {
 		return boundErr
 	}
 	return json.Unmarshal(data, receipt)

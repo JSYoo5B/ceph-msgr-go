@@ -3,15 +3,11 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -20,22 +16,9 @@ import (
 // admits it, without depending on network timing or a large allocation.
 func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *Session, context.CancelFunc, <-chan error) {
 	t.Helper()
-	local, remote := net.Pipe()
-	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{})
-	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); _ = remote.Close(); transport.Wait() })
-	for range 64 { // internal/messenger.New's bounded ordered writer queue.
-		ctx, stop := context.WithTimeout(context.Background(), time.Second)
-		err := transport.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage})
-		stop()
-		if err != nil {
-			t.Fatal("could not fill the deterministic admission queue", err)
-		}
-	}
-	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Ctx: context.Background(), Calls: make(chan struct{}, 1)}}
-	m := &Connection{client: c, session: transport}
-	s := &Session{conn: m, state: SessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
-		open: SessionOpenInfo{SupportedFeatures: CephFSClientFeatures()}}
-	m.cephfs = s
+	c, s := mdsAdmissionSession(t)
+	s.generation = 1
+	fillControlQueue(t, s)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 	result := make(chan error, 1)
@@ -43,23 +26,18 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *Session, context.Ca
 		_, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 		result <- err
 	}()
-	deadline := time.Now().Add(time.Second)
-	for {
-		s.mu.Lock()
-		tracked := len(s.requests)
-		s.mu.Unlock()
-		if tracked == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("Submit did not reach its tracked, pre-admission boundary")
-		}
-		time.Sleep(time.Millisecond)
+	synctest.Wait()
+	if len(s.requests) != 1 {
+		t.Fatal("Submit did not reach its tracked, pre-admission boundary")
 	}
 	return c, s, cancel, result
 }
 
 func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
+	synctest.Test(t, testMDSSubmitLossBeforeAdmissionReleasesSlotOnce)
+}
+
+func testMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 	c, s, cancel, result := mdsSubmitBlockedAtAdmission(t)
 	s.mu.Lock()
 	tracked := s.requests[1]
@@ -85,7 +63,7 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 			t.Fatal("admission cleanup overwrote the first session-loss outcome", cause)
 		}
 	case <-time.After(time.Second):
-		// Bound the pre-fix failure and release the blocked second receive so
+		// Release the blocked second receive so
 		// the regression leaves no goroutine behind. A correct implementation
 		// reaches the result case without this cleanup-only token.
 		c.core.Calls <- struct{}{}
@@ -102,6 +80,10 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 }
 
 func TestMDSSubmitLossBeforeAdmissionCannotStealAnotherSlot(t *testing.T) {
+	synctest.Test(t, testMDSSubmitLossBeforeAdmissionCannotStealAnotherSlot)
+}
+
+func testMDSSubmitLossBeforeAdmissionCannotStealAnotherSlot(t *testing.T) {
 	c, s, cancel, result := mdsSubmitBlockedAtAdmission(t)
 	s.lost(errors.New("synthetic session loss before request admission"))
 	// Another session of this same Client may acquire the freed shared slot
@@ -124,6 +106,10 @@ func TestMDSSubmitLossBeforeAdmissionCannotStealAnotherSlot(t *testing.T) {
 }
 
 func TestMDSSubmitCanceledBeforeAdmissionReturnsSlot(t *testing.T) {
+	synctest.Test(t, testMDSSubmitCanceledBeforeAdmissionReturnsSlot)
+}
+
+func testMDSSubmitCanceledBeforeAdmissionReturnsSlot(t *testing.T) {
 	c, s, cancel, result := mdsSubmitBlockedAtAdmission(t)
 	cancel()
 	select {

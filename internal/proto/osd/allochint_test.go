@@ -8,7 +8,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -23,7 +22,7 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := xattrLiteral(t, "2322 02000000 0000400000000000 0000010000000000 01010000 0000000000000000 00000000")
+	want := wireLiteral(t, "2322 02000000 0000400000000000 0000010000000000 01010000 0000000000000000 00000000")
 	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) || !bytes.Equal(m.Front[113:151], want) || len(m.Data) != 0 {
 		t.Fatalf("allocation hint union differs: %x", m.Front[113:151])
 	}

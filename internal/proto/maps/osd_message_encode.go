@@ -3,6 +3,7 @@ package maps
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -23,13 +24,11 @@ import (
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h; no LGPL-2.1 source is copied.
 func EncodeOSDMessage(m cephmaps.OSDMessage, limit uint32) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if m.FSID == (ceph.FSID{}) || m.OldestMap > m.NewestMap || len(m.FullMaps)+len(m.IncrementalMaps) > MaxOSDMapBlobs {
 		return message.Message{}, message.ErrFrame
 	}
-	size := uint64(41 + 16 + 4 + 4 + 12)
+	size := uint64(message.HeaderSize + 16 + 4 + 4 + 12)
 	for _, blobs := range [][]cephmaps.OSDBlob{m.IncrementalMaps, m.FullMaps} {
 		var previous uint32
 		for _, b := range blobs {
@@ -43,7 +42,7 @@ func EncodeOSDMessage(m cephmaps.OSDMessage, limit uint32) (message.Message, err
 			}
 		}
 	}
-	e := wire.Encoder{Data: make([]byte, 0, size-41)}
+	e := wire.Encoder{Data: make([]byte, 0, size-message.HeaderSize)}
 	e.Raw(m.FSID[:])
 	for _, blobs := range [][]cephmaps.OSDBlob{m.IncrementalMaps, m.FullMaps} {
 		e.U32(uint32(len(blobs)))
@@ -55,5 +54,5 @@ func EncodeOSDMessage(m cephmaps.OSDMessage, limit uint32) (message.Message, err
 	e.U32(m.OldestMap)
 	e.U32(m.NewestMap)
 	e.U32(0)
-	return message.Message{Type: osdMapMessage, Version: 4, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }

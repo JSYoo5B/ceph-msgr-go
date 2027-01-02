@@ -666,15 +666,8 @@ prefix = '/' + directory
 parts = path.split('/')
 if not directory.startswith('ceph-msgr-ranks-') or '/' in directory or not (path == prefix or (path.startswith(prefix + '/') and len(parts) <= 5 and '..' not in parts and '' not in parts[1:])):
     raise ValueError('path outside the owned directory')
-MASK = 0x30f
-fs = cephfs.LibCephFS(conffile='/tmp/ceph-msgr-test/ceph.conf', auth_id=identity.removeprefix('client.'), conf={'key': NATIVE_KEY})
-def stat(p):
-    try:
-        s = fs.statx(p, MASK, 0)
-    except cephfs.ObjectNotFound as e:
-        return {'exists': False, 'errno': abs(e.errno), 'ino': 0, 'mode': 0, 'uid': 0, 'gid': 0, 'nlink': 0, 'size': 0}
-    return {'exists': True, 'errno': 0, 'ino': s['ino'], 'mode': s['mode'], 'uid': s['uid'], 'gid': s['gid'], 'nlink': s['nlink'], 'size': s['size']}
-out = {'action': action, 'path': path}
+STAT_FLAGS = 0
+` + cephFSProbeStat + `out = {'action': action, 'path': path}
 try:
     fs.mount(filesystem_name=fsname)
     out['native_global_id'] = fs.get_instance_id()
@@ -990,7 +983,7 @@ func (c *fixtureCluster) mdsCephFSRanksJournal() error {
 		native = "client.mds-cephfs-ranks-native-" + s.token
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-ranks-owned.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": c.profile.fsid, "fs_name": s.name, "fscid": s.oracle.FSCID,
 		"client_identity": identity, "native_identity": native, "plan": x.plan, "baseline_blocklist": x.baselineBlocklist,
 		"startup_topology": x.startup, "current_topology": x.current, "pins": x.pins, "pin_baseline": x.pinBaseline, "takeover": x.takeover,
 		"owned_session_addresses": x.owned, "shape": x.shape, "replay_enable": x.replayEnable, "runtime": x.runtime, "lock_probes": x.lockProbes,
@@ -1009,7 +1002,7 @@ func (c *fixtureCluster) mdsCephFSRankedOwned() func(string) bool {
 }
 
 func (c *fixtureCluster) mdsCephFSRanksTopology(ctx context.Context) (mdsCephFSRanksTopology, error) {
-	data, err := c.cluster.Ceph(ctx, "fs", "dump", "--format", "json")
+	data, err := c.cephCommand(ctx, "fs", "dump", "--format", "json")
 	if err != nil {
 		return mdsCephFSRanksTopology{}, err
 	}
@@ -1018,7 +1011,7 @@ func (c *fixtureCluster) mdsCephFSRanksTopology(ctx context.Context) (mdsCephFSR
 
 // mdsCephFSRanksTell addresses one proven daemon by name.
 func (c *fixtureCluster) mdsCephFSRanksTell(ctx context.Context, d *mdsCephFSRanksDaemon, args ...string) ([]byte, error) {
-	return c.cluster.Ceph(ctx, append([]string{"tell", "mds." + d.Name}, args...)...)
+	return c.cephCommand(ctx, append([]string{"tell", "mds." + d.Name}, args...)...)
 }
 
 // mdsCephFSRanksSessions reads the sessions of one proven daemon with their
@@ -1120,30 +1113,57 @@ func (c *fixtureCluster) prepareMDSCephFSRanks(ctx context.Context, out string) 
 	c.mdsCephFSRanks = x
 	ctx, stop := context.WithTimeout(ctx, fixtureStartupTimeout)
 	defer stop()
+	views, err := c.prepareRanksBaseline(ctx)
+	if err != nil {
+		return fmt.Errorf("ranks baseline: %w", err)
+	}
+	if err := c.reserveRanksHistory(ctx); err != nil {
+		return fmt.Errorf("ranks history: %w", err)
+	}
+	if err := c.provisionIdentities(ctx, c.mdsCephFSRanksJournal,
+		fixtureIdentity{name: "mds-cephfs-ranks-" + s.token, caps: mdsCephFSRanksGoCaps(s.name), intent: &x.goIntent, client: &x.goClient, keyFile: filepath.Join(out, "mds-cephfs-ranks.key")},
+		fixtureIdentity{name: "mds-cephfs-ranks-native-" + s.token, caps: mdsCephFSRanksNativeCaps(s.name), intent: &x.nativeIntent, client: &x.native},
+	); err != nil {
+		return fmt.Errorf("ranks identities: %w", err)
+	}
+	if err := c.publishRanksOracle(views); err != nil {
+		return fmt.Errorf("ranks publication: %w", err)
+	}
+	return nil
+}
+
+func (c *fixtureCluster) prepareRanksBaseline(ctx context.Context) ([]mdsCephFSRanksView, error) {
+	s, x := c.mdsFresh, c.mdsCephFSRanks
 	t, err := c.mdsCephFSRanksTopology(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := t.stable(c.mdsCephFSRankedOwned(), x.shape); err != nil {
-		return err
+		return nil, err
 	}
 	if r0 := t.Ranks[0]; r0.Name != s.oracle.MDS.Name || r0.GID != s.oracle.MDS.GID || r0.Endpoint != s.oracle.MDS.Endpoint || r0.Nonce != s.oracle.MDS.Nonce || r0.Incarnation != s.oracle.MDS.Incarnation {
-		return errors.New("MDS CephFS ranks rank 0 differs from the fresh oracle")
+		return nil, errors.New("MDS CephFS ranks rank 0 differs from the fresh oracle")
 	}
 	x.startup, x.current = t, t
 	if x.baselineBlocklist, err = c.mdsSessionsBlocklist(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	views, err := c.mdsCephFSRanksViews(ctx, t, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, v := range views {
 		if len(v.Sessions) != 0 {
-			return errors.New("MDS CephFS ranks acceptance requires an owned filesystem without client sessions")
+			return nil, errors.New("MDS CephFS ranks acceptance requires an owned filesystem without client sessions")
 		}
 	}
 	x.baselineReady = true
+	return views, nil
+}
+
+func (c *fixtureCluster) reserveRanksHistory(ctx context.Context) error {
+	x := c.mdsCephFSRanks
+	t := x.startup
 	// Include the owned standby: its runtime config survives promotion. The
 	// op-tracker reads (ops) need the reservation in both profiles.
 	for _, d := range append(slices.Clone(t.Daemons), t.Standbys...) {
@@ -1159,40 +1179,12 @@ func (c *fixtureCluster) prepareMDSCephFSRanks(ctx context.Context, out string) 
 			return err
 		}
 	}
-	x.goIntent = true
-	if err := c.mdsCephFSRanksJournal(); err != nil {
-		return err
-	}
-	if x.goClient, err = c.cluster.CreateClient(ctx, "mds-cephfs-ranks-"+s.token, mdsCephFSRanksGoCaps(s.name)); err != nil {
-		return fmt.Errorf("create dedicated MDS CephFS ranks identity: %w", err)
-	}
-	keyring, err := connectionKeyring(x.goClient.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	key, err := mdsSessionsKeyringSecret(keyring)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, "mds-cephfs-ranks.key"), []byte(key+"\n"), 0600); err != nil {
-		return err
-	}
-	x.nativeIntent = true
-	if err := c.mdsCephFSRanksJournal(); err != nil {
-		return err
-	}
-	if x.native, err = c.cluster.CreateClient(ctx, "mds-cephfs-ranks-native-"+s.token, mdsCephFSRanksNativeCaps(s.name)); err != nil {
-		return fmt.Errorf("create dedicated native CephFS ranks oracle identity: %w", err)
-	}
-	nativeKeyring, err := connectionKeyring(x.native.ConnectionConfig())
-	if err != nil {
-		return err
-	}
-	if _, err := mdsSessionsKeyringSecret(nativeKeyring); err != nil {
-		return err
-	}
-	// The native-only key stays in memory and reaches each worker on its
-	// standard input (runKeyedNative); no host keyring file is written.
+	return nil
+}
+
+func (c *fixtureCluster) publishRanksOracle(views []mdsCephFSRanksView) error {
+	s, x := c.mdsFresh, c.mdsCephFSRanks
+	out, t := x.out, x.startup
 	// Every owned daemon is a relay peer: the other ranks now, the standby
 	// after the takeover. The relay admits an MDS by its container IP.
 	var peers map[string]string
@@ -1212,7 +1204,7 @@ func (c *fixtureCluster) prepareMDSCephFSRanks(ctx context.Context, out string) 
 	}
 	goCaps, nativeCaps := mdsCephFSRanksGoCaps(s.name), mdsCephFSRanksNativeCaps(s.name)
 	return writeMDSFreshJSON(out, "mds-cephfs-ranks-oracle.json", map[string]any{
-		"source_commit": c.profile.release().Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"client_identity": c.profile.mdsCephFSRanksIdentity, "native_identity": "client.mds-cephfs-ranks-native-" + s.token,
 		"client_caps": map[string]string{"mon": goCaps.Mon, "mds": goCaps.MDS, "osd": goCaps.OSD},
 		"native_caps": map[string]string{"mon": nativeCaps.Mon, "mds": nativeCaps.MDS, "osd": nativeCaps.OSD},
@@ -1256,7 +1248,7 @@ func (c *fixtureCluster) mdsCephFSRanksControl(ctx context.Context, out string, 
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSRanksResult{Source: c.profile.release().Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, Value: action.value, GlobalID: action.gid,
+	result := mdsCephFSRanksResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, Value: action.value, GlobalID: action.gid,
 		FSID: s.oracle.FSID, FSCID: s.oracle.FSCID, FSName: s.name}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1518,7 +1510,7 @@ func (c *fixtureCluster) mdsCephFSRanksPlacement(ctx context.Context, action mds
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("placement last views %+v: %w", views, ctx.Err())
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
@@ -1552,7 +1544,7 @@ func (c *fixtureCluster) mdsCephFSRanksReplayEnable(ctx context.Context, id int6
 		return err
 	}
 	started := time.Now()
-	output, err := c.cluster.Ceph(ctx, "fs", "set", s.name, "allow_standby_replay", "true")
+	output, err := c.cephCommand(ctx, "fs", "set", s.name, "allow_standby_replay", "true")
 	r.AppliedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	if len(output) != 0 {
 		r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
@@ -1591,7 +1583,7 @@ func (c *fixtureCluster) mdsCephFSRanksReplayEnable(ctx context.Context, id int6
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("replay last topology %+v: %w", t, errors.Join(proofErr, ctx.Err()))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -1731,137 +1723,161 @@ func (c *fixtureCluster) mdsCephFSRanksStatus(ctx context.Context) (mdsCephFSRan
 
 // mdsCephFSRanksTakeoverAct runs one takeover step. arm and adopt run inside
 // the ordinary proof; fire and status do not.
-func (c *fixtureCluster) mdsCephFSRanksTakeoverAct(ctx context.Context, id int64, action mdsCephFSRanksAction, result *mdsCephFSRanksResult) error {
-	x := c.mdsCephFSRanks
+func (c *fixtureCluster) mdsCephFSRanksTakeoverAct(ctx context.Context, id int64, action mdsCephFSRanksAction, result *mdsCephFSRanksResult) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s: %w", action.name, err)
+		}
+	}()
 	switch action.name {
 	case "takeover-arm":
-		if x.takeover != nil {
-			return errors.New("MDS CephFS ranks takeover was already armed")
-		}
-		t := x.current
-		r := &mdsCephFSRanksTakeover{State: "armed", ArmRequestID: id, Armed: *t.Ranks[0], Standby: *t.spare(), Rank1: *t.Ranks[1], Follow: x.shape.Follow, ArmedAddresses: []string{}}
-		for _, d := range t.Ranks[1:] {
-			r.Others = append(r.Others, *d)
-		}
-		for _, address := range r.Armed.Addresses {
-			formatted, err := mdsSessionsAddress(address.Addr, address.Nonce)
-			if err != nil {
-				return err
-			}
-			r.ArmedAddresses = append(r.ArmedAddresses, formatted)
-		}
-		blocks, err := c.mdsSessionsBlocklist(ctx)
-		if err != nil {
-			return err
-		}
-		for _, address := range r.ArmedAddresses {
-			if mdsSessionsFindBlock(blocks, address) != nil {
-				return errors.New("MDS CephFS ranks takeover target address is already blocklisted")
-			}
-		}
-		x.takeover, result.Takeover = r, r
-		return c.mdsCephFSRanksJournal()
+		return c.mdsCephFSRanksTakeoverArm(ctx, id, result)
 	case "takeover-fire":
-		r := x.takeover
-		if r == nil || r.State != "armed" {
-			return errors.New("MDS CephFS ranks takeover fire requires one armed, unfired takeover")
-		}
-		// Journal the intent first; the outcome is recorded once and the
-		// command is never reissued, whatever it returns.
-		r.State, r.FireRequestID, r.FireStartedUTC = "intended", id, time.Now().UTC().Format(time.RFC3339Nano)
-		result.Takeover = r
-		if err := c.mdsCephFSRanksJournal(); err != nil {
-			return err
-		}
-		// The armed GID names exactly the proven rank-0 daemon incarnation.
-		output, err := c.cluster.Ceph(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
-		r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
-		if len(output) != 0 {
-			r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
-		}
-		if err != nil {
-			r.State, r.Error = "uncertain", err.Error()
-			return errors.Join(err, c.mdsCephFSRanksJournal())
-		}
-		r.State = "applied"
-		return c.mdsCephFSRanksJournal()
+		return c.mdsCephFSRanksTakeoverFire(ctx, id, result)
 	case "takeover-status":
-		r := x.takeover
-		if r == nil || (r.State != "applied" && r.State != "uncertain") {
-			return errors.New("MDS CephFS ranks takeover status requires a fired, unadopted takeover")
-		}
-		status, err := c.mdsCephFSRanksStatus(ctx)
-		if err != nil {
-			return err
-		}
-		result.Takeover, result.Status = r, &status
-		return nil
+		return c.mdsCephFSRanksTakeoverStatus(ctx, result)
 	case "takeover-adopt":
-		r := x.takeover
-		if r == nil || (r.State != "applied" && r.State != "uncertain") {
-			return errors.New("MDS CephFS ranks takeover adoption requires a fired, unadopted takeover")
-		}
-		// Full native proof, waiting (bounded) for the failed daemon to return
-		// as the owned spare: the former spare (standby or standby-replay
-		// follower) holds rank 0 up:active with its own GID and a new
-		// incarnation, the other ranks are unchanged, the armed GID is gone and
-		// the failed daemon registered again with a new GID, as the standby or,
-		// with standby replay enabled, as the new follower of rank 0.
-		owned := c.mdsCephFSRankedOwned()
-		deadline := time.Now().Add(60 * time.Second)
-		var status mdsCephFSRanksStatus
-		var proofErr error
-		for {
-			r.AdoptPolls++
-			var err error
-			if status, err = c.mdsCephFSRanksStatus(ctx); err != nil {
-				return err
-			}
-			t := status.Topology
-			proofErr = t.stable(owned, x.shape)
-			if proofErr == nil {
-				n0, sb := t.Ranks[0], t.spare()
-				others := true
-				for i, d := range r.Others {
-					others = others && t.Ranks[i+1].same(&d)
-				}
-				switch {
-				case n0.Name != r.Standby.Name || n0.GID != r.Standby.GID || n0.Incarnation == r.Armed.Incarnation:
-					proofErr = errors.New("rank 0 is not held by the armed spare in a new incarnation")
-				case !others:
-					proofErr = errors.New("another rank changed during the takeover")
-				case status.ArmedPresent:
-					proofErr = errors.New("the armed daemon incarnation is still mapped")
-				case sb.Name != r.Armed.Name || sb.GID == r.Armed.GID:
-					proofErr = errors.New("the failed daemon has not returned as the owned spare")
-				}
-			}
-			if proofErr == nil || time.Now().After(deadline) {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(250 * time.Millisecond):
-			}
-		}
-		result.Takeover, result.Status = r, &status
-		if proofErr != nil {
-			return fmt.Errorf("MDS CephFS ranks takeover adoption could not prove the new topology: %w", proofErr)
-		}
-		adopted := status.Topology
-		r.OldFencing = status.ArmedBlocklist
-		r.Adopted, r.AdoptRequestID, r.AdoptedUTC, r.State = &adopted, id, time.Now().UTC().Format(time.RFC3339Nano), "adopted"
-		x.current = adopted
-		// A runtime change of the failed incarnation went with its process.
-		for _, rt := range x.runtime {
-			if rt.active() && rt.GID == r.Armed.GID {
-				rt.State = "discarded"
-			}
-		}
-		return c.mdsCephFSRanksJournal()
+		return c.mdsCephFSRanksTakeoverAdopt(ctx, id, result)
 	}
 	return errors.New("MDS CephFS ranks takeover action is not admitted")
+}
+
+func (c *fixtureCluster) mdsCephFSRanksTakeoverArm(ctx context.Context, id int64, result *mdsCephFSRanksResult) error {
+	x := c.mdsCephFSRanks
+	if x.takeover != nil {
+		return errors.New("MDS CephFS ranks takeover was already armed")
+	}
+	t := x.current
+	r := &mdsCephFSRanksTakeover{State: "armed", ArmRequestID: id, Armed: *t.Ranks[0], Standby: *t.spare(), Rank1: *t.Ranks[1], Follow: x.shape.Follow, ArmedAddresses: []string{}}
+	for _, d := range t.Ranks[1:] {
+		r.Others = append(r.Others, *d)
+	}
+	for _, address := range r.Armed.Addresses {
+		formatted, err := mdsSessionsAddress(address.Addr, address.Nonce)
+		if err != nil {
+			return err
+		}
+		r.ArmedAddresses = append(r.ArmedAddresses, formatted)
+	}
+	blocks, err := c.mdsSessionsBlocklist(ctx)
+	if err != nil {
+		return err
+	}
+	for _, address := range r.ArmedAddresses {
+		if mdsSessionsFindBlock(blocks, address) != nil {
+			return errors.New("MDS CephFS ranks takeover target address is already blocklisted")
+		}
+	}
+	x.takeover, result.Takeover = r, r
+	return c.mdsCephFSRanksJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRanksTakeoverFire(ctx context.Context, id int64, result *mdsCephFSRanksResult) error {
+	x := c.mdsCephFSRanks
+	r := x.takeover
+	if r == nil || r.State != "armed" {
+		return errors.New("MDS CephFS ranks takeover fire requires one armed, unfired takeover")
+	}
+	// Journal the intent first; the outcome is recorded once and the
+	// command is never reissued, whatever it returns.
+	r.State, r.FireRequestID, r.FireStartedUTC = "intended", id, time.Now().UTC().Format(time.RFC3339Nano)
+	result.Takeover = r
+	if err := c.mdsCephFSRanksJournal(); err != nil {
+		return err
+	}
+	// The armed GID names exactly the proven rank-0 daemon incarnation.
+	output, err := c.cephCommand(ctx, "mds", "fail", strconv.FormatUint(r.Armed.GID, 10))
+	r.FiredUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	if len(output) != 0 {
+		r.Output = strings.TrimSpace(string(output[:min(len(output), 4096)]))
+	}
+	if err != nil {
+		r.State, r.Error = "uncertain", err.Error()
+		return errors.Join(err, c.mdsCephFSRanksJournal())
+	}
+	r.State = "applied"
+	return c.mdsCephFSRanksJournal()
+}
+
+func (c *fixtureCluster) mdsCephFSRanksTakeoverStatus(ctx context.Context, result *mdsCephFSRanksResult) error {
+	x := c.mdsCephFSRanks
+	r := x.takeover
+	if r == nil || (r.State != "applied" && r.State != "uncertain") {
+		return errors.New("MDS CephFS ranks takeover status requires a fired, unadopted takeover")
+	}
+	status, err := c.mdsCephFSRanksStatus(ctx)
+	if err != nil {
+		return err
+	}
+	result.Takeover, result.Status = r, &status
+	return nil
+}
+
+func (c *fixtureCluster) mdsCephFSRanksTakeoverAdopt(ctx context.Context, id int64, result *mdsCephFSRanksResult) error {
+	x := c.mdsCephFSRanks
+	r := x.takeover
+	if r == nil || (r.State != "applied" && r.State != "uncertain") {
+		return errors.New("MDS CephFS ranks takeover adoption requires a fired, unadopted takeover")
+	}
+	// Full native proof, waiting (bounded) for the failed daemon to return
+	// as the owned spare: the former spare (standby or standby-replay
+	// follower) holds rank 0 up:active with its own GID and a new
+	// incarnation, the other ranks are unchanged, the armed GID is gone and
+	// the failed daemon registered again with a new GID, as the standby or,
+	// with standby replay enabled, as the new follower of rank 0.
+	owned := c.mdsCephFSRankedOwned()
+	deadline := time.Now().Add(60 * time.Second)
+	var status mdsCephFSRanksStatus
+	var proofErr error
+	for {
+		r.AdoptPolls++
+		var err error
+		if status, err = c.mdsCephFSRanksStatus(ctx); err != nil {
+			return err
+		}
+		t := status.Topology
+		proofErr = t.stable(owned, x.shape)
+		if proofErr == nil {
+			n0, sb := t.Ranks[0], t.spare()
+			others := true
+			for i, d := range r.Others {
+				others = others && t.Ranks[i+1].same(&d)
+			}
+			switch {
+			case n0.Name != r.Standby.Name || n0.GID != r.Standby.GID || n0.Incarnation == r.Armed.Incarnation:
+				proofErr = errors.New("rank 0 is not held by the armed spare in a new incarnation")
+			case !others:
+				proofErr = errors.New("another rank changed during the takeover")
+			case status.ArmedPresent:
+				proofErr = errors.New("the armed daemon incarnation is still mapped")
+			case sb.Name != r.Armed.Name || sb.GID == r.Armed.GID:
+				proofErr = errors.New("the failed daemon has not returned as the owned spare")
+			}
+		}
+		if proofErr == nil || time.Now().After(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("takeover last status %+v: %w", status, errors.Join(proofErr, ctx.Err()))
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	result.Takeover, result.Status = r, &status
+	if proofErr != nil {
+		return fmt.Errorf("MDS CephFS ranks takeover adoption could not prove the new topology: %w", proofErr)
+	}
+	adopted := status.Topology
+	r.OldFencing = status.ArmedBlocklist
+	r.Adopted, r.AdoptRequestID, r.AdoptedUTC, r.State = &adopted, id, time.Now().UTC().Format(time.RFC3339Nano), "adopted"
+	x.current = adopted
+	// A runtime change of the failed incarnation went with its process.
+	for _, rt := range x.runtime {
+		if rt.active() && rt.GID == r.Armed.GID {
+			rt.State = "discarded"
+		}
+	}
+	return c.mdsCephFSRanksJournal()
 }
 
 type mdsCephFSRanksPinCleanup struct {
@@ -1915,16 +1931,11 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 	if s == nil || x == nil {
 		return nil
 	}
-	ctx, stop := context.WithTimeout(ctx, 100*time.Second)
-	defer stop()
-	receipt := mdsCephFSRanksCleanup{Source: c.profile.release().Commit, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
+	receipt := mdsCephFSRanksCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Pins: x.pins, Takeover: x.takeover, PinCleanup: []mdsCephFSRanksPinCleanup{},
 		Shape: x.shape, ReplayEnable: x.replayEnable, Runtime: x.runtime, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
 	if receipt.Runtime == nil {
 		receipt.Runtime = []*mdsCephFSRanksRuntime{}
-	}
-	if err := writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt); err != nil {
-		return err
 	}
 	var errs []error
 	fail := func(err error) {
@@ -1932,150 +1943,20 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	nativeName := "mds-cephfs-ranks-native-" + s.token
+	fail(writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt))
 	if x.baselineReady {
-		var t mdsCephFSRanksTopology
-		var err error
-		owned := c.mdsCephFSRankedOwned()
-		// An enable whose follower was never proven may still produce one.
-		shapes := []mdsCephFSRanksShape{x.shape}
-		if r := x.replayEnable; r != nil && r.State != "following" {
-			shapes = append(shapes, mdsCephFSRanksShape{Ranks: x.shape.Ranks, Follow: true})
-		}
-		deadline := time.Now().Add(60 * time.Second)
-		for {
-			t, err = c.mdsCephFSRanksTopology(ctx)
-			if err == nil {
-				err = t.stable(owned, shapes[0])
-				for _, shape := range shapes[1:] {
-					if err != nil && t.stable(owned, shape) == nil {
-						err = nil
-					}
-				}
-			}
-			if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
-				break
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-		receipt.Topology = &t
-		receipt.TopologyRestored = err == nil
-		if err != nil {
-			receipt.TopologyNote = "the owned active ranks and their spare did not return; native mounts are skipped and the filesystem removal discards the namespace"
-			fail(err)
-		}
-		// A journal pause still in effect would stall every native mount (its
-		// session open is journaled on rank 0).
-		receipt.RuntimeRestored = true
-		for _, r := range x.runtime {
-			if !r.active() {
-				continue
-			}
-			d, present := r.runtimeDaemon(t)
-			switch {
-			case err == nil && !present:
-				// The incarnation respawned (or was replaced): its runtime-only
-				// setting is gone with its process.
-				r.State = "discarded"
-			case err == nil && d != nil:
-				r.State = "restore-intended"
-				if saveErr := c.mdsCephFSRanksJournal(); saveErr != nil {
-					receipt.RuntimeRestored = false
-					fail(saveErr)
-					continue
-				}
-				readback, setErr := c.mdsCephFSRanksSetRuntime(ctx, d, r.Name, r.Baseline)
-				r.RestoreReadback, r.State = readback, "restored"
-				if setErr != nil {
-					r.State, r.Error, receipt.RuntimeRestored = "restore-uncertain", setErr.Error(), false
-					fail(setErr)
-				}
-			default:
-				receipt.RuntimeRestored = false
-				fail(errors.New("MDS CephFS ranks runtime change cannot be attributed to its proven daemon process"))
-			}
-			fail(c.mdsCephFSRanksJournal())
-		}
-		goPresent := !receipt.RuntimeRestored
-		if receipt.TopologyRestored {
-			for _, d := range t.Ranks {
-				sessions, err := c.mdsCephFSRanksSessions(ctx, d)
-				fail(err)
-				for _, session := range sessions {
-					if session.AuthID == "mds-cephfs-ranks-"+s.token || session.AuthID == nativeName {
-						receipt.ResidualSessions = append(receipt.ResidualSessions, session)
-						goPresent = goPresent || session.AuthID == "mds-cephfs-ranks-"+s.token
-					}
-				}
-				goPresent = goPresent || err != nil
-			}
-		}
-		receipt.PinsRestored = true
-		switch {
-		case !receipt.TopologyRestored:
-			receipt.NamespaceNote = "topology not stable; pins and namespace are discarded with the owned filesystem"
-			receipt.PinsRestored = len(x.pinBaseline) == 0
-		case x.native == nil:
-			receipt.NamespaceNote = "native identity was never created; no pin or namespace mutation was possible"
-			receipt.NamespaceChecked, receipt.NamespaceRestored = true, true
-		case goPresent:
-			// A native mount could wait on capability revocations from a Go
-			// session whose process is gone. The filesystem removal discards it.
-			receipt.NamespaceNote = "Go session or journal pause still present; pin restoration and namespace readback skipped, both discarded with the owned filesystem"
-			receipt.PinsRestored = len(x.pinBaseline) == 0
-		default:
-			for _, target := range x.plan.pinTargets() {
-				baseline, changed := x.pinBaseline[target]
-				if !changed {
-					continue
-				}
-				entry := mdsCephFSRanksPinCleanup{Target: target, Baseline: baseline}
-				entry.State, entry.Readback, err = c.mdsCephFSRanksRestorePin(ctx, target, baseline)
-				receipt.Pins = x.pins
-				if err != nil {
-					entry.Error = err.Error()
-					receipt.PinsRestored = false
-					fail(err)
-				}
-				receipt.PinCleanup = append(receipt.PinCleanup, entry)
-			}
-			path, _ := x.plan.path("dir")
-			_, native, err := c.mdsCephFSRanksRunNative(ctx, "stat", path)
-			fail(err)
-			if err == nil {
-				receipt.Namespace, receipt.NamespaceChecked, receipt.NamespaceRestored = &native, true, !native.Stat.Exists
-				if native.Stat.Exists {
-					receipt.NamespaceNote = "the owned directory remained; it is discarded with the owned filesystem"
-				}
-			}
-		}
-		blocks, err := c.mdsSessionsBlocklist(ctx)
-		fail(err)
-		if err == nil {
-			for _, entry := range blocks {
-				if !slices.ContainsFunc(x.baselineBlocklist, func(b mdsSessionsBlock) bool { return b.Address == entry.Address && b.Range == entry.Range }) {
-					receipt.NewBlocklist = append(receipt.NewBlocklist, entry)
-				}
-			}
-			c.mdsCephFSRanksRestoreBlocklist(ctx, &receipt, fail)
-		}
+
+		c.waitRanksTopology(ctx, &receipt, fail)
+		c.restoreRanksRuntime(ctx, &receipt, fail)
+		goPresent := c.checkRanksSessions(ctx, &receipt, fail)
+		c.restoreRanksNamespace(ctx, &receipt, goPresent, fail)
+		c.checkRanksBlocklist(ctx, &receipt, fail)
 	} else {
 		receipt.NamespaceChecked, receipt.NamespaceRestored, receipt.BlocklistRestored, receipt.PinsRestored, receipt.TopologyRestored = true, true, true, true, true
 		receipt.RuntimeRestored = true
 		receipt.NamespaceNote = "preparation ended before any owned mutation was possible"
 	}
-	remove := func(config *ceph.ClientConfig, intent bool, label string) bool {
-		if config == nil {
-			if intent {
-				fail(fmt.Errorf("MDS CephFS ranks %s identity creation outcome is unknown", label))
-				return false
-			}
-			return true
-		}
-		err := config.Remove(ctx)
-		fail(err)
-		return err == nil
-	}
+	remove := cephFSRemover(ctx, "MDS CephFS ranks", fail)
 	receipt.ClientIdentityRemoved = remove(x.goClient, x.goIntent, "client")
 	receipt.NativeIdentityRemoved = remove(x.native, x.nativeIntent, "native oracle")
 	for _, err := range errs {
@@ -2087,6 +1968,202 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 		errs = append(errs, errors.New("MDS CephFS ranks cleanup did not verify every check"))
 	}
 	return errors.Join(errors.Join(errs...), writeMDSFreshJSON(x.out, "mds-cephfs-ranks-cleanup.json", receipt))
+}
+
+func (c *fixtureCluster) waitRanksTopology(ctx context.Context, receipt *mdsCephFSRanksCleanup, report func(error)) {
+	ctx, stop := context.WithTimeout(ctx, time.Minute)
+	defer stop()
+	fail := func(err error) {
+		if err != nil {
+			report(fmt.Errorf("ranks topology: %w", err))
+		}
+	}
+	x := c.mdsCephFSRanks
+	var t mdsCephFSRanksTopology
+	owned := c.mdsCephFSRankedOwned()
+	// An enable whose follower was never proven may still produce one.
+	shapes := []mdsCephFSRanksShape{x.shape}
+	if r := x.replayEnable; r != nil && r.State != "following" {
+		shapes = append(shapes, mdsCephFSRanksShape{Ranks: x.shape.Ranks, Follow: true})
+	}
+
+	err := pollUntil(ctx, 500*time.Millisecond, "wait for owned ranks", func(last *pollEvidence) (bool, error) {
+		current, err := c.mdsCephFSRanksTopology(ctx)
+		last.record(current, err)
+		if err != nil {
+			return false, nil
+		}
+		t = current
+		for _, shape := range shapes {
+			if err = t.stable(owned, shape); err == nil {
+				return true, nil
+			}
+		}
+		last.record(nil, err)
+		return false, nil
+	})
+	receipt.Topology = &t
+	receipt.TopologyRestored = err == nil
+	if err != nil {
+		receipt.TopologyNote = "the owned active ranks and their spare did not return; native mounts are skipped and the filesystem removal discards the namespace"
+		fail(err)
+	}
+}
+
+func (c *fixtureCluster) restoreRanksRuntime(ctx context.Context, receipt *mdsCephFSRanksCleanup, report func(error)) {
+	ctx, stop := context.WithTimeout(ctx, mdsRestoreBound)
+	defer stop()
+	fail := func(err error) {
+		if err != nil {
+			report(fmt.Errorf("ranks restore runtime: %w", err))
+		}
+	}
+	x, t := c.mdsCephFSRanks, *receipt.Topology
+	// A journal pause still in effect would stall every native mount (its
+	// session open is journaled on rank 0).
+	receipt.RuntimeRestored = true
+	for _, r := range x.runtime {
+		if !r.active() {
+			continue
+		}
+		d, present := r.runtimeDaemon(t)
+		switch {
+		case receipt.TopologyRestored && !present:
+			// The incarnation respawned (or was replaced): its runtime-only
+			// setting is gone with its process.
+			r.State = "discarded"
+		case receipt.TopologyRestored && d != nil:
+			r.State = "restore-intended"
+			if saveErr := c.mdsCephFSRanksJournal(); saveErr != nil {
+				receipt.RuntimeRestored = false
+				fail(saveErr)
+				continue
+			}
+			readback, setErr := c.mdsCephFSRanksSetRuntime(ctx, d, r.Name, r.Baseline)
+			r.RestoreReadback, r.State = readback, "restored"
+			if setErr != nil {
+				r.State, r.Error, receipt.RuntimeRestored = "restore-uncertain", setErr.Error(), false
+				fail(setErr)
+			}
+		default:
+			receipt.RuntimeRestored = false
+			fail(errors.New("MDS CephFS ranks runtime change cannot be attributed to its proven daemon process"))
+		}
+		fail(c.mdsCephFSRanksJournal())
+	}
+}
+
+func (c *fixtureCluster) checkRanksSessions(ctx context.Context, receipt *mdsCephFSRanksCleanup, report func(error)) bool {
+	ctx, stop := context.WithTimeout(ctx, mdsCheckBound)
+	defer stop()
+	fail := func(err error) {
+		if err != nil {
+			report(fmt.Errorf("ranks sessions: %w", err))
+		}
+	}
+	s, t := c.mdsFresh, *receipt.Topology
+	nativeName := "mds-cephfs-ranks-native-" + s.token
+	goPresent := !receipt.RuntimeRestored
+	if receipt.TopologyRestored {
+		for _, d := range t.Ranks {
+			sessions, err := c.mdsCephFSRanksSessions(ctx, d)
+			fail(err)
+			for _, session := range sessions {
+				if session.AuthID == "mds-cephfs-ranks-"+s.token || session.AuthID == nativeName {
+					receipt.ResidualSessions = append(receipt.ResidualSessions, session)
+					goPresent = goPresent || session.AuthID == "mds-cephfs-ranks-"+s.token
+				}
+			}
+			goPresent = goPresent || err != nil
+		}
+	}
+	return goPresent
+}
+
+func (c *fixtureCluster) restoreRanksNamespace(ctx context.Context, receipt *mdsCephFSRanksCleanup, goPresent bool, fail func(error)) {
+	x := c.mdsCephFSRanks
+	receipt.PinsRestored = true
+	switch {
+	case !receipt.TopologyRestored:
+		receipt.NamespaceNote = "topology not stable; pins and namespace are discarded with the owned filesystem"
+		receipt.PinsRestored = len(x.pinBaseline) == 0
+	case x.native == nil:
+		receipt.NamespaceNote = "native identity was never created; no pin or namespace mutation was possible"
+		receipt.NamespaceChecked, receipt.NamespaceRestored = true, true
+	case goPresent:
+		// A native mount could wait on capability revocations from a Go
+		// session whose process is gone. The filesystem removal discards it.
+		receipt.NamespaceNote = "Go session or journal pause still present; pin restoration and namespace readback skipped, both discarded with the owned filesystem"
+		receipt.PinsRestored = len(x.pinBaseline) == 0
+	default:
+
+		c.restoreRanksPins(ctx, receipt, fail)
+		c.checkRanksNamespace(ctx, receipt, fail)
+	}
+}
+
+func (c *fixtureCluster) restoreRanksPins(ctx context.Context, receipt *mdsCephFSRanksCleanup, fail func(error)) {
+	x := c.mdsCephFSRanks
+	for _, target := range x.plan.pinTargets() {
+		baseline, changed := x.pinBaseline[target]
+		if !changed {
+			continue
+		}
+		entry := mdsCephFSRanksPinCleanup{Target: target, Baseline: baseline}
+
+		call, stop := context.WithTimeout(ctx, mdsPinBound)
+		var err error
+		entry.State, entry.Readback, err = c.mdsCephFSRanksRestorePin(call, target, baseline)
+		stop()
+		receipt.Pins = x.pins
+		if err != nil {
+			entry.Error = err.Error()
+			receipt.PinsRestored = false
+			fail(fmt.Errorf("ranks restore pin %s: %w", target, err))
+		}
+		receipt.PinCleanup = append(receipt.PinCleanup, entry)
+	}
+}
+
+func (c *fixtureCluster) checkRanksNamespace(ctx context.Context, receipt *mdsCephFSRanksCleanup, report func(error)) {
+	ctx, stop := context.WithTimeout(ctx, mdsCheckBound)
+	defer stop()
+	fail := func(err error) {
+		if err != nil {
+			report(fmt.Errorf("ranks namespace: %w", err))
+		}
+	}
+	x := c.mdsCephFSRanks
+	path, _ := x.plan.path("dir")
+	_, native, err := c.mdsCephFSRanksRunNative(ctx, "stat", path)
+	fail(err)
+	if err == nil {
+		receipt.Namespace, receipt.NamespaceChecked, receipt.NamespaceRestored = &native, true, !native.Stat.Exists
+		if native.Stat.Exists {
+			receipt.NamespaceNote = "the owned directory remained; it is discarded with the owned filesystem"
+		}
+	}
+}
+
+func (c *fixtureCluster) checkRanksBlocklist(ctx context.Context, receipt *mdsCephFSRanksCleanup, report func(error)) {
+	ctx, stop := context.WithTimeout(ctx, mdsRestoreBound)
+	defer stop()
+	fail := func(err error) {
+		if err != nil {
+			report(fmt.Errorf("ranks blocklist: %w", err))
+		}
+	}
+	x := c.mdsCephFSRanks
+	blocks, err := c.mdsSessionsBlocklist(ctx)
+	fail(err)
+	if err == nil {
+		for _, entry := range blocks {
+			if !slices.ContainsFunc(x.baselineBlocklist, func(b mdsSessionsBlock) bool { return b.Address == entry.Address && b.Range == entry.Range }) {
+				receipt.NewBlocklist = append(receipt.NewBlocklist, entry)
+			}
+		}
+		c.mdsCephFSRanksRestoreBlocklist(ctx, receipt, fail)
+	}
 }
 
 // mdsCephFSRanksRestorePin returns one owned directory to its baseline pin

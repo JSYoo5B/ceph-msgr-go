@@ -3,15 +3,14 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
 )
 
 // Client.Statfs sends the MStatfs that librados cluster_stat and libcephfs
@@ -26,18 +25,14 @@ import (
 //
 //scenario:covers CLIENT to MON/MGR
 func TestCephMonStatfsIntegration(t *testing.T) {
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	c, _, base, _ := anyOSDFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
 	for _, name := range []string{"statfs-a", "statfs-b", "statfs-c"} {
 		poolSeed(t, ctx, 1, name, "", []byte("statfs payload "+name), nil)
 	}
-	agree := func() (control.StatfsResult, poolReceipt) {
+	agree := func() (cephmon.StatfsReplyResult, poolReceipt) {
 		deadline := time.Now().Add(120 * time.Second)
 		for {
 			goStat, err := c.Statfs(ctx, nil)
@@ -103,15 +98,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 	// An identity whose only MON grant is the fsid command lacks "pg" read: the
 	// MON drops the request without a reply, and the session stays usable.
 	t.Run("a capability-denied request is ignored by the MON", func(t *testing.T) {
-		options := integrationOptions(t)
-		encoded, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "configwatch.key"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
-			t.Fatal(err)
-		}
-		options.Identity = "client.configwatch"
+		options := restrictedOptions(t, "configwatch")
 		options.EnableOSD = true
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)

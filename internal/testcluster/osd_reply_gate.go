@@ -2,15 +2,12 @@ package testcluster
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
-	"io"
 	"net"
 	"sync"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // OSDReplyGate is a development-only fault for one object request of one
@@ -36,9 +33,8 @@ import (
 // transaction ID, and not whether a reply arrived. The caller must show
 // separately that the selected request is the only write of that size.
 //
-// Both modes count the writes of at least Threshold bytes on every wrapped
-// connection. A decoded run therefore shows whether the request selected by
-// the marker is the only such write of the same sequence.
+// Decoded mode measures complete outgoing frames, even across writes. In
+// undecoded mode only whole socket writes can be counted and measured.
 //
 // The gate observes bytes given to net.Conn.Write and returned by
 // net.Conn.Read. It does not count executions by the daemon.
@@ -74,11 +70,11 @@ type OSDReplyGateState struct {
 	Threshold   int  `json:"threshold"`
 	Connections int  `json:"connections"`
 	// Bound, BoundConnection (1-based dial order) and BoundWriteBytes
-	// describe the write the gate bound to.
+	// describe the frame (undecoded mode, the write) the gate bound to.
 	Bound           bool `json:"bound"`
 	BoundConnection int  `json:"bound_connection,omitempty"`
 	BoundWriteBytes int  `json:"bound_write_bytes,omitempty"`
-	// LargeWrites counts writes of at least Threshold bytes on every wrapped
+	// LargeWrites counts decoded frames or undecoded writes of at least Threshold bytes on every wrapped
 	// connection since the gate was created.
 	LargeWrites int `json:"large_writes"`
 	// Decoded mode only.
@@ -94,9 +90,6 @@ type OSDReplyGateState struct {
 	// gate then forwards that connection unchanged and withholds nothing.
 	Error string `json:"error,omitempty"`
 }
-
-// osdReplyGateFrameLimit bounds one decoded frame of a gated stream.
-const osdReplyGateFrameLimit = 4 << 20
 
 // NewOSDReplyGate returns a gate for CRC streams (decoded) or for streams it
 // cannot read. threshold must be positive.
@@ -117,7 +110,15 @@ func (g *OSDReplyGate) Wrap(conn net.Conn) net.Conn {
 	defer g.mu.Unlock()
 	g.connections++
 	g.state.Connections = g.connections
-	return &osdReplyGateConn{Conn: conn, gate: g, index: g.connections, closed: make(chan struct{})}
+	c := &osdReplyGateConn{Conn: conn, gate: g, index: g.connections, closed: make(chan struct{})}
+	if g.decoded {
+		c.Conn = NewCRCReplyConn(conn, CRCReplyHooks{
+			Written:  func(m message.Message, n int) { g.written(c, m, n) },
+			Withhold: func(m message.Message, n int) bool { return g.withholds(c, m, n) },
+			Held:     c.notifyHeld, Fail: g.fail,
+		})
+	}
+	return c
 }
 
 // Arm selects the request whose reply is withheld. A decoded gate needs the
@@ -182,41 +183,30 @@ func (g *OSDReplyGate) fail(err error) {
 	}
 }
 
-// written is called with every outgoing write before it leaves.
-func (g *OSDReplyGate) written(c *osdReplyGateConn, p []byte) {
+// written is called before the last bytes of a frame or an undecoded write leave.
+func (g *OSDReplyGate) written(c *osdReplyGateConn, m message.Message, size int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	large := g.threshold > 0 && len(p) >= g.threshold
+	large := g.threshold > 0 && size >= g.threshold
 	if large {
 		g.state.LargeWrites++
 	}
 	if !g.decoded {
 		if large && g.armed && !g.bound {
-			g.bind(c, len(p))
+			g.bind(c, size)
 			c.blockAll = true
 		}
 		return
 	}
-	// The session writes one complete frame per Write call.
-	if !g.armed || len(p) < 32 || p[0] != byte(transport.Message) || wire.CRC(0, p[:28]) != binary.LittleEndian.Uint32(p[28:32]) {
-		return
-	}
-	reader := bytes.NewReader(p)
-	frame, err := transport.NewReader(reader, osdReplyGateFrameLimit).Read()
-	if err != nil || reader.Len() != 0 {
-		return
-	}
-	message, err := transport.DecodeMessage(frame)
-	if err != nil || message.Type != ceph.OSDOpMessage ||
-		!bytes.Contains(message.Front, g.marker) && !bytes.Contains(message.Middle, g.marker) && !bytes.Contains(message.Data, g.marker) {
+	if !g.armed || m.Type != ceph.OSDOpMessage || !bytes.Contains(m.Front, g.marker) && !bytes.Contains(m.Middle, g.marker) && !bytes.Contains(m.Data, g.marker) {
 		return
 	}
 	*g.state.MarkedRequests++
 	g.state.MarkedConnections = append(g.state.MarkedConnections, c.index)
 	if !g.bound {
-		transaction, sequence := message.Transaction, message.Sequence
+		transaction, sequence := m.Transaction, m.Sequence
 		g.state.Transaction, g.state.Sequence = &transaction, &sequence
-		g.bind(c, len(p))
+		g.bind(c, size)
 	}
 }
 
@@ -226,13 +216,13 @@ func (g *OSDReplyGate) bind(c *osdReplyGateConn, size int) {
 	g.boundOnce.Do(func() { close(g.boundCh) })
 }
 
-func (g *OSDReplyGate) withholds(c *osdReplyGateConn, message message.Message, frameBytes int) bool {
+func (g *OSDReplyGate) withholds(c *osdReplyGateConn, m message.Message, frameBytes int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.bound || g.holder != c || message.Type != ceph.OSDOpReplyMessage || message.Transaction != *g.state.Transaction {
+	if !g.bound || g.holder != c || m.Type != ceph.OSDOpReplyMessage || m.Transaction != *g.state.Transaction {
 		return false
 	}
-	g.state.Held = &OSDHeldReply{c.index, message.Type, message.Transaction, message.Sequence, frameBytes}
+	g.state.Held = &OSDHeldReply{c.index, m.Type, m.Transaction, m.Sequence, frameBytes}
 	return true
 }
 
@@ -244,150 +234,42 @@ type osdReplyGateConn struct {
 	closeOnce sync.Once
 	closeErr  error
 	// blockAll is set under gate.mu before the binding write leaves and read
-	// under readMu afterwards (undecoded mode).
+	// under gate.mu afterwards (undecoded mode).
 	blockAll bool
 
-	readMu      sync.Mutex
-	bannerDone  bool
-	passthrough bool
-	// pending holds received bytes of a frame that is not complete yet; ready
-	// holds complete frames that are released to the reader unchanged.
-	pending, ready []byte
-	readErr        error
+	readMu sync.Mutex
 }
 
 func (c *osdReplyGateConn) Write(p []byte) (int, error) {
-	// Bind before the bytes leave, so the reply cannot pass ahead of it.
-	c.gate.written(c, p)
+	if !c.gate.decoded {
+		c.gate.written(c, message.Message{}, len(p))
+	}
 	return c.Conn.Write(p)
 }
-
-func (c *osdReplyGateConn) blocking() bool {
-	c.gate.mu.Lock()
-	defer c.gate.mu.Unlock()
-	return c.blockAll
-}
-
-func (c *osdReplyGateConn) park() (int, error) {
-	c.gate.heldOnce.Do(func() { close(c.gate.heldCh) })
-	<-c.closed
-	return 0, net.ErrClosed
-}
+func (c *osdReplyGateConn) notifyHeld() { c.gate.heldOnce.Do(func() { close(c.gate.heldCh) }) }
 
 func (c *osdReplyGateConn) Read(p []byte) (int, error) {
+	if c.gate.decoded {
+		return c.Conn.Read(p)
+	}
 	if len(p) == 0 {
 		return 0, nil
 	}
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	if !c.gate.decoded {
-		n, err := c.Conn.Read(p)
-		if n > 0 && c.blocking() {
-			c.gate.mu.Lock()
-			*c.gate.state.WithheldBytesSeen = true
-			c.gate.mu.Unlock()
-			return c.park()
-		}
-		return n, err
+	n, err := c.Conn.Read(p)
+	c.gate.mu.Lock()
+	block := n > 0 && c.blockAll
+	if block {
+		*c.gate.state.WithheldBytesSeen = true
 	}
-	for {
-		if len(c.ready) > 0 {
-			n := copy(p, c.ready)
-			c.ready = c.ready[n:]
-			return n, nil
-		}
-		if !c.passthrough {
-			progressed, withheld := c.parse()
-			if len(c.ready) > 0 {
-				// Complete frames before the withheld reply, also from the
-				// same underlying read, are delivered first.
-				continue
-			}
-			if withheld {
-				return c.park()
-			}
-			if progressed {
-				continue
-			}
-		}
-		if c.readErr != nil {
-			// The stream ended inside a frame: release the remaining bytes
-			// unchanged, then the original error.
-			if len(c.pending) > 0 {
-				c.ready, c.pending = c.pending, nil
-				continue
-			}
-			return 0, c.readErr
-		}
-		if c.passthrough {
-			return c.Conn.Read(p)
-		}
-		buffer := make([]byte, 32<<10)
-		n, err := c.Conn.Read(buffer)
-		c.pending = append(c.pending, buffer[:n]...)
-		if err != nil {
-			c.readErr = err
-		}
+	c.gate.mu.Unlock()
+	if block {
+		c.notifyHeld()
+		<-c.closed
+		return 0, net.ErrClosed
 	}
-}
-
-// parse moves every complete leading unit of pending (the banner, then whole
-// frames) to ready. It stops at an incomplete frame, or at the withheld reply,
-// which stays in pending and is never released.
-func (c *osdReplyGateConn) parse() (progressed, withheld bool) {
-	for len(c.pending) > 0 {
-		if !c.bannerDone {
-			if len(c.pending) < len(transport.BannerPrefix)+2 {
-				return progressed, false
-			}
-			if !bytes.HasPrefix(c.pending, []byte(transport.BannerPrefix)) {
-				c.abandon(errors.New("gated stream does not start with a msgr2 banner"))
-				return true, false
-			}
-			size := len(transport.BannerPrefix) + 2 + int(binary.LittleEndian.Uint16(c.pending[len(transport.BannerPrefix):]))
-			if len(c.pending) < size {
-				return progressed, false
-			}
-			c.release(size)
-			c.bannerDone, progressed = true, true
-			continue
-		}
-		input := bytes.NewReader(c.pending)
-		frame, err := transport.NewReader(input, osdReplyGateFrameLimit).Read()
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return progressed, false
-		}
-		if err != nil {
-			c.abandon(err)
-			return true, false
-		}
-		consumed := len(c.pending) - input.Len()
-		if frame.Tag == transport.Message {
-			message, err := transport.DecodeMessage(frame)
-			if err != nil {
-				c.abandon(err)
-				return true, false
-			}
-			if c.gate.withholds(c, message, consumed) {
-				return progressed, true
-			}
-		}
-		c.release(consumed)
-		progressed = true
-	}
-	return progressed, false
-}
-
-func (c *osdReplyGateConn) release(n int) {
-	c.ready = append(c.ready, c.pending[:n]...)
-	c.pending = c.pending[n:]
-}
-
-// abandon records why the stream can no longer be decoded and forwards the
-// remaining bytes unchanged. The recorded error fails the test relying on it.
-func (c *osdReplyGateConn) abandon(err error) {
-	c.gate.fail(err)
-	c.ready, c.pending, c.passthrough = append(c.ready, c.pending...), nil, true
+	return n, err
 }
 
 // Close closes the underlying connection once and gives every caller that

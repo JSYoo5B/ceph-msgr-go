@@ -12,7 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -33,7 +32,7 @@ func MonMgrReportFrameSize(r cephmgr.MonMgrReport) uint64 {
 	for _, p := range r.Progress {
 		n += 4 + uint64(len(p.ID)) + 6 + 4 + uint64(len(p.Message)) + 4 + 1
 	}
-	return n + 8 + uint64(len(r.Digest)) + 41
+	return n + 8 + uint64(len(r.Digest)) + message.HeaderSize
 }
 
 // EncodeMonMgrReport builds MMonMgrReport 3/1. Health checks and progress
@@ -56,7 +55,7 @@ func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, 
 		if i > 0 && checks[i-1].Code == c.Code {
 			return refuse("duplicate health check %q", c.Code)
 		}
-		if c.Severity > cephmgr.HealthOK {
+		if c.Severity > ceph.HealthOK {
 			return refuse("health check %q severity %d", c.Code, c.Severity)
 		}
 	}
@@ -74,7 +73,7 @@ func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, 
 		return refuse("digest: %v", err)
 	}
 	if len(r.ServiceMap) != 0 {
-		if _, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: r.ServiceMap}, limit); err != nil {
+		if _, err := decodeServiceMap(wire.NewDecoderLimit(r.ServiceMap, codec.Limit(limit)), r.ServiceMap); err != nil {
 			return refuse("service map: %v", err)
 		}
 	}
@@ -112,7 +111,7 @@ func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, 
 		e.Struct(2, 1, v.Data)
 	}
 	e.U64(r.GlobalID)
-	if uint64(len(e.Data))+uint64(len(r.Digest))+41 > uint64(limit) {
+	if uint64(len(e.Data))+uint64(len(r.Digest))+message.HeaderSize > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	return message.Message{Type: ceph.MonMgrReportMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: bytes.Clone(r.Digest)}, nil

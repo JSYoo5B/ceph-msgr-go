@@ -9,7 +9,6 @@ import (
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -74,7 +73,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 // DecodeMgrDaemonOpen reads MMgrOpen versions 1 to 3 as DaemonServer
 // receives it. The data segment carries nothing and must be empty.
 func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOpen, err error) {
-	defer codec.WrapDecode("MGR open", &err)
+	defer codec.AbortDecode("MGR open", &o, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrOpenMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return o, err
@@ -104,7 +103,7 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOp
 
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
 func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemonUpdate, err error) {
-	defer codec.WrapDecode("MGR update", &err)
+	defer codec.AbortDecode("MGR update", &u, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrUpdateMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return u, err
@@ -130,12 +129,20 @@ func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemon
 
 // DecodeMgrDaemonClose reads an MMgrClose a daemon or client sent (header
 // 1/1, empty middle and data).
-func DecodeMgrDaemonClose(m message.Message, limit uint32) (MgrDaemonClose, error) {
-	service, daemon, err := DecodeMgrClose(m, limit)
+func DecodeMgrDaemonClose(m message.Message, limit uint32) (c MgrDaemonClose, err error) {
+	defer codec.AbortDecode("MGR close", &c, &err)
+	// MgrCloseEcho reuses the whole front under a 1/1 header. A client
+	// may ignore a compatible tail, but this acknowledgement cannot.
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.MgrCloseMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
-		return MgrDaemonClose{}, err
+		return c, err
 	}
-	return MgrDaemonClose{DaemonName: daemon, ServiceName: service, front: slices.Clone(m.Front)}, nil
+	c.DaemonName, c.ServiceName = readMgrClose(d)
+	if err = d.Done(); err != nil {
+		return c, err
+	}
+	c.front = slices.Clone(m.Front)
+	return c, nil
 }
 
 // MgrCloseEcho is native handle_close's acknowledgement: the same MMgrClose
@@ -191,7 +198,7 @@ func decodeMetricPayload(d *wire.Decoder) *cephmgr.MgrMetricPayload {
 // withdrawals and the packed buffer are returned together and in order;
 // MgrCounterSchema reads the packed values.
 func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemonReport, err error) {
-	defer codec.WrapDecode("MGR report", &err)
+	defer codec.AbortDecode("MGR report", &r, &err)
 	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrReportMessage, Version: 9, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err
@@ -278,28 +285,43 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemon
 type MgrCounterSchema struct {
 	types     map[string]uint8
 	pathBytes int
-	declared  map[string]struct{}
+	paths     []string // immutable, in packed order
 }
 
-// Clone returns an independent copy of the schema, so that a report can be
-// applied to the copy and the copy kept only if the report is sent.
-func (s *MgrCounterSchema) Clone() MgrCounterSchema {
-	return MgrCounterSchema{types: maps.Clone(s.types), pathBytes: s.pathBytes, declared: maps.Clone(s.declared)}
-}
+// Clone returns an independent schema. Apply replaces shared storage only
+// when a report changes the declarations.
+func (s *MgrCounterSchema) Clone() MgrCounterSchema { return *s }
 
-// Declared returns the connection's current counter paths in packed order.
+// Declared returns a private copy of the active paths in packed order.
 func (s *MgrCounterSchema) Declared() []string {
-	out := make([]string, 0, len(s.declared))
-	for p := range s.declared {
-		out = append(out, p)
-	}
-	slices.Sort(out)
-	return out
+	return append([]string{}, s.paths...)
 }
 
-// Apply reads one report's packed counters and, on success, commits its
-// declarations and withdrawals.
-func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounterValue, error) {
+func (s *MgrCounterSchema) reportPaths(r cephmgr.MgrDaemonReport) []string {
+	if len(r.Declare) == 0 && len(r.Undeclare) == 0 {
+		return s.paths
+	}
+	active := make(map[string]struct{}, len(s.paths)+len(r.Declare))
+	for _, p := range s.paths {
+		active[p] = struct{}{}
+	}
+	for _, t := range r.Declare {
+		active[t.Path] = struct{}{}
+	}
+	for _, p := range r.Undeclare {
+		delete(active, p)
+	}
+	paths := make([]string, 0, len(active))
+	for path := range active {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+// Apply reads one report under the session frame limit (zero selects the
+// default) and commits declarations and withdrawals only on success.
+func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport, limit uint32) ([]cephmgr.MgrCounterValue, error) {
 	types := s.types
 	var added map[string]uint8
 	addedBytes := 0
@@ -318,28 +340,14 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 		return nil, fmt.Errorf("%w: %d retained and %d new counter types, %d and %d path bytes: %w",
 			cephmgr.ErrMgrCounterSchemaLimit, len(types), len(added), s.pathBytes, addedBytes, wire.ErrLimit)
 	}
-	declared := make(map[string]struct{}, len(s.declared)+len(r.Declare))
-	for p := range s.declared {
-		declared[p] = struct{}{}
-	}
-	for _, t := range r.Declare {
-		declared[t.Path] = struct{}{}
-	}
 	typeOf := func(path string) uint8 {
 		if t, ok := types[path]; ok {
 			return t
 		}
 		return added[path]
 	}
-	for _, p := range r.Undeclare {
-		delete(declared, p)
-	}
-	paths := make([]string, 0, len(declared))
-	for p := range declared {
-		paths = append(paths, p)
-	}
-	slices.Sort(paths)
-	d := wire.NewDecoder(r.Packed)
+	paths := s.reportPaths(r)
+	d := wire.NewDecoderLimit(r.Packed, codec.Limit(limit))
 	version, packed := d.Struct(1)
 	values := make([]cephmgr.MgrCounterValue, 0, len(paths))
 	for _, p := range paths {
@@ -362,15 +370,15 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 		}
 	}
 	if len(added) != 0 {
-		if s.types == nil {
-			s.types = make(map[string]uint8, len(added))
-		}
-		for p, t := range added {
-			s.types[p] = t
+		if len(s.types) == 0 {
+			s.types = added
+		} else {
+			s.types = maps.Clone(s.types)
+			maps.Copy(s.types, added)
 		}
 		s.pathBytes += addedBytes
 	}
-	s.declared = declared
+	s.paths = paths
 	return values, nil
 }
 
@@ -410,7 +418,7 @@ func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit u
 		size += 4 + uint64(max(len(m.Payload), 6))
 	}
 	// The message header counts against limit with the front.
-	if 41+size > uint64(limit) {
+	if message.HeaderSize+size > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}

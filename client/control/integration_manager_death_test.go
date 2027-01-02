@@ -3,12 +3,12 @@ package control_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -28,10 +28,7 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	old, name, id := client.Of(c).Mgr, client.Of(c).MgrMap.Name, client.Of(c).MgrMap.GlobalID
 	client.Of(c).Mu.Unlock()
 	ticket := client.Of(c).SnapshotAuth().Tickets[ceph.EntityTypeAuth]
-	started := time.Now()
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
-		t.Fatal("stop active MGR process", err)
-	}
+	// Register recovery before the stop can be published without an acknowledgement.
 	defer func() {
 		// A cold MGR loads its Python modules before it can send a standby
 		// beacon. Allow setup and that load to finish independently of the
@@ -73,6 +70,10 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 			}
 		}
 	}()
+	started := time.Now()
+	if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
+		t.Fatal("stop active MGR process", err)
+	}
 	select {
 	case <-old.Done():
 	case <-ctx.Done():

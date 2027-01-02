@@ -5,16 +5,17 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // tierTestRequest is the native request shape of one tier operation:
@@ -102,7 +103,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				}
 			}
 			for name, edit := range cases {
-				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), name), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%#x/%s", profileName(profile), uint16(code), name), func(t *testing.T) {
 					o := cachePreflightConnection(profile)
 					r := tierTestRequest(code)
 					if profile.ReplicatedPG() {
@@ -112,10 +113,6 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 					switch name {
 					case "flags", "with-reference", "compound":
 						want = cephosd.ErrOperation
-					case "erasure":
-						if profile.RequestV9() {
-							want = cephosd.ErrOperation
-						}
 					}
 					requirePreflightRefusal(t, o, r, edit, want)
 				})
@@ -128,7 +125,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 // request input with its placement and the request-flag offset of the front.
 func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Connection, *osdTestPeer, context.Context, *atomic.Uint32, Request, int) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := osdTestContext(t)
 	input := osdValidationRequest()
 	input.ClientIncarnation = 23
 	input.Operations = []Operation{{Code: code}}
@@ -145,7 +142,7 @@ func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Conne
 		if err != nil {
 			t.Fatal(err)
 		}
-		return o, <-peers, ctx, dials, input, 8
+		return o, nextOSDPeer(t, peers), ctx, dials, input, 8
 	}
 	_, o, peer, ctx, dials := replicatedReplyV8ProfileOpen(t, profile)
 	input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -155,7 +152,7 @@ func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Conne
 func tierTestReply(t *testing.T, profile control.OSDProfile, input Request, perOp, code int32, flags uint64) message.Message {
 	t.Helper()
 	if profile == control.OSDProfileObjectHash {
-		return osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)
+		return syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)
 	}
 	return replyV8ProfileMessage(input, make([][]byte, 1), []int32{perOp}, code, flags, false)
 }
@@ -181,7 +178,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 			{TierFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
 			{TierEvict, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
 		} {
-			t.Run(fmt.Sprintf("%s/%#x", profileNameForCacheTest(profile), uint16(tc.code)), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%#x", profileName(profile), uint16(tc.code)), func(t *testing.T) {
 				o, peer, ctx, dials, input, offset := tierTestOpen(t, profile, tc.code)
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
@@ -198,10 +195,10 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				}
 				reply := tierTestReply(t, profile, input, tc.refusal, tc.refusal, cephosd.FlagAck|cephosd.FlagOnDisk)
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
-				got := <-done
+				got := clienttest.Receive(t, done)
 				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &server) || server.Code != tc.refusal || errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
@@ -258,14 +255,14 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 				ok    bool
 			}{{"ack-only", cephosd.FlagAck, 0, false}, {"onnvram-only", cephosd.FlagOnNVRAM, 0, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, 0, false},
 				{"ondisk", cephosd.FlagOnDisk, 0, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, 0, true}, {"ack-only-refusal", cephosd.FlagAck, -2, true}} {
-				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), tc.name), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%#x/%s", profileName(profile), uint16(code), tc.name), func(t *testing.T) {
 					o, peer, ctx, _, input, _ := tierTestOpen(t, profile, code)
 					done := make(chan result, 1)
 					go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 					sent := peer.next(t)
 					reply := tierTestReply(t, profile, input, tc.code, tc.code, tc.flags)
 					reply.Transaction = sent.Transaction
-					if err := osdMapsWrite(peer, reply); err != nil {
+					if err := peer.writeMessage(reply); err != nil {
 						t.Fatal(err)
 					}
 					var got result
@@ -321,14 +318,14 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 			{"evict-eagain", TierEvict, -11, cephosd.FlagOnDisk, false},
 			{"promote-eagain", TierPromote, -11, cephosd.FlagOnDisk, false},
 		} {
-			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+tc.name, func(t *testing.T) {
 				o, peer, ctx, _, input, _ := tierTestOpen(t, profile, tc.code)
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 				sent := peer.next(t)
 				reply := tierTestReply(t, profile, input, tc.perOp, 0, tc.flags)
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
 				var got result

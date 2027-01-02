@@ -275,7 +275,7 @@ func (c *fixtureCluster) copyFromErrorControl(ctx context.Context, out string, f
 		if multi {
 			chunk = copyFromMultiChunkLimit
 		}
-		c.copyFromError, err = beginCopyFromError(ctx, c.profile.release().Commit, osds[0].ID, chunk, c.adminSocket)
+		c.copyFromError, err = beginCopyFromError(ctx, c.profile.roleRelease(osdCeph).Commit, osds[0].ID, chunk, c.adminSocket)
 		c.copyFromErrorOut = out
 	case "restore":
 		if c.copyFromError == nil {
@@ -283,9 +283,9 @@ func (c *fixtureCluster) copyFromErrorControl(ctx context.Context, out string, f
 		}
 		err = c.copyFromError.Restore(ctx)
 	case "history":
-		err = observeCopyGetHistory(ctx, c.profile.release().Commit, out, osds[0].ID, c.adminSocket)
+		err = observeCopyGetHistory(ctx, c.profile.roleRelease(osdCeph).Commit, out, osds[0].ID, c.adminSocket)
 	case "staging":
-		err = observeCopyStaging(ctx, c.profile.release().Commit, out, osds[0].ID, fields[2], c.adminSocket)
+		err = observeCopyStaging(ctx, c.profile.roleRelease(osdCeph).Commit, out, osds[0].ID, fields[2], c.adminSocket)
 	default:
 		return errors.New("invalid copy-error scope action")
 	}

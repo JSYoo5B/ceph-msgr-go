@@ -2,8 +2,9 @@ package main
 
 import (
 	"errors"
-	"github.com/containerd/errdefs"
 	"testing"
+
+	"github.com/containerd/errdefs"
 )
 
 func TestColdBootstrapCleanupRejectsUnreadableOwnership(t *testing.T) {

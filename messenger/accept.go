@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"errors"
@@ -14,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -44,8 +44,11 @@ type AcceptPolicy struct {
 	// method allowed; its refusals are answered with AUTH_BAD_METHOD
 	// (AuthRefusal).
 	Verifier func(peerType uint8, mode ConnectionMode) Verifier
-	// HandshakeLimit bounds every frame before publication; MessageLimit
-	// replaces it on the published transport.
+	// HandshakeLimit bounds logical segment bytes per frame before
+	// publication, including unauthenticated traffic. MessageLimit applies
+	// after publication. Zero on either selects wire.DefaultLimit (16 MiB).
+	// Match the effective MessageLimit of every Lossless registry so a
+	// queued frame cannot exceed the accepted transport's limit.
 	HandshakeLimit, MessageLimit uint32
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
 	// admitted. It identifies the published connection. Zero signals exhaustion.
@@ -60,15 +63,12 @@ type AcceptPolicy struct {
 	// lossless registry, whose Target and PeerID are then unset. A non-nil
 	// error refuses the peer without a frame.
 	CheckIdentity func(AcceptedPeer) error
-	// Lossless, when set, holds the sessions of its peer type:
-	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
-	// its existing sessions, as native handle_existing_connection and
+	// Lossless lists the session registries, one per peer type.
+	// CLIENT_IDENT and SESSION_RECONNECT are decided against
+	// the matching registry, as native handle_existing_connection and
 	// handle_reconnect do, and an admitted connection is handed to its
-	// session instead of being returned as a Transport. MoreLossless holds
-	// the sessions of further peer types, each registry's PeerType distinct
-	// (an MDS serves MDS peers and CLIENTs under two policies).
-	Lossless     *Lossless
-	MoreLossless []*Lossless
+	// session instead of being returned as a Transport.
+	Lossless []*Lossless
 }
 
 // AcceptPeerFeatures are the SERVER_IDENT supported and required masks sent
@@ -99,8 +99,7 @@ type AcceptedPeer struct {
 	Verifier Verifier
 	// Compression is the onwire method selected for this connection.
 	Compression Compression
-	// Link is the session that took the connection through Lossless or
-	// MoreLossless. Published reports that the connection created it.
+	// Link is the session that took the connection through Lossless. Published reports that the connection created it.
 	Link      *Link
 	Published bool
 }
@@ -162,12 +161,11 @@ const maxAcceptFrames = 8
 // handshake; a published transport has its deadline cleared and its owner
 // closes it. Failures are *AcceptError, returned with the peer fields
 // established before the failure (for a refusal record; never a session).
-// When a registry in Lossless or MoreLossless accepts the peer type and
+// When a registry in Lossless accepts the peer type and
 // takes ownership of the connection, Accept returns a nil transport, the
 // peer with AcceptedPeer.Link set and a nil error.
 func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transport, _ AcceptedPeer, err error) {
-	stage := AcceptBanner
-	refused := false
+	a := &acceptor{stage: AcceptBanner}
 	if policy.Timeout == 0 {
 		policy.Timeout = 10 * time.Second
 	}
@@ -185,12 +183,12 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 		}
 		if err != nil {
 			_ = conn.Close()
-			if ctx.Err() != nil && !refused {
+			if ctx.Err() != nil && !a.refused {
 				err = ctx.Err()
 			}
 			var accept *AcceptError
 			if !errors.As(err, &accept) {
-				err = &AcceptError{Stage: stage, Refused: refused, Err: err}
+				err = &AcceptError{Stage: a.stage, Refused: a.refused, Err: err}
 			}
 		}
 	}()
@@ -214,22 +212,22 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	if err = conn.SetDeadline(deadline); err != nil {
 		return nil, AcceptedPeer{}, err
 	}
-	a := &acceptor{policy: policy, rx: &recordingReader{Reader: conn, active: true}}
+	a.policy, a.rx = policy, &recordingReader{Reader: conn, active: true}
 	a.tx = &recordingWriter{Writer: conn, active: true}
 	a.r, a.w = transport.NewReader(a.rx, policy.HandshakeLimit), transport.NewWriter(a.tx, policy.HandshakeLimit)
 	a.peer.Mode = policy.Mode
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
-		a.socketPeer = ceph.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
+		a.socketPeer = ceph.Address{Type: ceph.AddressMsgr2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
 	}
 	defer func() {
 		// Release an unfinished claim. An existing link retains the new
 		// identity in case the peer received SERVER_IDENT.
 		if err != nil && a.claim != nil {
-			a.claim.abort(err)
+			a.claim.abort()
 		}
 	}()
-	if err = a.run(ctx, &stage, &refused); err != nil {
+	if err = a.run(ctx); err != nil {
 		return nil, a.peer, err
 	}
 	stopped = stop()
@@ -241,7 +239,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 	}
 	a.r.SetLimit(policy.MessageLimit)
 	a.w.SetLimit(policy.MessageLimit)
-	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features, Compression: a.peer.Compression}
+	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features, peerSupported: a.peer.PeerSupported, Compression: a.peer.Compression}
 	if a.claim != nil {
 		claim := a.claim
 		a.claim = nil
@@ -257,6 +255,8 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transpo
 }
 
 type acceptor struct {
+	stage      AcceptStage
+	refused    bool
 	policy     AcceptPolicy
 	masks      AcceptPeerFeatures // the admitted peer type's
 	rx         *recordingReader
@@ -296,7 +296,7 @@ func (a *acceptor) awaitClose(refusal error) error {
 	return refusal
 }
 
-func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) error {
+func (a *acceptor) run(ctx context.Context) error {
 	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
 	if err := transport.WriteFull(a.tx, local.Encode()); err != nil {
 		return err
@@ -306,7 +306,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 		return err
 	}
 	a.compress = banner.Supported&transport.Compression != 0
-	*stage = AcceptHello
+	a.stage = AcceptHello
 	if err := a.write(transport.Hello, a.helloPayload()); err != nil {
 		return err
 	}
@@ -325,26 +325,26 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	masks, admitted := a.policy.Peers[a.peer.PeerType]
 	if !admitted {
-		*refused = true
+		a.refused = true
 		return fmt.Errorf("%w: peer entity type %d is not admitted", ErrPeerIdentity, a.peer.PeerType)
 	}
 	a.masks = masks
-	*stage = AcceptAuthentication
-	if err := a.authenticate(refused); err != nil {
+	a.stage = AcceptAuthentication
+	if err := a.authenticate(); err != nil {
 		return err
 	}
-	*stage = AcceptSignature
+	a.stage = AcceptSignature
 	if err := a.verifyTranscripts(); err != nil {
 		return err
 	}
 	if a.compress {
-		*stage = AcceptCompression
+		a.stage = AcceptCompression
 		if err := a.negotiateCompression(); err != nil {
 			return err
 		}
 	}
-	*stage = AcceptIdentification
-	if err := a.identify(refused); err != nil {
+	a.stage = AcceptIdentification
+	if err := a.identify(); err != nil {
 		return err
 	}
 	if a.claim != nil {
@@ -353,16 +353,16 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	lossless := a.lossless()
 	if lossless && (a.peer.PeerFlags&sessionFlagLossy != 0 || a.peer.PeerCookie == 0) {
-		*refused = true
+		a.refused = true
 		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", ErrSessionPolicy)
 	}
-	*stage = AcceptAuthorization
+	a.stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {
 		// A hook that ended with the handshake decided nothing.
-		*refused = ctx.Err() == nil
+		a.refused = ctx.Err() == nil
 		return err
 	}
-	*stage = AcceptIdentification
+	a.stage = AcceptIdentification
 	if !lossless {
 		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
 		if a.peer.ServerGlobalSeq == 0 {
@@ -372,12 +372,12 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	claim, answer, err := a.registry().clientIdent(a.peer, a.policy.ServerID, a.policy.ServerEpoch)
 	if err != nil {
-		*refused = refusedByLink(err)
+		a.refused = refusedByLink(err)
 		return err
 	}
 	if claim == nil {
 		// The existing session wins the connection race.
-		*refused = true
+		a.refused = true
 		if err := a.write(answer.tag, answer.payload); err != nil {
 			return err
 		}
@@ -393,10 +393,7 @@ func (a *acceptor) lossless() bool { return a.registry() != nil }
 
 // registry is the lossless registry of the admitted peer type, or nil.
 func (a *acceptor) registry() *Lossless {
-	if r := a.policy.Lossless; r != nil && a.peer.PeerType == r.config.PeerType {
-		return r
-	}
-	for _, r := range a.policy.MoreLossless {
+	for _, r := range a.policy.Lossless {
 		if r != nil && a.peer.PeerType == r.config.PeerType {
 			return r
 		}
@@ -491,7 +488,7 @@ func (a *acceptor) badMethod(method uint32, code int32) error {
 }
 
 // authenticate runs the verifier's exchange through AUTH_DONE.
-func (a *acceptor) authenticate(refused *bool) error {
+func (a *acceptor) authenticate() error {
 	a.verifier = a.policy.Verifier(a.peer.PeerType, a.policy.Mode)
 	if a.verifier == nil {
 		return errors.New("ceph messenger: no verifier for the peer type")
@@ -516,7 +513,7 @@ func (a *acceptor) authenticate(refused *bool) error {
 				return fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			if method != a.verifier.Method() || !slices.Contains(modes, uint32(a.policy.Mode)) {
-				*refused = true
+				a.refused = true
 				if err := a.badMethod(method, errnoEOPNOTSUPP); err != nil {
 					return err
 				}
@@ -536,7 +533,7 @@ func (a *acceptor) authenticate(refused *bool) error {
 			if !errors.As(err, &refusal) {
 				return err
 			}
-			*refused = true
+			a.refused = true
 			if err := a.badMethod(a.verifier.Method(), refusal.Code); err != nil {
 				return err
 			}
@@ -580,8 +577,8 @@ func (a *acceptor) verifyTranscripts() error {
 	sig := key.Signature(a.rx.data.Bytes())
 	expected := key.Signature(a.tx.data.Bytes())
 	a.rx.active, a.tx.active = false, false
-	a.rx.data.Reset()
-	a.tx.data.Reset()
+	a.rx.data = bytes.Buffer{}
+	a.tx.data = bytes.Buffer{}
 	if err := a.write(transport.AuthSignature, sig); err != nil {
 		return err
 	}
@@ -629,13 +626,13 @@ func (a *acceptor) negotiateCompression() error {
 	if err := a.r.EnableCompression(transport.CompressionAlgorithm(selected)); err != nil {
 		return err
 	}
-	return a.w.EnableCompression(transport.CompressionAlgorithm(selected), 0)
+	return a.w.EnableCompression(transport.CompressionAlgorithm(selected))
 }
 
 // identify reads CLIENT_IDENT, answering SESSION_RECONNECT with a full
 // SESSION_RESET and a missing required feature with IDENT_MISSING_FEATURES,
 // within maxAcceptFrames frames.
-func (a *acceptor) identify(refused *bool) error {
+func (a *acceptor) identify() error {
 	var refusal error
 	for range maxAcceptFrames {
 		f, err := a.read()
@@ -648,13 +645,13 @@ func (a *acceptor) identify(refused *bool) error {
 		if f.Tag == transport.SessionReconnect || f.Tag == transport.ClientIdent {
 			// The peer continues after IDENT_MISSING_FEATURES: that refusal
 			// no longer decides the outcome.
-			refusal, *refused = nil, false
+			refusal, a.refused = nil, false
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
 		case transport.SessionReconnect:
 			if a.lossless() {
-				resumed, err := a.reconnectLossless(d, refused)
+				resumed, err := a.reconnectLossless(d)
 				if err != nil || resumed {
 					return err
 				}
@@ -687,11 +684,11 @@ func (a *acceptor) identify(refused *bool) error {
 			return fmt.Errorf("%w: client identification has no address", message.ErrFrame)
 		}
 		if !slices.Contains(a.policy.Addresses, p.Target) {
-			*refused = true
+			a.refused = true
 			return fmt.Errorf("%w: client identification targets %v, not this endpoint", ErrPeerIdentity, p.Target.Endpoint)
 		}
 		if missing := a.masks.Required &^ p.PeerSupported; missing != 0 {
-			*refused = true
+			a.refused = true
 			refusal = fmt.Errorf("%w: peer lacks 0x%016x", ceph.ErrFeatures, missing)
 			if err := a.write(transport.IdentMissingFeatures, identMissingFeaturesPayload(missing)); err != nil {
 				return err
@@ -699,11 +696,11 @@ func (a *acceptor) identify(refused *bool) error {
 			continue
 		}
 		if unsupported := p.PeerRequired &^ a.masks.Supported; unsupported != 0 {
-			*refused = true
+			a.refused = true
 			return fmt.Errorf("%w: peer requires unsupported 0x%016x", ceph.ErrFeatures, unsupported)
 		}
 		if err := a.policy.CheckIdentity(*p); err != nil {
-			*refused = true
+			a.refused = true
 			return err
 		}
 		p.Features = p.PeerSupported & a.masks.Supported

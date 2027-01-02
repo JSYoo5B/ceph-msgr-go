@@ -3,14 +3,12 @@ package control
 import (
 	"context"
 
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -142,13 +140,14 @@ func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
 }
 
 func (c *Client) handleServiceMap(source *messenger.Session, m message.Message) error {
-	return handleSnapshot(c, source, &c.monWatches().serviceMap, (*ServiceMapStream).state, func() (mgr.ServiceMap, uint64, error) {
+	return handleSnapshot(c, source, &c.monWatches().serviceMap, (*ServiceMapStream).state, func() (ServiceMap, uint64, error) {
 		decoded, err := mgr.DecodeServiceMap(m, c.options.MaxFrameSize)
-		bytes := uint64(512) + uint64(len(decoded.Raw))
-
-		return decoded, bytes, err
-	}, func(s *ServiceMapStream, decoded mgr.ServiceMap) {
-		published := publicServiceMap(decoded)
+		if err != nil {
+			return ServiceMap{}, 0, err
+		}
+		// Build the daemon tables before handleSnapshot takes the core lock.
+		return publicServiceMap(decoded), 512 + uint64(len(decoded.Raw)), nil
+	}, func(s *ServiceMapStream, published ServiceMap) {
 		s.pending = &published
 	})
 }

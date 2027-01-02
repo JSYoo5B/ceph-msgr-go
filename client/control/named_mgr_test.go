@@ -4,17 +4,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"io"
 	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -88,7 +89,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	denial, err := c.MgrTellTo(ctx, "a", ceph.Command{JSON: []byte(`{"prefix":"deny"}`), Input: namedMgrVersion.Input})
 	var server *ceph.CommandError
 	var auth *ceph.AuthenticationError
-	if denial.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || !bytes.Equal(denial.Data, namedMgrVersion.Input) {
+	if denial.Code != -cephEACCES || !errors.As(err, &server) || errors.As(err, &auth) || !bytes.Equal(denial.Data, namedMgrVersion.Input) {
 		t.Fatal("signed command denial lost raw result", denial, err)
 	}
 	// A higher epoch or changed standby metadata leaves the selected daemon
@@ -143,7 +144,7 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			case "mon-admission":
 				c.core.MonReady = false
 			case "auth-rejection":
-				c.core.AuthErr = &ceph.AuthenticationError{Method: 2, Code: -13}
+				c.core.AuthErr = &ceph.AuthenticationError{Method: 2, Code: -cephEACCES}
 			case "session":
 				s = new(messenger.Session) // Different session with an unchanged binding.
 			case "epoch":
@@ -236,138 +237,96 @@ func (c *namedMgrBlockedConn) Close() error {
 	return c.Conn.Close()
 }
 
-// The operation checks Done while entering the global slot, the manager gate,
-// the session writer queue and then the reply wait. Observe that last wait so
-// a blocked writer deterministically leaves this command queued and unstarted.
-type namedMgrQueuedContext struct {
-	context.Context
-	calls  atomic.Int32
-	queued chan struct{}
-}
-
-func (c *namedMgrQueuedContext) Done() <-chan struct{} {
-	if c.calls.Add(1) == 4 {
-		close(c.queued)
-	}
-	return c.Context.Done()
+// withQueuedTell holds the first write before the peer sees it and waits
+// for the second command to occupy its own slot behind that writer.
+func withQueuedTell(t *testing.T, check func(*testing.T, context.Context, *Client, *tellFixture, *namedMgrBlockedConn, <-chan error, <-chan error)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		f := newTellFixture(t, [16]byte{1}, nil)
+		dial := f.options.DialContext
+		var conn *namedMgrBlockedConn
+		f.options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			c, err := dial(ctx, network, endpoint)
+			if err == nil && strings.HasSuffix(endpoint, ":6800") {
+				conn = &namedMgrBlockedConn{Conn: c, started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
+				return conn, nil
+			}
+			return c, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		c, err := Dial(ctx, f.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanuptest.Close(c)
+		if err := c.WaitMgrReady(ctx); err != nil {
+			t.Fatal(err)
+		}
+		conn.armed.Store(true)
+		first := make(chan error, 1)
+		go func() { _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); first <- err }()
+		select {
+		case <-conn.started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		second := make(chan error, 1)
+		go func() { _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); second <- err }()
+		synctest.Wait()
+		if len(c.core.Calls) != 2 || f.calls.Load() != 0 {
+			t.Fatal("expected two pending tells and no peer delivery", len(c.core.Calls), f.calls.Load())
+		}
+		check(t, ctx, c, f, conn, first, second)
+	})
 }
 
 func TestNamedMgrWriterQueueMapSwitchSeparatesUnstartedAndUnknown(t *testing.T) {
-	f := newTellFixture(t, [16]byte{1}, nil)
-	dial := f.options.DialContext
-	var conn *namedMgrBlockedConn
-	f.options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		c, err := dial(ctx, network, endpoint)
-		if err == nil && strings.HasSuffix(endpoint, ":6800") {
-			conn = &namedMgrBlockedConn{Conn: c, started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
-			return conn, nil
+	withQueuedTell(t, func(t *testing.T, ctx context.Context, c *Client, f *tellFixture, conn *namedMgrBlockedConn, first, second <-chan error) {
+		namedMgrMap(t, c, func(m *cephmaps.Mgr) { m.Name = "replacement" })
+		var unknown *messenger.OutcomeUnknownError
+		if err := admissionResult(t, ctx, second); !errors.Is(err, ErrManagerTargetChanged) || errors.As(err, &unknown) {
+			t.Fatal("queued command became uncertain or rerouted", err)
 		}
-		return c, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	c, err := Dial(ctx, f.options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(c)
-	if err := c.WaitMgrReady(ctx); err != nil {
-		t.Fatal(err)
-	}
-	conn.armed.Store(true)
-	first := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); first <- err }()
-	select {
-	case <-conn.started:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	queued := &namedMgrQueuedContext{Context: ctx, queued: make(chan struct{})}
-	second := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(queued, "a", namedMgrVersion); second <- err }()
-	select {
-	case <-queued.queued:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	namedMgrMap(t, c, func(m *cephmaps.Mgr) { m.Name = "replacement" })
-	var unknown *messenger.OutcomeUnknownError
-	if err := admissionResult(t, ctx, second); !errors.Is(err, ErrManagerTargetChanged) || errors.As(err, &unknown) {
-		t.Fatal("queued command became uncertain or rerouted", err)
-	}
-	if err := admissionResult(t, ctx, first); !errors.Is(err, ErrManagerTargetChanged) || !errors.As(err, &unknown) {
-		t.Fatal("started write lost uncertainty", err)
-	}
-	if f.calls.Load() != 0 || f.mgrDial.Load() != 1 {
-		t.Fatal("queued or uncertain command was replayed", f.calls.Load(), f.mgrDial.Load())
-	}
+		if err := admissionResult(t, ctx, first); !errors.Is(err, ErrManagerTargetChanged) || !errors.As(err, &unknown) {
+			t.Fatal("started write lost uncertainty", err)
+		}
+		if f.calls.Load() != 0 || f.mgrDial.Load() != 1 {
+			t.Fatal("queued or uncertain command was replayed", f.calls.Load(), f.mgrDial.Load())
+		}
+	})
 }
 
 func TestNamedMgrBeforeWriteRefusesQueuedCallAfterMONAdmissionLoss(t *testing.T) {
-	f := newTellFixture(t, [16]byte{1}, nil)
-	dial := f.options.DialContext
-	var conn *namedMgrBlockedConn
-	f.options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		c, err := dial(ctx, network, endpoint)
-		if err == nil && strings.HasSuffix(endpoint, ":6800") {
-			conn = &namedMgrBlockedConn{Conn: c, started: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
-			return conn, nil
+	withQueuedTell(t, func(t *testing.T, ctx context.Context, c *Client, f *tellFixture, conn *namedMgrBlockedConn, first, second <-chan error) {
+		// This does not Fail the MGR session. Only its installed BeforeWrite guard
+		// can prevent the queued message from reaching the synthetic daemon.
+		c.core.Mu.Lock()
+		c.core.MonReady = false
+		c.core.Signal()
+		c.core.Mu.Unlock()
+		close(conn.release)
+		if err := admissionResult(t, ctx, first); err != nil {
+			t.Fatal("already started call lost valid reply", err)
 		}
-		return c, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	c, err := Dial(ctx, f.options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(c)
-	if err := c.WaitMgrReady(ctx); err != nil {
-		t.Fatal(err)
-	}
-	conn.armed.Store(true)
-	first := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); first <- err }()
-	select {
-	case <-conn.started:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	queued := &namedMgrQueuedContext{Context: ctx, queued: make(chan struct{})}
-	second := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(queued, "a", namedMgrVersion); second <- err }()
-	select {
-	case <-queued.queued:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	// This does not Fail the MGR session. Only its installed BeforeWrite guard
-	// can prevent the queued message from reaching the synthetic daemon.
-	c.core.Mu.Lock()
-	c.core.MonReady = false
-	c.core.Signal()
-	c.core.Mu.Unlock()
-	close(conn.release)
-	if err := admissionResult(t, ctx, first); err != nil {
-		t.Fatal("already started call lost valid reply", err)
-	}
-	var unknown *messenger.OutcomeUnknownError
-	if err := admissionResult(t, ctx, second); !errors.Is(err, messenger.ErrRetired) || errors.As(err, &unknown) {
-		t.Fatal("unadmitted MON allowed queued named tell", err)
-	}
-	if f.calls.Load() != 1 {
-		t.Fatal("writer guard did not run", f.calls.Load())
-	}
-	c.core.Mu.Lock()
-	c.core.MonReady = true
-	c.core.Signal()
-	c.core.Mu.Unlock()
-	if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); err != nil {
-		t.Fatal("re-admission changed shared session", err)
-	}
-	if f.calls.Load() != 2 || f.mgrDial.Load() != 1 {
-		t.Fatal("known-unsent named call replayed", f.calls.Load(), f.mgrDial.Load())
-	}
+		var unknown *messenger.OutcomeUnknownError
+		if err := admissionResult(t, ctx, second); !errors.Is(err, messenger.ErrRetired) || errors.As(err, &unknown) {
+			t.Fatal("unadmitted MON allowed queued named tell", err)
+		}
+		if f.calls.Load() != 1 {
+			t.Fatal("writer guard did not run", f.calls.Load())
+		}
+		c.core.Mu.Lock()
+		c.core.MonReady = true
+		c.core.Signal()
+		c.core.Mu.Unlock()
+		if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); err != nil {
+			t.Fatal("re-admission changed shared session", err)
+		}
+		if f.calls.Load() != 2 || f.mgrDial.Load() != 1 {
+			t.Fatal("known-unsent named call replayed", f.calls.Load(), f.mgrDial.Load())
+		}
+	})
 }
 
 func TestNamedMgrSetupSwitchNeverDialsReplacement(t *testing.T) {

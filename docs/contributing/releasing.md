@@ -64,7 +64,14 @@ and bring it over with `git cherry-pick -x`. Keep next-version work off the line
 4. Read the diff of guides and snippets since the previous tag. Check local links
    and anchors, build the snippets and run changed Go examples. Reconcile README
    limits with package docs, SPEC, verified profiles, dependency notices and the
-   intended version.
+   intended version. Check the support floors and tested patches in README,
+   SPEC and [CI](ci.md#tested-releases) separately. List the actual patches,
+   advisory results and verified mixed combinations in the notes.
+   Require successful Weekly (including macOS, Windows and fuzzing) and
+   Tests with `smoke`, reference release and `ubuntu-24.04-arm` on the
+   candidate commit. Dispatch both on its source branch, verify each run's
+   head SHA and link each attempt in the notes. Repeat after any change.
+   Windows interoperability covers only reference clients.
 5. Review every failed attempt, also one that a later attempt passed. File a Bug
    issue for each and link it from the notes.
 6. Prepare the notes in the GitHub Release draft. Apply the
@@ -115,8 +122,15 @@ Publish the GitHub Release against the verified tag. Keep notes only in
 that release, with the net changes since the baseline.
 
 - **Changes** covers new capabilities, fixes and migration from earlier APIs.
+  List incompatible API changes since the baseline with their replacements.
+  For upgrades from v0.2.0 include the move of `ObjectStatSum` and
+  `StoreStatfs` from `ceph/mgr` to `ceph`.
 - **Compatibility and limits** identifies breaking changes, Go and Ceph
-  versions, supported profiles and unverified paths.
+  versions, supported profiles and unverified paths. Check the first
+  supported patches against the tables in README.md and SPEC.md. List
+  the patches actually tested on this candidate, the mixed pairs and
+  incompatible operations separately. Identify the source and target of
+  any manual upgrade run.
 - **Validation** records the candidate SHA, run and attempt links, job and
   case counts, failures on first attempt and evidence boundaries.
   This is the durable summary. Expired artifacts cannot establish evidence.

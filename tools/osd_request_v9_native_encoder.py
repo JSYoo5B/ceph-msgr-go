@@ -6,20 +6,19 @@ pinned commit; it does not copy the implementation. Generated Ceph configuration
 must come from the official CMake build rather than invented ABI definitions.
 This script performs no socket capture, interception, or product-module edits.
 """
-from native_builder import COMMIT, IMAGE, command, build_sdk
 import argparse
 import hashlib
 import json
 import pathlib
 import re
-import struct
-
-
 from native_features import FEATURES as OSD_MASKS
+from native_builder import SELECTION, COMMIT, HEADER, IMAGE, build_sdk, command
+
+
 FEATURES = OSD_MASKS[9]
-KINDS = ("read", "mutation", "snapshot", "checksum", "pgnls")
+REPLICATED = ("read", "mutation", "snapshot", "checksum", "pgnls")
+KINDS = REPLICATED if SELECTION == "20.2.4" else ("ec",)
 EMPTY_OTEL = bytes.fromhex("01010100000000")
-HEADER = struct.Struct("<QQHHHIHQBHH")
 
 
 def off_sdk_proof(config, cache):
@@ -38,7 +37,7 @@ def off_sdk_proof(config, cache):
 
 def verify_native_fixture(kind, front, data, header, metadata, routing):
     """Cross-check exported native receipts without generating protocol vectors."""
-    if kind not in KINDS or len(header)!=HEADER.size:
+    if kind not in (*REPLICATED, "ec") or len(header)!=HEADER.size:
         raise RuntimeError("outside closed v9 vector set or invalid native header")
     fields=HEADER.unpack(header)
     seq,tid,typ,priority,version,padding,off,ack,flags,compat,reserved=fields
@@ -56,7 +55,7 @@ def verify_native_fixture(kind, front, data, header, metadata, routing):
     hash_value=0x44 if kind=="pgnls" else 0x11223344
     if (routing.get("pool"),routing.get("seed"),routing.get("shard"),routing.get("raw_hash"),
         routing.get("client_inc"),routing.get("reqid_inc"),routing.get("reqid_tid"),routing.get("features"),
-        routing.get("epoch"),routing.get("locator_hash"))!=(7,0x44,-1,hash_value,inc,inc,77,FEATURES,11,0x44 if kind=="pgnls" else -1):
+        routing.get("epoch"),routing.get("locator_hash"))!=(7,0x44,2 if kind=="ec" else -1,hash_value,inc,inc,77,FEATURES,11,0x44 if kind=="pgnls" else -1):
         raise RuntimeError("native actual PG/raw hash/incarnation/features/locator differ")
     if routing.get("otel_valid") is not False or routing.get("empty_otel_hex")!=EMPTY_OTEL.hex() or routing.get("legacy_trace_zero") is not True or routing.get("finish_decode_performed") is not True or routing.get("second_finish_decode_needed") is not False:
         raise RuntimeError("native fresh partial/final decode or invalid OTEL proof absent")
@@ -78,7 +77,7 @@ def collect_native_fixtures(output):
     fronts={p.name[:-len(".front.bin")]:p for p in output.glob("*.front.bin")}
     names={"request-v9-native-"+kind for kind in KINDS}
     if set(fronts)!=names:
-        raise RuntimeError("native encoder did not emit exactly the closed five v9 vectors")
+        raise RuntimeError("native encoder did not emit exactly the closed v9 vectors")
     fixtures={}
     for kind in KINDS:
         name="request-v9-native-"+kind
@@ -99,7 +98,7 @@ def build(root, wrapper, build_target="osd_request_v9_native_encoder", output_na
     built = build_sdk(root, wrapper, build_target, output_name, unique_output=True, check_config=off_sdk_proof, run=command)
     output = built.output
     checkout = root / ("ceph-" + COMMIT)
-    command([str(built.binary), str(output)], root, "native-direct-encoding", built.environment)
+    command([str(built.binary), str(output)] + (["--ec"] if "ec" in KINDS else []), root, "native-direct-encoding", built.environment)
     fixtures=collect_native_fixtures(output)
     selection=json.loads((output/"native-feature-selection.json").read_text())
     if selection!=dict(canonical_message_encode=True,features=FEATURES,
@@ -130,7 +129,7 @@ def build(root, wrapper, build_target="osd_request_v9_native_encoder", output_na
               "native_payload_decoder_verified": True,
               "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
               "offline_transport_inputs": {"sequence": 1, "ack_sequence": 3, "priority": "CEPH_MSG_PRIO_DEFAULT", "message_crc_flags": "MSG_CRC_ALL"},
-              "status": status or "five freshly constructed native MOSDOp v9 (empty OTEL only) messages directly encoded and separately decoded; decoded objects never re-encoded",
+              "status": status or "freshly constructed native MOSDOp v9 (empty OTEL only) messages directly encoded and separately decoded; decoded objects never re-encoded",
               "fixtures": fixtures}
     print(json.dumps(result), flush=True)
 

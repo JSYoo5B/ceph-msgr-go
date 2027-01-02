@@ -3,19 +3,19 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -38,26 +38,8 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 		peertest.Check(t, err)
 		return
 	}
-	type incoming struct {
-		frame transport.Frame
-		err   error
-	}
-	frames, drained, abort := make(chan incoming), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(drained)
-		for {
-			f, err := r.Read()
-			select {
-			case frames <- incoming{f, err}:
-			case <-abort:
-				return
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
+	frames, stopReading := readPeerFrames(p.conn, r)
+	defer stopReading()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -72,6 +54,7 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 			}
 			m, e := transport.DecodeMessage(got.frame)
 			if e != nil || m.Type != ceph.SubscribeMessage {
+				t.Errorf("expected subscription, got type %d: %v", m.Type, e)
 				return
 			}
 			close(p.controlItems)
@@ -84,7 +67,7 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 			return
 		}
 	}
-	if early && send(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
+	if early && send(message.Message{Type: ceph.ConfigMessage, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 		return
 	}
 	for _, m := range []message.Message{
@@ -112,6 +95,7 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 			}
 			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
+				t.Error("subscription peer decode", err)
 				return
 			}
 			switch m.Type {
@@ -119,6 +103,7 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 				d := wire.NewDecoder(m.Front)
 				count := d.U32()
 				if count > 8 || m.Version != 3 || m.CompatVersion != 1 {
+					t.Errorf("subscription count %d version %d/%d", count, m.Version, m.CompatVersion)
 					return
 				}
 				all := make(map[string]uint64)
@@ -139,7 +124,8 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 						serviceMapSub = logTestSubscription{name: name, start: start, flags: flags}
 					}
 				}
-				if d.String() != "" || d.Done() != nil {
+				if host := d.String(); host != "" || d.Done() != nil {
+					t.Errorf("unexpected subscription host %q or trailing bytes: %v", host, d.Done())
 					return
 				}
 				if p.controlItems != nil && p.rejectGate == nil {
@@ -173,10 +159,11 @@ func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 				e.U32(0)
 				e.String("log-side status")
 				e.U32(0)
-				if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+				if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 					return
 				}
 			default:
+				t.Errorf("unexpected subscription peer request type %d", m.Type)
 				return
 			}
 		}
@@ -269,7 +256,7 @@ func (p *configTestPeer) registration(t *testing.T, ctx context.Context, identit
 	select {
 	case m := <-p.configs:
 		d := wire.NewDecoder(m.Front)
-		if m.Type != 63 || m.Version != 1 || m.CompatVersion != 1 || m.Transaction != 0 || len(m.Middle) != 0 || len(m.Data) != 0 || d.U32() != 8 || d.String() != strings.TrimPrefix(identity, "client.") || d.String() != "" || d.String() != "" || d.Done() != nil {
+		if m.Type != ceph.GetConfigMessage || m.Version != 1 || m.CompatVersion != 1 || m.Transaction != 0 || len(m.Middle) != 0 || len(m.Data) != 0 || d.U32() != 8 || d.String() != strings.TrimPrefix(identity, "client.") || d.String() != "" || d.String() != "" || d.Done() != nil {
 			t.Fatal("full-map request selected another identity or host/class", m)
 		}
 	case <-ctx.Done():
@@ -283,7 +270,7 @@ func configTestMessage(pairs ...string) message.Message {
 	for _, value := range pairs {
 		p = logTestString(p, value)
 	}
-	return message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: p}
+	return message.Message{Type: ceph.ConfigMessage, Version: 1, CompatVersion: 1, Front: p}
 }
 
 func configTestTerminal(t *testing.T, ctx context.Context, stream *ConfigStream, want error) {

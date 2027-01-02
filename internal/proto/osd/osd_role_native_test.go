@@ -5,6 +5,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -12,23 +18,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net/netip"
-	"os"
-	"path/filepath"
-	"reflect"
-	"testing"
 )
 
-// The OSD role's messages compared with native vectors. Regenerate
-// testdata/osd-role-native-provenance.json on a Linux amd64 Docker host
-// with the tools directory mounted writable at /tools and a cache or empty
-// directory at /work:
+// The OSD role's messages compared with native vectors. Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/osd_role_native_encoder.py --work /work --wrapper /tools/osd_role_native_encoder.cc
+//	python3 tools/native_vectors.py compare osd_role 20.2.4
 //
-// The last JSON line of its output is the provenance file. Every vector
+// Every vector
 // comes from a fresh native message through Message::encode, decoded again
 // natively before it was written; the OSD-to-MON messages were encoded for
 // the OSD-role MON mask before OSDMAP_ENC was added for incoming maps.
@@ -266,15 +262,15 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 			if mutation == "over the limit" {
 				switch name {
 				case "purged-snaps-reply":
-					_, err = osd.DecodeMonGetPurgedSnapsReply(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeMonGetPurgedSnapsReply(m, uint32(m.FrameSize()-1))
 				case "pg-create2":
-					_, err = osd.DecodeOSDPGCreate2(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDPGCreate2(m, uint32(m.FrameSize()-1))
 				case "scrub2":
-					_, err = osd.DecodeOSDScrub2(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDScrub2(m, uint32(m.FrameSize()-1))
 				case "force-recovery":
-					_, err = osd.DecodeOSDForceRecovery(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDForceRecovery(m, uint32(m.FrameSize()-1))
 				case "mark-me-down":
-					_, err = osd.DecodeOSDMarkMeDown(m, uint32(len(m.Front)-1))
+					_, err = osd.DecodeOSDMarkMeDown(m, uint32(m.FrameSize()-1))
 				}
 			} else {
 				err = decode(m)

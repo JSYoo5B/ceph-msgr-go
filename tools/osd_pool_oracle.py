@@ -106,6 +106,43 @@ class ClusterStat(C.Structure):
     _fields_ = [("kb", C.c_uint64), ("kb_used", C.c_uint64), ("kb_avail", C.c_uint64), ("num_objects", C.c_uint64)]
 
 
+def connect_client(rados, options):
+    lib, cluster = rados.lib, C.c_void_p()
+    rados.native.check(lib.rados_create2(C.byref(cluster), b"ceph", b"client.test", 0))
+    try:
+        rados.native.check(lib.rados_conf_read_file(cluster, os.fsencode(rados.root / "ceph.conf")))
+        rados.native.check(lib.rados_conf_set(cluster, b"keyring", os.fsencode(rados.root / "keyring")))
+        for key, value in options.items():
+            rados.native.check(lib.rados_conf_set(cluster, key.encode(), value.encode()))
+        rados.native.check(lib.rados_connect(cluster))
+    except BaseException:
+        lib.rados_shutdown(cluster)
+        raise
+    return cluster
+
+
+def write_claim(path, value):
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_bytes(json.dumps(value).encode() + b"\n")
+    os.replace(temporary, path)
+
+
+def history_events(events, limit, description, subject):
+    """Require an entire event list, including its terminal marker."""
+    label = "native op history of a matched " + subject
+    if not isinstance(events, list) or not events or len(events) > limit:
+        raise ValueError(label + " has no complete event list")
+    names = []
+    for event in events:
+        name = event.get("event") if isinstance(event, dict) else None
+        if not isinstance(name, str) or not name or len(name) > description:
+            raise ValueError(label + " has a malformed event")
+        names.append(name)
+    if names[-1] != "done":
+        raise ValueError(label + " does not end with done")
+    return names
+
+
 class Rados:
     def __init__(self, root, native):
         self.native, self.lib, self.root = native, native.lib, root
@@ -134,20 +171,10 @@ class Rados:
         v20.2.4 src/librados/RadosClient.cc connect authenticates with it,
         default 300 s); mount_timeout sets it when the caller states one.
         """
-        cluster = C.c_void_p()
-        self.native.check(self.lib.rados_create2(C.byref(cluster), b"ceph", b"client.test", 0))
-        try:
-            self.native.check(self.lib.rados_conf_read_file(cluster, os.fsencode(self.root / "ceph.conf")))
-            self.native.check(self.lib.rados_conf_set(cluster, b"keyring", os.fsencode(self.root / "keyring")))
-            self.native.check(self.lib.rados_conf_set(cluster, b"rados_osd_op_timeout", str(timeout).encode()))
-            self.native.check(self.lib.rados_conf_set(cluster, b"rados_mon_op_timeout", b"30"))
-            if mount_timeout is not None:
-                self.native.check(self.lib.rados_conf_set(cluster, b"client_mount_timeout", str(mount_timeout).encode()))
-            self.native.check(self.lib.rados_connect(cluster))
-        except BaseException:
-            self.lib.rados_shutdown(cluster)
-            raise
-        return cluster
+        options = {"rados_osd_op_timeout": str(timeout), "rados_mon_op_timeout": "30"}
+        if mount_timeout is not None:
+            options["client_mount_timeout"] = str(mount_timeout)
+        return connect_client(self, options)
 
     def mon(self, cluster, command):
         return self._command(self.lib.rados_mon_command, cluster, command)
@@ -468,192 +495,11 @@ def object_request(request):
     return name, namespace
 
 
-@oracle_mode
-def mode_seed(rados, cluster, request, out):
-    pool = pool_name(request["slot"])
-    name, namespace = object_request(request)
-    data = b64(request["data"], 1 << 20)
-    attributes = []
-    for item in request["attributes"]:
-        if set(item) != {"name", "value"}:
-            raise ValueError("invalid seed attribute")
-        attributes.append((xattr.checked_name(b64(item["name"], xattr.MAX_NAME)), b64(item["value"], xattr.MAX_VALUE)))
-    if len(attributes) > 16:
-        raise ValueError("too many seed attributes")
-    io = rados.ioctx(cluster, pool, namespace)
-    try:
-        seed_object(rados, io, name, data, sorted(attributes))
-        return {"pool": pool, "object": request["object"], "state": rados.native.snapshot(io, name, [])}
-    finally:
-        rados.lib.rados_ioctx_destroy(io)
-
-
-@oracle_mode
-def mode_observe(rados, cluster, request, out):
-    pool = pool_name(request["slot"])
-    name, namespace = object_request(request)
-    io = rados.ioctx(cluster, pool, namespace)
-    try:
-        snap_id = request.get("snap_id")
-        if snap_id:
-            rados.lib.rados_ioctx_snap_set_read(io, integer(snap_id, 1, (1 << 64) - 3, "snap_id"))
-        snap = request.get("snap")
-        if snap:
-            snap_id = C.c_uint64()
-            rados.native.check(rados.lib.rados_ioctx_snap_lookup(io, snap.encode(), C.byref(snap_id)))
-            rados.lib.rados_ioctx_snap_set_read(io, snap_id.value)
-        return {"pool": pool, "object": request["object"], "state": rados.native.snapshot(io, name, [])}
-    finally:
-        rados.lib.rados_ioctx_destroy(io)
-
-
-@oracle_mode
-def mode_place(rados, cluster, request, out):
-    pool = pool_name(request["slot"])
-    name, namespace = object_request(request)
-    dump = rados.dump(cluster)
-    descriptor = find_pool(dump, pool)
-    if descriptor is None:
-        raise RuntimeError("owned pool is missing")
-
-    def command(*arguments, timeout):
-        return mutation.native_mon_query(rados.lib, cluster, *arguments, timeout=timeout)
-
-    target = request.get("osd")
-    return {"placement": mutation.collect_placement(command, pool, request["object"], descriptor["pool"], namespace=namespace, target_osd=target)}
-
-
-# pghistory takes one bounded primary PG-history snapshot for an owned object:
-# placement before, the PG `log` command to that primary OSD, placement after,
-# then the fail-closed parse in osd_pg_history_oracle.py. It reports where
-# exact request identities occur on that primary; it never establishes
-# absence.
-@oracle_mode
-def mode_pghistory(rados, cluster, request, out):
-    """Bracketed primary PG-history snapshot; presence calibration only.
-
-    The PG `log` command (pinned OSD.cc:2775-2825) is answered only by the
-    PG's primary, so the snapshot says nothing about replica or shard-local
-    history. Both brackets must be identical or the receipt is incomplete.
-    """
-    if set(request) - {"slot", "object", "namespace", "targets"}:
-        raise ValueError("unknown pghistory fields")
-    pool = pool_name(request["slot"])
-    _, namespace = object_request(request)
-    targets = request.get("targets")
-    if not isinstance(targets, list) or not 1 <= len(targets) <= history.MAX_TARGETS:
-        raise ValueError("pghistory needs 1 to %d targets" % history.MAX_TARGETS)
-    for target in targets:
-        history.target_identity(target)
-    descriptor = find_pool(rados.dump(cluster), pool)
-    if descriptor is None:
-        raise RuntimeError("owned pool is missing")
-
-    def command(*arguments, timeout):
-        return mutation.native_mon_query(rados.lib, cluster, *arguments, timeout=timeout)
-
-    def place():
-        return mutation.collect_placement(command, pool, request["object"], descriptor["pool"], namespace=namespace)
-
-    before = place()
-    # Pinned OSD.cc:4458-4463 registers the `pg <pgid> log` form with a pgid.
-    code, raw, status, oversized = rados.osd(cluster, before["primary_id"],
-                                             {"prefix": "pg", "pgid": before["pgid"], "cmd": "log", "format": "json"},
-                                             history.MAX_LOG_BYTES)
-    after = place()
-    receipt = history.snapshot(before, after, code, raw, status, targets, oversized)
-    receipt["osd"] = before["primary_id"]
-    receipt["pgid"] = before["pgid"]
-    return {"history": receipt}
-
-
 def explicit_osd(request):
     """The optional OSD a snapshot asks instead of the bracketed primary."""
     if "osd" not in request:
         return None
     return integer(request["osd"], 0, (1 << 31) - 1, "osd")
-
-
-# opsinflight takes one bounded snapshot of the op tracker of an owned
-# object's primary: placement before, `dump_ops_in_flight` to that primary OSD, placement after,
-# then the fail-closed parse in osd_ops_in_flight_oracle.py. It reports the
-# in-flight ops of one client entity and incarnation; it never establishes
-# absence.
-@oracle_mode
-def mode_opsinflight(rados, cluster, request, out):
-    """Bracketed snapshot of the primary's in-flight ops; presence only.
-
-    The owned object's primary answers ``dump_ops_in_flight`` from its own op
-    tracker (pinned OSD.cc:2854-2878). An explicit "osd" asks that OSD
-    instead, for example a former primary after a map change. Both brackets
-    must be identical or the receipt is incomplete.
-    """
-    if set(request) - {"slot", "object", "namespace", "entity", "osd"}:
-        raise ValueError("unknown opsinflight fields")
-    pool = pool_name(request["slot"])
-    _, namespace = object_request(request)
-    ops_in_flight.client_entity(request.get("entity"))
-    target = explicit_osd(request)
-    descriptor = find_pool(rados.dump(cluster), pool)
-    if descriptor is None:
-        raise RuntimeError("owned pool is missing")
-
-    def command(*arguments, timeout):
-        return mutation.native_mon_query(rados.lib, cluster, *arguments, timeout=timeout)
-
-    def place():
-        return mutation.collect_placement(command, pool, request["object"], descriptor["pool"], namespace=namespace)
-
-    before = place()
-    osd = before["primary_id"] if target is None else target
-    code, raw, status, oversized = rados.osd(cluster, osd, {"prefix": "dump_ops_in_flight", "format": "json"},
-                                             ops_in_flight.MAX_OPS_BYTES)
-    after = place()
-    receipt = ops_in_flight.snapshot(before, after, code, raw, status, request["entity"], oversized)
-    receipt["osd"] = osd
-    receipt["pgid"] = before["pgid"]
-    return {"ops_in_flight": receipt}
-
-
-# objecterrequests takes one bounded snapshot of a primary's internal
-# Objecter, which reads COPY_FROM sources: placement before,
-# `objecter_requests` to that primary OSD, placement after, then the
-# fail-closed parse in osd_objecter_requests_oracle.py. It reports the ops of one
-# source object; it never establishes absence.
-@oracle_mode
-def mode_objecterrequests(rados, cluster, request, out):
-    """Bracketed snapshot of the primary's internal Objecter; presence only.
-
-    The owned object's primary answers ``objecter_requests`` from the
-    Objecter it reads a COPY_FROM source with (pinned Objecter.cc:405-409,
-    4808-4844). An explicit "osd" asks that OSD instead. Both brackets must
-    be identical or the receipt is incomplete.
-    """
-    if set(request) - {"slot", "object", "namespace", "source", "osd"}:
-        raise ValueError("unknown objecterrequests fields")
-    pool = pool_name(request["slot"])
-    _, namespace = object_request(request)
-    objecter_requests.source_identity(request.get("source"))
-    target = explicit_osd(request)
-    descriptor = find_pool(rados.dump(cluster), pool)
-    if descriptor is None:
-        raise RuntimeError("owned pool is missing")
-
-    def command(*arguments, timeout):
-        return mutation.native_mon_query(rados.lib, cluster, *arguments, timeout=timeout)
-
-    def place():
-        return mutation.collect_placement(command, pool, request["object"], descriptor["pool"], namespace=namespace)
-
-    before = place()
-    osd = before["primary_id"] if target is None else target
-    code, raw, status, oversized = rados.osd(cluster, osd, {"prefix": "objecter_requests", "format": "json"},
-                                             objecter_requests.MAX_REQUESTS_BYTES)
-    after = place()
-    receipt = objecter_requests.snapshot(before, after, code, raw, status, request["source"], oversized)
-    receipt["osd"] = osd
-    receipt["pgid"] = before["pgid"]
-    return {"objecter_requests": receipt}
 
 
 SHARD_BEFORE = "osd-shard-history-before.json"
@@ -667,77 +513,6 @@ def read_bounded(path, limit):
     if len(data) > limit:
         raise ValueError("%s exceeds %d bytes" % (path.name, limit))
     return data
-
-
-# shardhistory brackets the fixture's shard-local capture of an owned
-# object's PG: phase before stores the placement the capture reads its PG and acting vector
-# from; phase after reads the placement again and judges the capture record
-# and each acting shard's offline dumps in osd_shard_history_oracle.py.
-@oracle_mode
-def mode_shardhistory(rados, cluster, request, out):
-    """Placement brackets and judgement of one shard-local capture.
-
-    Phase before stores the native placement of the object; the fixture's
-    capture takes its PG and ordered acting vector from that stored record.
-    Phase after reads the placement again after the last offline dump and
-    requires the two complete records to be identical. With ``lost_osd`` the
-    fixture also read that stopped OSD's store at the one empty position.
-    Neither phase copies a store or contacts an OSD; presence in each shard's
-    own log is reported, absence is never established.
-    """
-    phase = request.get("phase")
-    if phase not in ("before", "after") or set(request) - {"phase", "slot", "object", "namespace", "targets", "lost_osd"}:
-        raise ValueError("shardhistory needs phase before or after and no unknown field")
-    lost_osd = request.get("lost_osd")
-    if lost_osd is not None and (phase != "after" or type(lost_osd) is not int or lost_osd < 0):
-        raise ValueError("shardhistory lost_osd is one OSD ID of phase after")
-    pool = pool_name(request["slot"])
-    _, namespace = object_request(request)
-    targets = request.get("targets")
-    if phase == "before":
-        if targets is not None:
-            raise ValueError("shardhistory targets belong to phase after")
-    else:
-        if not isinstance(targets, list) or not 1 <= len(targets) <= history.MAX_TARGETS:
-            raise ValueError("shardhistory needs 1 to %d targets" % history.MAX_TARGETS)
-        for target in targets:
-            history.target_identity(target)
-    descriptor = find_pool(rados.dump(cluster), pool)
-    if descriptor is None:
-        raise RuntimeError("owned pool is missing")
-
-    def command(*arguments, timeout):
-        return mutation.native_mon_query(rados.lib, cluster, *arguments, timeout=timeout)
-
-    stored = out / SHARD_BEFORE
-    if phase == "before":
-        # A capture or bracket left by an earlier run must not be judged again.
-        for stale in (stored, out / SHARD_CAPTURE):
-            stale.unlink(missing_ok=True)
-        placement = mutation.collect_placement(command, pool, request["object"], descriptor["pool"], namespace=namespace)
-        temporary = out / (SHARD_BEFORE + ".tmp")
-        temporary.write_bytes(json.dumps(placement).encode())
-        os.replace(temporary, stored)
-        return {"placement": placement}
-    before = read_bounded(stored, shard_history.MAX_RECORD_BYTES)
-    capture = read_bounded(out / SHARD_CAPTURE, shard_history.MAX_RECORD_BYTES)
-    after = mutation.collect_placement(command, pool, request["object"], descriptor["pool"], namespace=namespace)
-
-    def dumps(name, limit):
-        if not isinstance(name, str) or not SHARD_DUMP.fullmatch(name):
-            raise ValueError("invalid shard dump name")
-        return read_bounded(out / name, limit)
-
-    # Only the pool's own nonprimary shards may show a log head newer than
-    # their last entry; an unreadable set admits none.
-    try:
-        nonprimary = shard_history.parse_written_shards(descriptor.get("nonprimary_shards"), 0)
-    except shard_history.HistoryError:
-        nonprimary = []
-    receipt = shard_history.snapshot(before, after, capture, dumps, targets, nonprimary, lost_osd)
-    # One bracket admits one judgement.
-    stored.unlink()
-    return {"shard_history": receipt}
 
 
 INTERVAL_SECONDS = 30
@@ -780,260 +555,8 @@ def pg_observer(rados, cluster, request):
     return descriptor, place, observe
 
 
-# pgstate reads two placement records around one `pg query` of the
-# primary, judges nothing and sends no command.
-@oracle_mode
-def mode_pgstate(rados, cluster, request, out, clock=time.monotonic):
-    """One read-only observation of the PG of an owned object.
-
-    Two placement records around one `pg query` of the primary the first
-    record names, as pginterval observes it, without any judgement and
-    without any command that changes the cluster. A PG whose placement
-    cannot be read is reported with the reason and no query.
-    """
-    if set(request) - {"slot", "object", "namespace"}:
-        raise ValueError("pgstate takes only slot, object and namespace")
-    _, place, observe = pg_observer(rados, cluster, request)
-    started = clock()
-    first = place()
-    if not isinstance(first, dict):
-        seen = {"before": None, "after": None, "code": None, "placement_failure": first}
-    else:
-        seen = observe(first["pgid"], first["primary_id"])
-    return {"pg_state": dict(seen, elapsed_ms=int((clock() - started) * 1000))}
-
-
 # A pinned `rados listwatchers` line (src/tools/rados/rados.cc).
 WATCHER_LINE = re.compile(r"watcher=(\S+) client\.([0-9]+) cookie=([0-9]+)")
-
-
-# watchers runs the pinned `rados listwatchers` for one owned object and
-# reports its entries.
-@oracle_mode
-def mode_watchers(rados, cluster, request, out, run=subprocess.run):
-    """The native watcher list of one owned object (`rados listwatchers`).
-
-    Read-only: the pinned CLI sends one LIST_WATCHERS read to the object's
-    primary. Output beyond its bounds or a line of another shape fails.
-    """
-    if set(request) - {"slot", "object", "namespace"}:
-        raise ValueError("watchers takes only slot, object and namespace")
-    pool = pool_name(request["slot"])
-    _, namespace = object_request(request)
-    args = ["rados", "-c", str(rados.root / "ceph.conf"), "-n", "client.test", "--keyring", str(rados.root / "keyring"), "-p", pool]
-    if namespace:
-        args += ["-N", namespace]
-    result = run(args + ["listwatchers", request["object"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-    if result.returncode != 0 or len(result.stdout) > 65536 or len(result.stderr) > 4096:
-        raise RuntimeError("native listwatchers failed (%d) or exceeded its output bound" % result.returncode)
-    entries = []
-    for line in result.stdout.decode().splitlines():
-        match = WATCHER_LINE.fullmatch(line)
-        if not match:
-            raise ValueError("unexpected pinned listwatchers output")
-        entries.append({"address": match[1], "global_id": int(match[2]), "cookie": int(match[3])})
-    return {"watchers": {"pool": pool, "object": request["object"], "namespace": namespace, "entries": entries}}
-
-
-# pginterval ends the current interval of the PG of one owned object with one
-# `pg repeer` command, which only stores a temporary mapping of that PG that
-# the primary asks to drop again, and reads the placement and the primary's
-# `pg query` until osd_pg_interval_oracle.py judges the PG settled in a newer
-# interval with its original placement. Action show sends no command and
-# reports one observation of the same kind; action absent sends none either
-# and judges one observation of the PG active without the member of one acting
-# position, whose OSD the caller took out through the fixture's daemon
-# control; action replaced sends none and judges one observation of the PG
-# active under the member the map makes primary after the caller took the
-# primary's own OSD out the same way.
-@oracle_mode
-def mode_pginterval(rados, cluster, request, out, clock=time.monotonic, sleep=time.sleep):
-    """One owned interval change of the PG of an owned object, or one observation of it.
-
-    Action repeer requires a clean erasure-coded PG without a pg_temp, sends
-    one `pg repeer` command, which is never resent, and observes until the
-    PG is settled in a newer interval or the time bound is used up. Action
-    show observes once and judges a clean PG on the recorded placement.
-    Action absent observes once and judges the PG active without the member
-    of one acting position of the recorded placement. Action replaced
-    observes once and judges the PG active under the primary that the map
-    names without the recorded primary's member. Each reports the last
-    observation and its judgement; a PG that did not settle is reported, not
-    raised.
-    """
-    action = request.get("action")
-    allowed = {"action", "slot", "object", "namespace"} | {"show": {"origin"}, "absent": {"origin", "shard", "since"},
-                                                           "replaced": {"origin", "since"}}.get(action, set())
-    if action not in ("repeer", "show", "absent", "replaced") or set(request) - allowed:
-        raise ValueError("pginterval needs action repeer, show, absent or replaced and no unknown field")
-    descriptor, place, observe = pg_observer(rados, cluster, request)
-    started = clock()
-    if action in ("show", "absent", "replaced"):
-        origin = request.get("origin")
-        if not isinstance(origin, dict) or not isinstance(origin.get("pgid"), str) or type(origin.get("primary_id")) is not int:
-            raise ValueError("pginterval %s needs the placement recorded before the command" % action)
-        if action == "absent" and (type(request.get("shard")) is not int or type(request.get("since")) is not int):
-            raise ValueError("pginterval absent needs the absent acting position and the recorded interval start")
-        if action == "replaced" and type(request.get("since")) is not int:
-            raise ValueError("pginterval replaced needs the recorded interval start")
-        seen = observe(origin["pgid"], origin["primary_id"])
-        now = seen["before"]
-        if action == "absent":
-            failures = pg_interval.absent_failures(origin, request["shard"], request["since"], seen)
-        elif action == "replaced":
-            # The shards that cannot lead, as the pool's own map entry lists
-            # them; an unreadable list admits no observation.
-            try:
-                nonprimary = shard_history.parse_written_shards(descriptor.get("nonprimary_shards"), 0)
-            except shard_history.HistoryError:
-                nonprimary = None
-            failures = pg_interval.replaced_failures(origin, request["since"], nonprimary, seen)
-        elif now is None:
-            failures = ["no placement record: " + seen["placement_failure"]]
-        else:
-            failures = pg_interval.origin_failures(now, seen) + [
-                "placement %s is %r; it was %r before the command" % (key, now.get(key), origin.get(key))
-                for key in pg_interval.PLACEMENT_KEYS if now.get(key) != origin.get(key)]
-        return {"pg_interval": {"action": action, "observation": seen, "failures": failures, "settled": not failures, "observations": 1,
-                                "elapsed_ms": int((clock() - started) * 1000)}}
-    origin = place()
-    if not isinstance(origin, dict):
-        raise RuntimeError("the PG has no placement before the command: " + origin)
-    first = observe(origin["pgid"], origin["primary_id"])
-    receipt = {"action": action, "origin": origin, "origin_observation": first, "observations": 0, "settled": False}
-    failures = pg_interval.origin_failures(origin, first)
-    if failures:
-        # Nothing was sent.
-        receipt.update(failures=failures, command_sent=False, elapsed_ms=int((clock() - started) * 1000))
-        return {"pg_interval": receipt}
-    sent = {"prefix": "pg repeer", "pgid": origin["pgid"]}
-    code, _ = rados.mon(cluster, sent)
-    receipt.update(command=sent, command_sent=True, command_code=code, command_status=rados.last_status)
-    if code != 0:
-        receipt.update(failures=["pg repeer returned %d: %s" % (code, rados.last_status[:200])], elapsed_ms=int((clock() - started) * 1000))
-        return {"pg_interval": receipt}
-    deadline = clock() + INTERVAL_SECONDS
-    while True:
-        seen = observe(origin["pgid"], origin["primary_id"])
-        receipt["observations"] += 1
-        failures = pg_interval.unsettled(origin, first["query"], seen)
-        if not failures or clock() >= deadline:
-            break
-        sleep(INTERVAL_PAUSE)
-    receipt.update(observation=seen, failures=failures, settled=not failures, elapsed_ms=int((clock() - started) * 1000))
-    return {"pg_interval": receipt}
-
-
-@oracle_mode
-def mode_snapshot(rados, cluster, request, out):
-    pool = pool_name(request["slot"])
-    snap = request["name"]
-    xattr.identity(snap, "snapshot")
-    action = request["action"]
-    if action not in ("create", "remove"):
-        raise ValueError("invalid pool snapshot action")
-    io = rados.ioctx(cluster, pool)
-    try:
-        function = rados.lib.rados_ioctx_snap_create if action == "create" else rados.lib.rados_ioctx_snap_remove
-        rados.native.check(function(io, snap.encode()))
-        result = {"pool": pool, "name": snap, "action": action}
-        if action == "create":
-            snap_id = C.c_uint64()
-            rados.native.check(rados.lib.rados_ioctx_snap_lookup(io, snap.encode(), C.byref(snap_id)))
-            result["snap_id"] = snap_id.value
-        return result
-    finally:
-        rados.lib.rados_ioctx_destroy(io)
-
-
-@oracle_mode
-def mode_selfmanaged(rados, cluster, request, out):
-    pool = pool_name(request["slot"])
-    action = request["action"]
-    io = rados.ioctx(cluster, pool)
-    try:
-        if action == "create":
-            snap_id = C.c_uint64()
-            code = rados.lib.rados_ioctx_selfmanaged_snap_create(io, C.byref(snap_id))
-            rados.native.check(code)
-            return {"pool": pool, "action": action, "snap_id": snap_id.value}
-        if action == "remove":
-            snap = integer(request["snap_id"], 1, (1 << 64) - 3, "snap_id")
-            rados.native.check(rados.lib.rados_ioctx_selfmanaged_snap_remove(io, snap))
-            return {"pool": pool, "action": action, "snap_id": snap}
-        raise ValueError("invalid self-managed snapshot action")
-    finally:
-        rados.lib.rados_ioctx_destroy(io)
-
-
-@oracle_mode
-def mode_clusterstat(rados, cluster, request, out):
-    # rados_cluster_stat uses the same MStatfs request as the Go client's Statfs.
-    stat = ClusterStat()
-    rados.native.check(rados.lib.rados_cluster_stat(cluster, C.byref(stat)))
-    return {"kb": stat.kb, "kb_used": stat.kb_used, "kb_avail": stat.kb_avail, "num_objects": stat.num_objects}
-
-
-@oracle_mode
-def mode_versions(rados, cluster, request, out):
-    # Map epochs as the native CLI path reports them: each is the committed
-    # version of the MON service MMonGetVersion reads.
-    result = {}
-    for key, prefix in (("osdmap", "osd dump"), ("monmap", "mon dump"), ("fsmap", "fs dump")):
-        code, text = rados.mon(cluster, {"prefix": prefix, "format": "json"})
-        if code < 0:
-            raise RuntimeError("native %s failed: %d" % (prefix, code))
-        result[key] = json.loads(text)["epoch"]
-    return {"epochs": result}
-
-
-# mgrstate projects native MON MgrMap identity and flags without contacting a
-# MGR.
-@oracle_mode
-def mode_mgrstate(rados, cluster, request, out):
-    # MON-only observation remains usable while MGR activation is disabled.
-    code, text = rados.mon(cluster, {"prefix": "mgr dump", "format": "json"})
-    if code != 0:
-        raise RuntimeError("native MGR state observation failed: %d" % code)
-    raw = json.loads(text)
-    state = {key: raw[key] for key in ("epoch", "flags", "available", "active_name", "active_gid")}
-    integer(state["epoch"], 1, (1 << 32) - 1, "MGR epoch")
-    integer(state["flags"], 0, (1 << 64) - 1, "MGR flags")
-    integer(state["active_gid"], 0, (1 << 64) - 1, "MGR GID")
-    if (type(state["available"]) is not bool or type(state["active_name"]) is not str
-            or len(state["active_name"]) > 255 or "\0" in state["active_name"]
-            or bool(state["active_gid"]) != bool(state["active_name"])
-            or state["available"] and not state["active_gid"]):
-        raise ValueError("inconsistent native MGR identity")
-    return {"manager_map": state}
-
-
-@oracle_mode
-def mode_service(rados, cluster, request, out):
-    # Register a service daemon as a native client does (an RGW or mirror
-    # daemon uses the same call), keep the connection long enough for the MGR
-    # to publish it, then read the MON's service map dump.
-    import time
-    daemon = request["daemon"]
-    xattr.identity(daemon, "daemon")
-    hold = integer(request["hold_seconds"], 1, 60, "hold_seconds")
-    rados.lib.rados_service_register.argtypes = [C.c_void_p, C.c_char_p, C.c_char_p, C.c_char_p]
-    rados.lib.rados_service_register.restype = C.c_int
-    metadata = b"ceph_msgr_role\x00oracle\x00ceph_msgr_daemon\x00" + daemon.encode() + b"\x00\x00"
-    rados.native.check(rados.lib.rados_service_register(cluster, b"ceph-msgr", daemon.encode(), metadata))
-    # Hold the registration for the whole window so a concurrent watcher sees
-    # it; record the first MON dump that lists the daemon.
-    deadline = time.monotonic() + hold
-    dump = None
-    while time.monotonic() < deadline:
-        if dump is None:
-            code, text = rados.mon(cluster, {"prefix": "service dump", "format": "json"})
-            if code == 0:
-                current = json.loads(text)
-                if daemon in current.get("services", {}).get("ceph-msgr", {}).get("daemons", {}):
-                    dump = current
-        time.sleep(1)
-    return {"service_dump": dump}
 
 
 SERVICE_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -1046,296 +569,11 @@ def string_map(value, label):
     return value
 
 
-# servicewatch polls the native MON `service dump` and MGR `service status`
-# until a named service daemon matches the expected metadata/status/task
-# status, or is absent, and reports the last native observation; it registers
-# nothing.
-@oracle_mode
-def mode_servicewatch(rados, cluster, request, out):
-    # Observe a service daemon registered by another client (the Go client under
-    # test) through the native MON service map and the MGR's service status.
-    import time
-    service, daemon = request["service"], request["daemon"]
-    if type(service) is not str or type(daemon) is not str or not SERVICE_NAME.fullmatch(service) or not SERVICE_NAME.fullmatch(daemon):
-        raise ValueError("invalid service or daemon name")
-    if request["expect"] not in ("present", "absent"):
-        raise ValueError("invalid expectation")
-    wait = integer(request["wait_seconds"], 1, 90, "wait_seconds")
-    stable = integer(request.get("stable_seconds", 0), 0, 10, "stable_seconds")
-    if stable >= wait:
-        raise ValueError("stable_seconds must be shorter than wait_seconds")
-    want_metadata = string_map(request.get("metadata", {}), "metadata")
-    want_status = string_map(request.get("status", {}), "status")
-    want_task = string_map(request.get("task_status", {}), "task_status")
-    exact_status = request.get("exact_status", False)
-    if type(exact_status) is not bool:
-        raise ValueError("invalid exact_status")
-    after_beacon = request.get("after_beacon", "")
-    if type(after_beacon) is not str or len(after_beacon) > 64 or "\0" in after_beacon:
-        raise ValueError("invalid after_beacon")
-    deadline = time.monotonic() + wait
-    observed = {}
-    matched_since, observations = None, 0
-    while True:
-        code, text = rados.mon(cluster, {"prefix": "service dump", "format": "json"})
-        dump = json.loads(text) if code == 0 else {}
-        entry = dump.get("services", {}).get(service, {}).get("daemons", {}).get(daemon)
-        status_entry, status_code = None, None
-        if entry is not None:
-            status_code, status_text = rados.mgr(cluster, {"prefix": "service status", "format": "json"})
-            if status_code == 0:
-                document = json.loads(status_text)
-                status_entry = document.get("service_status", document).get(service, {}).get(daemon)
-        observed = {"dump_code": code, "dump_epoch": dump.get("epoch"), "entry": entry,
-                    "status_code": status_code, "status_entry": status_entry}
-        if request["expect"] == "absent":
-            matched = code == 0 and entry is None
-        else:
-            status_matches = (status_entry is not None and status_entry.get("status") == want_status
-                              if exact_status else (not want_status or (status_entry is not None
-                                  and all(status_entry.get("status", {}).get(k) == v for k, v in want_status.items()))))
-            beacon = status_entry.get("last_beacon") if status_entry is not None else None
-            beacon_matches = not after_beacon or (type(beacon) is str and beacon > after_beacon)
-            matched = (entry is not None
-                       and all(entry.get("metadata", {}).get(k) == v for k, v in want_metadata.items())
-                       and all(entry.get("task_status", {}).get(k) == v for k, v in want_task.items())
-                       and status_matches and beacon_matches)
-        observations += 1
-        now = time.monotonic()
-        if not matched:
-            matched_since = None
-        elif matched_since is None:
-            matched_since = now
-        duration = 0 if matched_since is None else now - matched_since
-        settled = matched and duration >= stable
-        if settled or now >= deadline:
-            return dict(observed, matched=settled, expect=request["expect"],
-                        matched_for_seconds=duration, observations=observations)
-        time.sleep(1)
-
-
 def service_dictionary(value, label):
     value = string_map(value, label)
     if any(not k or "\0" in k or "\0" in v for k, v in value.items()):
         raise ValueError("invalid native C string dictionary")
     return b"".join(k.encode() + b"\0" + value[k].encode() + b"\0" for k in sorted(value)) + b"\0"
-
-
-# servicecompare independently registers a native service with the Go caller's
-# fields, observes exact status replacements and confirms removal after
-# shutdown.
-@oracle_mode
-def mode_servicecompare(rados, cluster, request, out):
-    # A separate native registration handle is shut down exactly once. The
-    # original handle remains an independent MON/MGR observer of its removal.
-    import time
-    service, daemon = request["service"], request["daemon"]
-    if type(service) is not str or type(daemon) is not str or not SERVICE_NAME.fullmatch(service) or not SERVICE_NAME.fullmatch(daemon):
-        raise ValueError("invalid service or daemon name")
-    metadata = service_dictionary(request["metadata"], "metadata")
-    statuses = request["statuses"]
-    if type(statuses) is not dict or set(statuses) != {"initial", "replacement", "empty"} or statuses["empty"] != {}:
-        raise ValueError("invalid comparison status phases")
-    encoded = {phase: service_dictionary(statuses[phase], "status") for phase in statuses}
-    register, update = rados.lib.rados_service_register, rados.lib.rados_service_update_status
-    register.argtypes, register.restype = [C.c_void_p, C.c_char_p, C.c_char_p, C.c_char_p], C.c_int
-    update.argtypes, update.restype = [C.c_void_p, C.c_char_p], C.c_int
-    native = rados.connect()
-    result = {"metadata": {}, "statuses": {}}
-    try:
-        rados.native.check(register(native, service.encode(), daemon.encode(), metadata))
-        for phase in ("initial", "replacement", "empty"):
-            rados.native.check(update(native, encoded[phase]))
-            observed = mode_servicewatch(rados, cluster, {
-                "service": service, "daemon": daemon, "expect": "present", "wait_seconds": 20,
-                "metadata": request["metadata"], "status": statuses[phase], "exact_status": True}, out)
-            if not observed["matched"]:
-                raise RuntimeError("native comparison status did not match: " + phase)
-            entry = observed["entry"]
-            if phase == "initial":
-                # librados also collects system metadata. Retain only fields
-                # supplied for comparison, never the native host inventory.
-                result.update(gid=entry["gid"], start_epoch=entry["start_epoch"], dump_epoch=observed["dump_epoch"])
-                result["metadata"] = {k: entry["metadata"][k] for k in request["metadata"]}
-            elif entry["gid"] != result["gid"] or entry["start_epoch"] != result["start_epoch"]:
-                raise RuntimeError("native registration identity changed during comparison")
-            result["statuses"][phase] = observed["status_entry"]["status"]
-    finally:
-        rados.lib.rados_shutdown(native)
-    # The void shutdown API is not a removal acknowledgement. Preserve an
-    # independent post-return observation and allow the native beacon grace.
-    started = time.monotonic()
-    code, text = rados.mon(cluster, {"prefix": "service dump", "format": "json"})
-    if code != 0:
-        raise RuntimeError("native post-shutdown observation failed: %d" % code)
-    entry = json.loads(text).get("services", {}).get(service, {}).get("daemons", {}).get(daemon)
-    result["present_after_shutdown"] = entry is not None
-    if entry is not None and entry["gid"] != result["gid"]:
-        raise RuntimeError("native identity changed after shutdown")
-    gone = mode_servicewatch(rados, cluster, {"service": service, "daemon": daemon,
-        "expect": "absent", "wait_seconds": 90, "stable_seconds": 3}, out)
-    result["removed"] = gone["matched"]
-    result["absence_seconds"] = gone["matched_for_seconds"]
-    result["removal_seconds"] = time.monotonic() - started
-    if not result["removed"]:
-        raise RuntimeError("native registration remains after shutdown")
-    return {"comparison": result}
-
-
-# servicemetadata prepares/restores the native selftest module and reads only
-# a fixed get_metadata expression for the exclusive MGR service fixture.
-@oracle_mode
-def mode_servicemetadata(rados, cluster, request, out):
-    # get_metadata is not exposed by cli_api. The disposable fixture alone
-    # enables the upstream selftest module, using only a fixed read expression.
-    # No source text or arbitrary command is accepted from the requester.
-    import time
-    action = request["action"]
-    if action in ("prepare", "restore"):
-        code, text = rados.mon(cluster, {"prefix": "mgr module ls", "format": "json"})
-        if code != 0:
-            raise RuntimeError("native module inventory failed: %d" % code)
-        enabled = "selftest" in json.loads(text)["enabled_modules"]
-        if action == "restore":
-            if enabled:
-                code, _ = rados.mon(cluster, {"prefix": "mgr module disable", "module": "selftest"})
-                if code != 0:
-                    raise RuntimeError("native selftest restoration failed: %d" % code)
-            code, text = rados.mon(cluster, {"prefix": "mgr module ls", "format": "json"})
-            if code != 0 or "selftest" in json.loads(text)["enabled_modules"]:
-                raise RuntimeError("native selftest removal was not observed")
-            return {"restored": True}
-        if not enabled:
-            code, _ = rados.mon(cluster, {"prefix": "mgr module enable", "module": "selftest"})
-            if code != 0:
-                raise RuntimeError("native selftest preparation failed: %d" % code)
-        deadline = time.monotonic() + 45
-        while True:
-            code, _ = rados.mgr(cluster, {"prefix": "mgr self-test python-version"})
-            if code == 0:
-                return {"ready": True, "module_enabled_by_test": not enabled}
-            if time.monotonic() >= deadline:
-                raise RuntimeError("native selftest command did not become ready: %d" % code)
-            time.sleep(1)
-    if action != "observe":
-        raise ValueError("invalid metadata action")
-    service, daemon = request["service"], request["daemon"]
-    if type(service) is not str or type(daemon) is not str or not SERVICE_NAME.fullmatch(service) or not SERVICE_NAME.fullmatch(daemon):
-        raise ValueError("invalid service or daemon name")
-    wanted = string_map(request["metadata"], "metadata")
-    if "hostname" in wanted:
-        raise ValueError("hostname is reserved by the native metadata projection")
-    wait = integer(request["wait_seconds"], 1, 45, "wait_seconds")
-    expression = "print(__import__('json').dumps(mgr.get_metadata(%r, %r)))" % (service, daemon)
-    deadline, observations = time.monotonic() + wait, 0
-    while True:
-        code, text = rados.mgr(cluster, {"prefix": "mgr self-test eval", "s": expression})
-        metadata = json.loads(text) if code == 0 else None
-        observations += 1
-        # The native projection adds hostname separately. All caller-supplied
-        # metadata must match exactly, including removal of previous keys.
-        matched = (type(metadata) is dict
-                   and {k: v for k, v in metadata.items() if k != "hostname"} == wanted)
-        if matched or time.monotonic() >= deadline:
-            return {"matched": matched, "metadata_code": code,
-                    "daemon_metadata": metadata, "observations": observations}
-        time.sleep(1)
-
-
-@oracle_mode
-def mode_quota(rados, cluster, request, out):
-    name = pool_name(request["slot"])
-    limit = integer(request["max_objects"], 0, 1 << 20, "max_objects")
-    code, _ = rados.mon(cluster, {"prefix": "osd pool set-quota", "pool": name, "field": "max_objects", "val": str(limit)})
-    if code < 0:
-        raise RuntimeError("native quota change failed: %d" % code)
-    return {"pool": name, "max_objects": limit}
-
-
-@oracle_mode
-def mode_poolinfo(rados, cluster, request, out):
-    name = pool_name(request["slot"])
-    dump = rados.dump(cluster)
-    pool = find_pool(dump, name)
-    if pool is None:
-        raise RuntimeError("owned pool is missing")
-    return {"pool": name, "pool_id": pool["pool"], "flags": pool["flags"], "flag_names": pool.get("flags_names", ""),
-            "epoch": dump["epoch"], "quota_max_objects": pool.get("quota_max_objects"),
-            "snap_seq": pool.get("snap_seq"), "snap_mode": pool.get("snap_mode"), "pool_snaps": pool.get("pool_snaps", []),
-            "removed_snaps": pool.get("removed_snaps"), "removed_snaps_queue": pool.get("removed_snaps_queue", [])}
-
-
-# fullratios changes the cluster-wide nearfull/backfillfull/full ratios of the
-# disposable fixture; the caller restores the values it reported first.
-@oracle_mode
-def mode_fullratios(rados, cluster, request, out):
-    wanted = request.get("set")
-    if wanted is not None:
-        if not isinstance(wanted, dict) or set(wanted) != {name for name, _ in RATIO_COMMANDS}:
-            raise ValueError("set needs exactly nearfull, backfillfull and full")
-        values = [wanted[name] for name, _ in RATIO_COMMANDS]
-        if any(type(v) is not float or not 0 < v <= 1 for v in values) or not values[0] <= values[1] <= values[2]:
-            raise ValueError("ratios must be ordered floats in (0, 1]")
-        # Raise full first and lower it last so the order never inverts.
-        order = RATIO_COMMANDS if wanted["full"] <= rados.dump(cluster)["full_ratio"] else tuple(reversed(RATIO_COMMANDS))
-        for name, prefix in order:
-            code, _ = rados.mon(cluster, {"prefix": prefix, "ratio": wanted[name]})
-            if code < 0:
-                raise RuntimeError("native %s failed: %d %s" % (prefix, code, rados.last_status))
-    dump = rados.dump(cluster)
-    owned = {}
-    for slot in SLOTS:
-        pool = find_pool(dump, pool_name(slot))
-        if pool is not None:
-            owned[str(slot)] = pool.get("flags_names", "")
-    full = sorted(o["osd"] for o in dump.get("osds", []) if isinstance(o, dict) and "full" in o.get("state", []))
-    return {"nearfull_ratio": dump["nearfull_ratio"], "backfillfull_ratio": dump["backfillfull_ratio"],
-            "full_ratio": dump["full_ratio"], "epoch": dump["epoch"], "full_osds": full, "owned_flags": owned}
-
-
-# osdflags sets or unsets only the norecover and nobackfill OSDMap flags; the
-# caller unsets them again.
-@oracle_mode
-def mode_osdflags(rados, cluster, request, out):
-    action = request.get("action")
-    if action not in ("set", "unset", "show"):
-        raise ValueError("action must be set, unset or show")
-    if action != "show":
-        for flag in RECOVERY_FLAGS:
-            code, _ = rados.mon(cluster, {"prefix": "osd " + action, "key": flag})
-            if code < 0:
-                raise RuntimeError("native osd %s %s failed: %d %s" % (action, flag, code, rados.last_status))
-    dump = rados.dump(cluster)
-    flags = [f for f in str(dump.get("flags", "")).split(",") if f]
-    return {"epoch": dump["epoch"], "osdmap_flags": flags}
-
-
-# inconsistent runs the native `rados list-inconsistent-obj` for one
-# owned-pool PG and reports its interval and object names.
-@oracle_mode
-def mode_inconsistent(rados, cluster, request, out):
-    pgid = request.get("pgid")
-    if not isinstance(pgid, str) or not re.fullmatch(r"[0-9]{1,10}\.[0-9a-f]{1,8}", pgid):
-        raise ValueError("pgid must be <pool>.<hex seed>")
-    dump = rados.dump(cluster)
-    owned = {find_pool(dump, pool_name(slot))["pool"] for slot in SLOTS if find_pool(dump, pool_name(slot))}
-    if int(pgid.split(".")[0]) not in owned:
-        raise ValueError("pgid is not in an owned pool")
-    result = {"pgid": pgid}
-    for key, command in (("objects", "list-inconsistent-obj"), ("snapsets", "list-inconsistent-snapset")):
-        proc = subprocess.run(["rados", "-c", str(rados.root / "ceph.conf"), "--keyring", str(rados.root / "keyring"), "--id", "test",
-                               command, pgid, "--format=json"], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-        if proc.returncode != 0:
-            text = proc.stderr.decode("utf-8", "replace")[-300:]
-            result[key] = {"code": -2 if "No scrub information" in text else -1, "stderr": text}
-            continue
-        raw = json.loads(proc.stdout)
-        if key == "objects":
-            names = [item.get("object", {}).get("name", "") for item in raw.get("inconsistents", [])]
-        else:
-            names = [item.get("name", "") for item in raw.get("inconsistents", [])]
-        result[key] = {"code": 0, "interval": raw.get("epoch"), "names": names}
-    return result
 
 
 # The central entry the cleanup opens for pool removal. It is restored to the

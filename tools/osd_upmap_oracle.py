@@ -173,7 +173,7 @@ class Native:
         dump = self.command(["osd", "dump"])
         if dump.get("fsid") != self.state["fsid"] or type(dump.get("epoch")) is not int or dump["epoch"] <= 0:
             raise ValueError("upmap live cluster identity differs")
-        if dump.get("require_min_compat_client") not in ("luminous", "mimic", "nautilus", "octopus", "pacific", "quincy", "reef", "squid", "tentacle"):
+        if dump.get("require_min_compat_client") not in ("luminous", "mimic", "nautilus", "octopus", "pacific", "quincy", "reef", "squid", "tentacle", "umbrella"):
             raise ValueError("actual upmap requires native require_min_compat_client at least luminous; global settings are not changed")
         osds = dump.get("osds", [])
         if (len(osds) != 3 or {o.get("osd") for o in osds} != {0, 1, 2}

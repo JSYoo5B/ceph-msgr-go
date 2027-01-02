@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -17,7 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -201,7 +201,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	}
 	identity := os.Getenv("CEPH_MSGR_MDS_FRESH_IDENTITY")
 	token, tokenErr := hex.DecodeString(oracle.Token)
-	if !testcluster.FixtureSource(oracle.Source) || tokenErr != nil || len(token) != 16 || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
+	if !oracle.matchesSources(t) || tokenErr != nil || len(token) != 16 || identity != "client.mds-fresh-"+oracle.Token || oracle.ClientIdentity != identity || oracle.MDS.GID == 0 || oracle.MDS.Rank != 0 || oracle.MDS.State != "up:active" || oracle.MDS.Name == "" || oracle.MDS.Nonce == 0 {
 		t.Fatal("owned active-rank MDS oracle identity or provenance differs")
 	}
 	endpoint, err := netip.ParseAddrPort(oracle.MDS.Endpoint)

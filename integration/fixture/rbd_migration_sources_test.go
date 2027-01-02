@@ -77,7 +77,7 @@ func TestRBDMigrationSourcesPlanAndRequests(t *testing.T) {
 		}
 		return data
 	}
-	if _, err := decodeRBDMigrationSourcesNative("execute-clone", token, 7, plan, output("execute-clone", nil)); err != nil {
+	if _, err := decodeRBDMigrationSourcesNative("execute-flatten", token, 7, plan, output("execute-flatten", nil)); err != nil {
 		t.Fatal("RBD migration-sources observation refused", err)
 	}
 	for name, change := range map[string]func(map[string]any){
@@ -88,7 +88,7 @@ func TestRBDMigrationSourcesPlanAndRequests(t *testing.T) {
 		"an unknown field":     func(o map[string]any) { o["extra"] = 1 },
 		"a removal mid-course": func(o map[string]any) { o["removed"] = []any{} },
 	} {
-		if _, err := decodeRBDMigrationSourcesNative("execute-clone", token, 7, plan, output("execute-clone", change)); err == nil {
+		if _, err := decodeRBDMigrationSourcesNative("execute-flatten", token, 7, plan, output("execute-flatten", change)); err == nil {
 			t.Fatal("RBD migration-sources output admitted:", name)
 		}
 	}
@@ -133,13 +133,22 @@ func TestRBDMigrationSourcesNativeDriverCompiles(t *testing.T) {
 	if calls := strings.Count(script, "call("); calls-1 > count || strings.Contains(script, "write_full") || strings.Contains(script, "mirror_image_set") {
 		t.Fatal("RBD migration-sources driver issues an unexpected class call", calls, count)
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
-	cmd := exec.Command(python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
+	python := fixturePython(t)
+	cmd := exec.CommandContext(t.Context(), python, "-I", "-c", "import sys; compile(sys.stdin.read(), 'worker', 'exec')")
 	cmd.Stdin = strings.NewReader(nativeKeyPrelude + script)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal("native RBD migration-sources driver is not valid Python", err, string(output))
+	}
+}
+
+func TestRBDMigrationSourcesParentRequiresNativeOpen(t *testing.T) {
+	for _, tc := range [][2]string{{"setup", "c"}, {"setup", "f"}, {"prepare-clone", "c2"}, {"execute-clone", "c2"}, {"commit-clone", "c2"}} {
+		v := rbdMigrationSourcesImage{Key: tc[1]}
+		for _, errno := range []int{0, 5} {
+			v.Native.Errno = errno
+			if err := v.requireParent(tc[0]); err == nil || !strings.Contains(err.Error(), "native parent evidence") {
+				t.Fatal(tc, errno, err)
+			}
+		}
 	}
 }

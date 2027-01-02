@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as w:
                            stderr=subprocess.DEVNULL, timeout=20, check=True)
         except subprocess.CalledProcessError as e:
             raise SystemExit('%s setup exit=%d' % (args[0], e.returncode)) from None
-    setup(['monmaptool','--create','--enable-all-features','--set-min-mon-release','tentacle',
+    setup(['monmaptool','--create','--enable-all-features','--set-min-mon-release',json.load(open('/out/daemon-releases.json'))['oracle']['family'],
            '--fsid',r['fsid'],'--addv','a','[v2:127.0.0.1:%d/0]' % port,'--addv','b','['+r['address']+']',monmap])
     if r['id'] == 'quorum':
         # One vote for stock rank zero and an empty voter store. Stop

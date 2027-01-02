@@ -12,7 +12,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -376,7 +375,7 @@ func TestSnapTraceErrors(t *testing.T) {
 			}
 		}
 	}
-	if _, err := DecodeSnapTrace([]byte{3, 1, 0, 0, 0, 0}); !errors.Is(err, wire.ErrVersion) {
+	if _, err := DecodeSnapTrace([]byte{3, 3, 0, 0, 0, 0}); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal(err)
 	}
 }

@@ -4,14 +4,15 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // Test-only consumer capability agent for live CephFS acceptance. The product
@@ -107,7 +108,7 @@ func cephCapString(c uint32) string {
 
 func cephSeqAfter(a, b uint32) bool { return int32(a-b) > 0 }
 
-// cephfsCap is the agent's view of one inode and its single (rank 0) cap.
+// cephfsCap is the agent's view of one inode's cap from one rank.
 type cephfsCap struct {
 	Ino, CapID                  uint64
 	Issued, Implemented, Wanted uint32
@@ -786,6 +787,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e mds.SessionEvent) {
 			item := cephmds.CapItem{Ino: m.Ino, CapID: m.CapID, MigrateSeq: m.MigrateSeq, IssueSeq: m.Seq}
 			if err := a.send(func(ctx context.Context) error { return a.s.ReleaseCaps(ctx, []cephmds.CapItem{item}, a.barrier) }); err != nil {
 				r.Error = err.Error()
+				a.failLocked("release repeated cap for inode %d: %v", m.Ino, err)
 			}
 			a.recordLocked(r)
 			return

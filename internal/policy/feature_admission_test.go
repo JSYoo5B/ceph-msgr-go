@@ -4,11 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,6 +16,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type featureAdmissionProfile struct {
@@ -35,10 +37,10 @@ type featureAdmissionProfile struct {
 // additions must compose without replacing an earlier required capability.
 func featureAdmissionProfiles() []featureAdmissionProfile {
 	profiles := []featureAdmissionProfile{{name: "mgr", role: 16}, {name: "mon-mgr", role: 1, selection: Profile{MonMgr: true}}}
-	for bits := 0; bits < 4; bits++ {
+	for bits := 0; bits < 8; bits++ {
 		profiles = append(profiles, featureAdmissionProfile{
 			name: fmt.Sprintf("mon-%d", bits), role: 1,
-			selection: Profile{MonMaps: bits&1 != 0, MonCache: bits&2 != 0},
+			selection: Profile{MonMaps: bits&1 != 0, MonCache: bits&2 != 0, MonFullOSDMap: bits&4 != 0},
 		})
 	}
 	for version := 0; version < 4; version++ {
@@ -82,7 +84,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 	var auth messenger.Authenticator = fixture
 	switch profile.role {
 	case 1:
-		auth = replicatedPGV8MONHandshakeAuth{fixture: fixture}
+		auth = monHandshakeAuth{fixture: fixture}
 	case 4:
 		auth = replicatedPGV8HandshakeAuth{fixture: fixture}
 	}
@@ -166,6 +168,19 @@ func TestEveryLocalRequiredFeatureIsCheckedBeforeTransportPublication(t *testing
 	}
 }
 
+func TestClientAdmissionByRelease(t *testing.T) {
+	for _, p := range featureAdmissionProfiles() {
+		for major := byte(17); major <= 21; major++ {
+			t.Run(fmt.Sprintf("%s/release%d", p.name, major), func(t *testing.T) {
+				// The v9 request contract needs SERVER_SQUID. All other client
+				// profiles can negotiate with Quincy and Reef.
+				accept := !p.selection.Request || major >= 19
+				checkFeatureAdmission(t, p, messenger.SecureMode, peertest.Profile(major).Supported, messenger.RequiredFeatures, accept)
+			})
+		}
+	}
+}
+
 // featureBit is one Messenger feature bit of the pinned source: its active
 // names, their incarnation, and what this repository promises when a session
 // profile advertises the bit. An empty obligation means no profile advertises
@@ -176,9 +191,10 @@ type featureBit struct {
 	obligation  string
 }
 
-// releaseFeatureBits is the closed 64-bit feature set of Ceph v20.2.4
-// (commit 7f793731f1b39eb4f465e960113d2363c311b964) include/ceph_features.h,
-// one line per bit with its active names and incarnation; retired meanings
+// releaseFeatureBits uses the 64-bit feature set of Ceph v20.2.4
+// (commit 7f793731f1b39eb4f465e960113d2363c311b964) include/ceph_features.h
+// plus SERVER_UMBRELLA at bit 52 from v21.2.2. Each entry lists the active
+// names and incarnation for one bit. Retired meanings
 // are excluded. Advertising a bit changes its own line. Incarnation 1 has no
 // marker, 2 also needs bit 57 and 3 also needs bits 57 and 28, so
 // SERVER_NAUTILUS means 2+28+57, SERVER_MIMIC 28+57, SERVER_LUMINOUS and its
@@ -201,27 +217,27 @@ var releaseFeatureBits = [64]featureBit{
 	8:  {"OBJECTLOCATOR", 1, "OSD locator pool, namespace, key and hash encoding; the caller supplies placement"},
 	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MGR acceptor to MON, MON-role MON-peer and mon-mgrc admission only; a MON acceptor advertises it to service peers for the MOSDMap 4/3 header and the current MMDSMap form it writes; with MDSENC it selects the MMDSMap form an MDS peer sends"},
 	10: {"INCSUBOSDMAP", 1, ""},
-	11: {"PGPOOL3", 1, "Client to MON and OSD preserves pool flags with OSDENC; MON acceptor to service peers and the OSD role's MON, public and cluster sessions: with PGID64 and OSDENC it selects the MOSDMap 4/3 header the MON role writes and the OSD role carries; the OSDMap bytes inside are the consumer's; MGR role to MON selects raw OSDMap encoding"},
+	11: {"PGPOOL3", 1, "Client to MON and OSD preserves pool flags with OSDENC; MON acceptor to service peers and the OSD role's MON, public and cluster sessions: with PGID64 and OSDENC it selects the MOSDMap 4/3 header the MON role writes and the OSD role carries; the OSDMap bytes inside are the consumer's; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and between MDS and MGR peers: admission only, required as librados and the stock MDS default policy require it; no pinned encoder or decoder reads it outside messenger policies"},
-	13: {"OSDENC", 1, "Client to MON and OSD selects MOSDMap 4/3 with PGPOOL3 and pool_stat_t 7 on MON; MGR acceptor to OSD and client peers: current OSD type encodings, the only form of osd_stat_t, pg_stat_t and pg_t in MPGStats the acceptor decodes; MON acceptor to service peers: the MOSDMap 4/3 header the MON role writes; MGR role to MON selects raw OSDMap encoding"},
+	13: {"OSDENC", 1, "Client to MON and OSD selects MOSDMap 4/3 with PGPOOL3 and pool_stat_t 7 on MON; MGR acceptor to OSD and client peers: current OSD type encodings, the only form of osd_stat_t, pg_stat_t and pg_t in MPGStats the acceptor decodes; MON acceptor to service peers: the MOSDMap 4/3 header the MON role writes; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	14: {"SERVER_KRAKEN", 2, "admission only, on MON-role MON-peer sessions (a stock quorum checks it per connection) and the OSD role's MON and cluster sessions (OSDMap::get_features requires it of an OSD); no message the library decodes on them reads it"},
 	15: {"MONENC", 1, "base current MON map and address forms; envelope parsing does not prove older-release support"},
-	16: {"SERVER_OCTOPUS, OSD_REPOP_MLCOD", 3, "MDS role MON session: the MON answers MRemoveSnaps only with this mask; OSDMap content it selects is delivered raw; no OSD repop behaviour; also MON-role MON-peer admission only (a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it); disables old tell rerouting; MGR role to MON selects raw OSDMap encoding"},
+	16: {"SERVER_OCTOPUS, OSD_REPOP_MLCOD", 3, "MDS role MON session: the MON answers MRemoveSnaps only with this mask; OSDMap content it selects is delivered raw; no OSD repop behaviour; also MON-role MON-peer admission only (a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it); disables old tell rerouting; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	17: {"OS_PERF_STAT_NS", 3, ""},
-	18: {"CRUSH_TUNABLES", 1, "MON map admission; never placement capability on another role; client to OSD only with EnableOSDDefaultCrush, where the caller evaluates the retry tunables; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
+	18: {"CRUSH_TUNABLES", 1, "MON map admission; never placement capability on another role; client, MDS and OSD roles to OSD only with EnableOSDDefaultCrush, where the caller evaluates the retry tunables; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	19: {"OSD_PGLOG_HARDLIMIT", 2, ""},
 	20: {"SERVER_PACIFIC", 3, "MGR acceptor to MDS enables the MDS metric report and configuration variants; MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
-	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; placement remains with the consumer; the MGR acceptor requires it of OSD and MDS peers as native DaemonServer does, and the MON role of MON peers as native lossless_peer_reuse does, claiming nothing about its aliases; the MDS role advertises it to its MGR for admission only; client and MDS to MON and MON to OSD map admission, raw choose arguments and upmap on received maps; MGR role to MON selects raw OSDMap encoding"},
+	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; placement remains with the consumer; the MGR acceptor requires it of OSD and MDS peers as native DaemonServer does, and the MON role of MON peers as native lossless_peer_reuse does, claiming nothing about its aliases; the MDS role advertises it to its MGR for admission only; client and MDS to MON and MON to OSD map admission, raw choose arguments and upmap on received maps; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	22: {"OSD_FIXED_COLLECTION_LIST", 2, ""},
 	23: {"MSG_AUTH", 1, "base msgr2 transcript verification and CRC/secure framing; no msgr1 transport or per-message signature"},
 	24: {"RECOVERY_RESERVATION_2", 2, "OSD cluster sessions with bit 57 admit extended MBackfillReserve 5/4. Without it the session uses 3/3. A stock primary selects the format from the boot features in the OSDMap"},
-	25: {"CRUSH_TUNABLES2", 1, "MON map admission; no CRUSH computation; client to OSD only with EnableOSDDefaultCrush, where the caller evaluates chooseleaf_descend_once; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
+	25: {"CRUSH_TUNABLES2", 1, "MON map admission; no CRUSH computation; client, MDS and OSD roles to OSD only with EnableOSDDefaultCrush, where the caller evaluates chooseleaf_descend_once; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	26: {"CREATEPOOLID", 1, "CephFS current create/reply layout with the inode layout pool; not pool management; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	27: {"REPLY_CREATE_INODE", 1, "CephFS keeps the create reply's inode identity; the consumer keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	28: {"SERVER_MIMIC", 2, "base, with its bit-57 marker; supplies the incarnation-3 marker of bit 2, not a release claim"},
 	29: {"MDSENC", 1, "EnableMDSMaps and the MDS role add and require it on MON and MDS-peer sessions, for current MDS maps; the MDS role to a client admits MClientReconnect 3 with it; fresh MDS transport does not inherit it; a MON acceptor advertises it to client and MDS peers for the current MMDSMap form it writes; MGR role to MON selects raw FSMap encoding"},
-	30: {"OSDHASHPSPOOL", 1, "MON map admission for clients and daemon roles, MON to OSD admission, modern OSD profiles and MDS to OSD admission; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
-	31: {"SERVER_REEF", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; MGR role to MON selects raw OSDMap encoding"},
+	30: {"OSDHASHPSPOOL", 1, "MON map admission for clients and daemon roles, MON to OSD admission, modern OSD profiles, OSD cluster peers and daemon objecters; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
+	31: {"SERVER_REEF", 3, "quorum admission, client and daemon MON maps and OSD cluster shares preserve primary overrides, targeted OSD sessions leave primary selection to the caller"},
 	32: {"STRETCH_MODE", 3, ""},
 	33: {"SERVER_QUINCY", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
 	34: {"RANGE_BLOCKLIST", 3, ""},
@@ -229,26 +245,26 @@ var releaseFeatureBits = [64]featureBit{
 	36: {"CRUSH_V2", 1, "MON and OSD admission once any EC rule exists; computes no placement and establishes no EC I/O"},
 	37: {"EXPORT_PEER", 1, "CephFS keeps cap export/import peer metadata; the consumer owns handoff and per-rank state; the MDS role to a client selects MClientCaps 12 with it"},
 	38: {"CRUSH_MSR", 2, ""}, // Not enabled by the request-v9 profile.
-	39: {"OSDMAP_ENC", 1, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; client, MDS and OSD sessions to MON preserve CRUSH choose arguments in raw full maps; MGR role to MON selects raw OSDMap encoding"},
+	39: {"OSDMAP_ENC", 1, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; client, MDS and OSD sessions to MON preserve CRUSH choose arguments in raw full maps; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	40: {"MDS_INLINE_DATA", 1, "CephFS keeps inline inode data and version; OSD I/O and file/cache policy are separate; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
-	41: {"CRUSH_TUNABLES3, OSD_PRIMARY_AFFINITY", 1, "MON map admission; no primary selection or placement; client to OSD only with EnableOSDDefaultCrush, where the caller evaluates chooseleaf_vary_r and primary affinity; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
+	41: {"CRUSH_TUNABLES3, OSD_PRIMARY_AFFINITY", 1, "MON map admission; no primary selection or placement; client, MDS and OSD roles to OSD only with EnableOSDDefaultCrush, where the caller evaluates chooseleaf_vary_r and primary affinity; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	42: {"MSGR_KEEPALIVE2", 1, "base keepalive and ACK timestamps for liveness; no execution or durability acknowledgement"},
-	43: {"OSD_POOLRESEND", 1, "MGR role to MON selects raw OSDMap encoding"},
+	43: {"OSD_POOLRESEND", 1, "MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	44: {"NVMEOFHA", 2, ""},
 	45: {"NVMEOFHAMAP", 2, ""},
 	46: {"OSD_FADVISE_FLAGS", 1, "OSD role cluster sessions only: selects the ECSubRead 3/2 form (4/2 from Umbrella) inside MOSDECSubOpRead, the forms decoded"},
 	47: {"MDS_QUOTA", 1, "CephFS decodes quota and rstat pushes; the consumer enforces limits and keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
-	48: {"CRUSH_V4", 1, "MON map admission; no CRUSH computation; client to OSD only with EnableOSDDefaultCrush, where the caller evaluates straw2; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
+	48: {"CRUSH_V4", 1, "MON map admission; no CRUSH computation; client, MDS and OSD roles to OSD only with EnableOSDDefaultCrush, where the caller evaluates straw2; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	49: {"SERVER_SQUID", 2, "only the untraced request-v9/reply-v8 OSD profile requires 49+57; no OTEL, trace acceptance or CRUSH_MSR; the OSD role's public acceptor decodes MOSDOp 9/3 with it; MON-role MON-peer admission only"},
-	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; on OSD role cluster sessions it selects ECSubWrite 5/1, ECSubReadReply 2/2 (3/2 from Umbrella) and the aligned MOSDRepOp transaction, all decoded; on its public sessions a stock OSD keeps an MOSDOp's shard as sent; never on client sessions (a Tentacle-only client need not promise every Tentacle daemon feature); MGR role to MON selects raw OSDMap encoding"},
+	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; on OSD role cluster sessions it selects ECSubWrite 5/1, ECSubReadReply 2/2 (3/2 from Umbrella) and the aligned MOSDRepOp transaction, all decoded; on its public sessions a stock OSD keeps an MOSDOp's shard as sent; never on client OSD sessions; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	51: {"-", 0, ""},
-	52: {"SERVER_UMBRELLA", 2, "v21.2.2 MON quorum admission and MGR to MON raw OSDMap encoding, no client or OSD EC selection"},
+	52: {"SERVER_UMBRELLA", 2, "v21.2.2 MON quorum admission and MGR and opted-in client MON map encoding, no client OSD EC selection"},
 	53: {"-", 0, ""},
 	54: {"-", 0, ""},
 	55: {"-", 0, ""},
-	56: {"NEW_OSDOP_ENCODING", 1, "modern OSD actual-PG request v8/v9; the base v6 profile refuses the requirement and never picks v8 from an optional peer bit; MGR role to MON selects raw OSDMap encoding"},
+	56: {"NEW_OSDOP_ENCODING", 1, "modern OSD actual-PG request v8/v9; the base v6 profile refuses the requirement and never picks v8 from an optional peer bit; MGR and opted-in client MON sessions select raw OSDMap encoding"},
 	57: {"MON_STATEFUL_SUB, SERVER_JEWEL", 1, "base subscription cursor and incarnation marker; a cursor is not full history and renewal replays nothing"},
-	58: {"CRUSH_TUNABLES5, NEW_OSDOPREPLY_ENCODING, FS_FILE_LAYOUT_V2", 1, "MON admission; OSD reply-v8/v9 profiles require strict reply v8; CephFS requires current layouts; the old OSD profile never gains reply v8; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
+	58: {"CRUSH_TUNABLES5, NEW_OSDOPREPLY_ENCODING, FS_FILE_LAYOUT_V2", 1, "MON admission; OSD reply-v8/v9 profiles require strict reply v8; CephFS requires current layouts; daemon objecters decode reply v8 with negotiated default CRUSH, the old client profile never gains reply v8; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	59: {"FS_BTIME, FS_CHANGE_ATTR, MSG_ADDR2", 1, "base requires address vectors; CephFS also keeps birth/change metadata; other sessions are not filesystem clients"},
 	60: {"OSD_RECOVERY_DELETES", 1, ""},
 	61: {"CEPHX_V2", 1, "base CephX v2 authorizer and proof; requested tickets are not permissions or completion"},

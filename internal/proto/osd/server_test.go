@@ -2,11 +2,11 @@ package osd
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -33,6 +33,7 @@ func TestServerRequestBoundsAndRefusals(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	for name, mutate := range map[string]func(*message.Message){
+		"type":           func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage },
 		"short data":     func(m *message.Message) { m.Data = m.Data[:2] },
 		"trailing data":  func(m *message.Message) { m.Data = append(m.Data, 0) },
 		"truncated":      func(m *message.Message) { m.Front = m.Front[:len(m.Front)-1] },
@@ -43,7 +44,7 @@ func TestServerRequestBoundsAndRefusals(t *testing.T) {
 		c := m
 		c.Front, c.Data = append([]byte(nil), m.Front...), append([]byte(nil), m.Data...)
 		mutate(&c)
-		if _, err := DecodeServerRequest(c, 0); err == nil {
+		if _, err := DecodeServerRequest(c, 0); !errors.Is(err, message.ErrFrame) || name == "compat" && !errors.Is(err, wire.ErrVersion) {
 			t.Fatal(name, "accepted")
 		}
 	}
@@ -82,5 +83,28 @@ func TestServerReplyAndNotifyRefusals(t *testing.T) {
 	}
 	if e, err := DecodeWatchEvent(m, 0); err != nil || len(e.Replies) != 1 || string(e.Replies[0].Data) != "x" {
 		t.Fatal(e, err)
+	}
+}
+
+func TestServerReplyFieldBounds(t *testing.T) {
+	base := ServerReply{PG: PG{Pool: 1}, Operations: []cephosd.ReplyOperation{{Code: ceph.OSDOpStat}}}
+	if _, err := EncodeServerReply(base, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*ServerReply){
+		"pool":            func(r *ServerReply) { r.PG.Pool = 1 << 63 },
+		"attempt":         func(r *ServerReply) { r.RetryAttempt = -2 },
+		"operation count": func(r *ServerReply) { r.Operations = make([]cephosd.ReplyOperation, 1<<16) },
+		"empty redirect":  func(r *ServerReply) { r.Redirect = &Redirect{Locator: cephosd.Locator{Pool: -1, Hash: -1}} },
+		"negative hash":   func(r *ServerReply) { r.Redirect = &Redirect{Locator: cephosd.Locator{Pool: 2, Hash: -2}} },
+		"hash and key":    func(r *ServerReply) { r.Redirect = &Redirect{Locator: cephosd.Locator{Pool: 2, Hash: 1, Key: "k"}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := base
+			change(&bad)
+			if _, err := EncodeServerReply(bad, 1, 0); !errors.Is(err, ErrRequest) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

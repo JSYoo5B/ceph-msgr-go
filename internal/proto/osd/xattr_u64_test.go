@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -36,8 +35,8 @@ func TestXattrU64BoundedWireAndReply(t *testing.T) {
 		if err != nil {
 			t.Fatal(version, err)
 		}
-		union := xattrLiteral(t, "0313 00000000 06000000 08000000 0302 000000000000000000000000000000000000 0e000000")
-		if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, xattrLiteral(t, "6e756d626572 1032547698badcfe")) {
+		union := wireLiteral(t, "0313 00000000 06000000 08000000 0302 000000000000000000000000000000000000 0e000000")
+		if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, wireLiteral(t, "6e756d626572 1032547698badcfe")) {
 			t.Fatal("U64 request differs from pinned fields", version, m)
 		}
 		op.Data[0] = 99
@@ -46,7 +45,7 @@ func TestXattrU64BoundedWireAndReply(t *testing.T) {
 		}
 	}
 	op := u64XattrOperation(^uint64(0))
-	union := xattrLiteral(t, "06000000 08000000 0302 000000000000000000000000000000000000")
+	union := wireLiteral(t, "06000000 08000000 0302 000000000000000000000000000000000000")
 	for _, result := range []int32{1, -125, -22} {
 		m := xattrTestReply(t, ceph.OSDOpCompareXattr, union, result, nil)
 		reply, err := DecodeReply(m, 1024)

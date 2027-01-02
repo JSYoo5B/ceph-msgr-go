@@ -3,6 +3,7 @@ package mgr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"reflect"
@@ -686,5 +687,27 @@ func TestMgrReconnectRestoresUnreadMap(t *testing.T) {
 		if err != nil || e == nil || e.Map.Epoch != epoch || e.Stale != (i == 1) || e.MonitorGeneration != 2 || e.Role != RoleActive {
 			t.Fatal("replacement map", e, err)
 		}
+	}
+}
+
+func TestDaemonMinimumRelease(t *testing.T) {
+	for _, major := range []byte{19, 20, 21} {
+		t.Run(fmt.Sprint(major), func(t *testing.T) {
+			f := daemontest.NewFakeMon(t)
+			f.SetRelease(major)
+			d, err := Dial(daemontest.Bounded(t), mgrOptions(f))
+			if d != nil {
+				defer func() { _ = d.Close() }()
+			}
+			if major < 20 {
+				if !errors.Is(err, ceph.ErrRelease) || d != nil {
+					t.Fatal("unsupported MON minimum", err)
+				}
+				return
+			}
+			if err != nil || d.Identity().GlobalID != f.Gids[0] {
+				t.Fatal("daemon admission", err)
+			}
+		})
 	}
 }

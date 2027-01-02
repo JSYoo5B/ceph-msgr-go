@@ -25,6 +25,7 @@ func BenchmarkMessageFrame(b *testing.B) {
 				if mode == "secure" {
 					enableFrameCrypto(b, w, nil)
 				}
+				b.SetBytes(int64(m.FrameSize() - message.HeaderSize))
 				b.ReportAllocs()
 				b.ResetTimer()
 				for range b.N {
@@ -34,6 +35,7 @@ func BenchmarkMessageFrame(b *testing.B) {
 				}
 			})
 			b.Run(name+"/read", func(b *testing.B) {
+				b.SetBytes(int64(m.FrameSize() - message.HeaderSize))
 				benchmarkFrameRead(b, f, mode == "secure")
 			})
 		}
@@ -87,5 +89,27 @@ func benchmarkFrameRead(b *testing.B, f Frame, secure bool) {
 			}
 		}
 		remaining -= n
+	}
+}
+
+func BenchmarkJoinedWrites(b *testing.B) {
+	w := NewWriter(io.Discard, 0)
+	m := message.Message{Front: make([]byte, 117)}
+	frame := MessageFrame(m)
+	const batch = 16
+	b.ReportAllocs()
+	b.SetBytes(batch * int64(m.FrameSize()))
+	for b.Loop() {
+		for range batch {
+			if !w.CanHold(m.FrameSize()) {
+				b.Fatal("batch no longer fits")
+			}
+			if err := w.Hold(frame); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err := w.Flush(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

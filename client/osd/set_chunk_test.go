@@ -2,19 +2,19 @@ package osd
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func setChunkTestOperation() Operation {
@@ -78,7 +78,7 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
-			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+name, func(t *testing.T) {
 				o := cachePreflightConnection(profile)
 				r := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 				if profile.ReplicatedPG() {
@@ -88,10 +88,6 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				switch name {
 				case "nonzero-offset", "failok", "compound", "without-reference":
 					want = cephosd.ErrOperation
-				case "erasure":
-					if profile.RequestV9() {
-						want = cephosd.ErrOperation
-					}
 				}
 				requirePreflightRefusal(t, o, r, edit, want)
 			})
@@ -109,37 +105,39 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
+		t.Run(profileName(profile), func(t *testing.T) {
 			var o *Connection
 			var peer *osdTestPeer
 			var dials *atomic.Uint32
-			ctx := context.Background()
+			ctx := osdTestContext(t)
 			input := osdValidationRequest()
 			input.ClientIncarnation = 23
 			input.Operations = []Operation{setChunkTestOperation()}
-			offset := 8
+			const sourceLengthOffset = 8 // The source offset is the first uint64 in SET_CHUNK data.
+			flagsOffset := requestFlagsOffset
 			if profile == control.OSDProfileObjectHash {
 				c, peers, d := osdTestClient(t)
 				var err error
 				if o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"}); err != nil {
 					t.Fatal(err)
 				}
-				peer, dials = <-peers, d
+				peer, dials = nextOSDPeer(t, peers), d
 			} else {
 				_, o, peer, ctx, dials = replicatedReplyV8ProfileOpen(t, profile)
 				input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
-				offset = 32
+				const routedFlagsOffset = 32
+				flagsOffset = routedFlagsOffset
 			}
 			done := make(chan result, 1)
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			sent := peer.next(t)
 			want := uint32(osdproto.FlagRead | cephosd.FlagOnDisk | osdproto.FlagReturnVec)
-			if binary.LittleEndian.Uint32(sent.Front[offset:]) != want {
-				t.Fatalf("SET_CHUNK request flags %#x, want %#x", binary.LittleEndian.Uint32(sent.Front[offset:]), want)
+			if binary.LittleEndian.Uint32(sent.Front[flagsOffset:]) != want {
+				t.Fatalf("SET_CHUNK request flags %#x, want %#x", binary.LittleEndian.Uint32(sent.Front[flagsOffset:]), want)
 			}
 			packed := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpSetChunk)
 			packed = binary.LittleEndian.AppendUint32(packed, osdproto.OpWithReference)
-			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[8:]) != 8 {
+			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[sourceLengthOffset:]) != 8 {
 				t.Fatal("SET_CHUNK operation or indata not transmitted", sent.Data)
 			}
 			// A failed target reference is answered with the increment's code as
@@ -147,15 +145,15 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// live); both pass through unchanged.
 			var reply message.Message
 			if profile == control.OSDProfileObjectHash {
-				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
+				reply = syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
 			} else {
 				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk, false)
 			}
 			reply.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, reply); err != nil {
+			if err := peer.writeMessage(reply); err != nil {
 				t.Fatal(err)
 			}
-			got := <-done
+			got := clienttest.Receive(t, done)
 			var server *Error
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(got.e, &server) || server.Code != -2 || errors.As(got.e, &unknown) || got.r.Operations[0].Result != -115 || got.r.Submission.Transaction != sent.Transaction {
@@ -193,10 +191,10 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 			flags uint64
 			ok    bool
 		}{{"ack-only", cephosd.FlagAck, false}, {"onnvram-only", cephosd.FlagOnNVRAM, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, false}, {"ondisk", cephosd.FlagOnDisk, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, true}} {
-			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
+			t.Run(profileName(profile)+"/"+tc.name, func(t *testing.T) {
 				var o *Connection
 				var peer *osdTestPeer
-				ctx := context.Background()
+				ctx := osdTestContext(t)
 				input := osdValidationRequest()
 				input.Operations = []Operation{setChunkTestOperation()}
 				if profile == control.OSDProfileObjectHash {
@@ -205,7 +203,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 					if o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"}); err != nil {
 						t.Fatal(err)
 					}
-					peer = <-peers
+					peer = nextOSDPeer(t, peers)
 				} else {
 					_, o, peer, ctx, _ = replicatedReplyV8ProfileOpen(t, profile)
 					input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -215,12 +213,12 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				sent := peer.next(t)
 				var reply message.Message
 				if profile == control.OSDProfileObjectHash {
-					reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
+					reply = syntheticOSDReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
 				} else {
 					reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{0}, 0, tc.flags, false)
 				}
 				reply.Transaction = sent.Transaction
-				if err := osdMapsWrite(peer, reply); err != nil {
+				if err := peer.writeMessage(reply); err != nil {
 					t.Fatal(err)
 				}
 				var got result

@@ -3,13 +3,14 @@ package testcluster
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func gateFrame(t *testing.T, kind uint16, transaction, sequence uint64, data []byte) []byte {
@@ -135,7 +136,11 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 			t.Fatal("a near miss bound the gate", s)
 		}
 		request := gateFrame(t, ceph.OSDOpMessage, 7, 4, append(append([]byte("journalappend"), marker...), 9))
-		gateWrite(t, conn, peer, request)
+		var control bytes.Buffer
+		if err := transport.NewWriter(&control, 0).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+			t.Fatal(err)
+		}
+		gateWrite(t, conn, peer, append(control.Bytes(), request...))
 		select {
 		case <-gate.Bound():
 		default:
@@ -251,5 +256,30 @@ func TestOSDReplyGateUndecodedBindsTheFirstLargeWrite(t *testing.T) {
 	gateParked(t, conn, gate)
 	if s := gate.State(); !*s.WithheldBytesSeen || s.Held != nil {
 		t.Fatal("withheld bytes were not reported, or were attributed to a frame", s)
+	}
+}
+
+func TestOSDReplyGateCountsFramesAcrossWrites(t *testing.T) {
+	marker := bytes.Repeat([]byte{5}, 16)
+	request := gateFrame(t, ceph.OSDOpMessage, 42, 1, marker)
+	gate := NewOSDReplyGate(true, len(request))
+	conn, peer := gatedOSDPipe(t, gate)
+	if err := gate.Arm(marker); err != nil {
+		t.Fatal(err)
+	}
+	banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode()
+	gateWrite(t, conn, peer, banner[:1])
+	gateWrite(t, conn, peer, append(banner[1:], request[:len(request)/2]...))
+	if s := gate.State(); s.Bound || s.LargeWrites != 0 {
+		t.Fatal("partial request counted", s)
+	}
+	other := gateFrame(t, ceph.OSDOpMessage, 43, 2, marker)
+	var ack bytes.Buffer
+	if err := transport.NewWriter(&ack, 0).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+		t.Fatal(err)
+	}
+	gateWrite(t, conn, peer, bytes.Join([][]byte{request[len(request)/2:], other, ack.Bytes()}, nil))
+	if s := gate.State(); !s.Bound || *s.Transaction != 42 || *s.MarkedRequests != 2 || s.LargeWrites != 2 || s.BoundWriteBytes != len(request) || s.Error != "" {
+		t.Fatal("wrong frame accounting", s)
 	}
 }

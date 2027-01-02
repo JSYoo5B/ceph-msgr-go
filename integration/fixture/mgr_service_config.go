@@ -123,7 +123,7 @@ func (c *fixtureCluster) observeMgrServiceConfig(ctx context.Context) error {
 	}
 	for _, name := range mgrServiceConfigNames {
 		// Quincy and Reef have a fixed reporting period with no autotune option.
-		if name == "mgr_stats_period_autotune" && c.profile.release().Number < 19 {
+		if name == "mgr_stats_period_autotune" && c.profile.roleRelease(mgrCeph).Number < 19 {
 			delete(values, name)
 			continue
 		}
@@ -249,7 +249,7 @@ func (c *fixtureCluster) mgrServiceConfigControl(ctx context.Context, out, actio
 		{"threshold-only", "mgr_stats_threshold", "6"},
 		{"one-second-again", "mgr_stats_period", "1"},
 	}
-	if c.profile.release().Number < 19 {
+	if c.profile.roleRelease(mgrCeph).Number < 19 {
 		steps = steps[1:]
 	}
 	s := c.mgrServiceConfig

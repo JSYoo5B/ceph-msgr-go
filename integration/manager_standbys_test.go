@@ -3,11 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -83,7 +82,7 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 		if epoch != oracle.Epoch {
 			continue
 		}
-		if err := managerMapPolicyField(version, oracle.ForceDisabledModules != nil); err != nil {
+		if err := managerMapPolicyField(testcluster.FixtureRelease(t).Version, version, oracle.ForceDisabledModules != nil); err != nil {
 			t.Fatalf("epoch %d: %v", oracle.Epoch, err)
 		}
 		var forceDisabled []string
@@ -132,15 +131,8 @@ func TestCephManagerStandbysIntegration(t *testing.T) {
 	defer cancel()
 	prepareNativeManagerFailover(t, ctx, controlDir)
 	options := integrationOptions(t)
-	dial := options.DialContext
 	var managerDials atomic.Uint32
-	options.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		_, role, _ := testcluster.SplitPeer(address)
-		if role == "mgr.a" || role == "mgr.b" {
-			managerDials.Add(1)
-		}
-		return dial(ctx, network, address)
-	}
+	countManagerDials(&options, &managerDials)
 	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)

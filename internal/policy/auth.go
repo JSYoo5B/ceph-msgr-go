@@ -63,6 +63,8 @@ func (a ServiceAuth) entityType() uint8 {
 type Profile struct {
 	// MonMgr selects MgrMonSupported for the MGR role dialing a MON.
 	MonMgr bool
+	// MonFullOSDMap offers the significant raw map encodings to MON only.
+	MonFullOSDMap bool
 	// MonMaps requires MDSENC on MON sessions for current MDS maps.
 	MonMaps bool
 	// MonCache requires the cache-pool capability on MON sessions only.

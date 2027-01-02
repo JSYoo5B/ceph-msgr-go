@@ -5,6 +5,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import osd_pool_oracle  # noqa: F401  (registers the mode modules)
@@ -93,7 +94,7 @@ def capture(up, contents):
                        "list_exit_code": 0, "list_bytes": len(listed), "list_stderr": "", "list_file": "osd-shard-bytes-s%d-list.json" % index,
                        "selected": selected, "bytes_exit_code": 0, "bytes_stderr": "", "bytes_length": len(contents[index]),
                        "bytes_file": "osd-shard-bytes-s%d-data.bin" % index})
-    record = {"schema_version": 1, "source_commit": shardbytes.SOURCE_COMMIT, "before_sha256": hashlib.sha256(before_raw).hexdigest(),
+    record = {"schema_version": 1, "source_commit": shardbytes.native_env.ORACLE_RELEASE["commit"], "before_sha256": hashlib.sha256(before_raw).hexdigest(),
               "pgid": "4.2", "pool_id": 4, "object": "ec-bytes", "up": up, "shards": shards, "complete": True}
     return before_raw, before, record, files
 
@@ -116,6 +117,15 @@ def run(up, contents, change=None, profile=None, native=LOGICAL, references=None
 
 
 class Judge(unittest.TestCase):
+    def test_requires_the_store_build_even_when_the_monitor_commit_is_valid(self):
+        expected = shardbytes.shard_chunks(LOGICAL, 2, 2, 8)
+        osd = shardbytes.native_env.RELEASES["squid"]
+        with patch.object(shardbytes.native_env, "observed_release", side_effect={"osd": osd}.__getitem__):
+            wrong = run([1, 3, 2, 0], expected)
+            self.assertIn("the capture record has an unexpected shape or provenance", wrong["failures"])
+            right = run([1, 3, 2, 0], expected, lambda _, record, files: record.update(source_commit=osd["commit"]))
+            self.assertTrue(right["complete"], right["failures"])
+
     def test_matches_each_shard_against_the_native_object(self):
         expected = shardbytes.shard_chunks(LOGICAL, 2, 2, 8)
         receipt = run([1, 3, 2, 0], expected)

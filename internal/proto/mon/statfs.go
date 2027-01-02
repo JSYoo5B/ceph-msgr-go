@@ -33,15 +33,13 @@ func Statfs(fsid ceph.FSID, dataPool *int64) message.Message {
 
 // DecodeStatfsReply decodes a reply and refuses any size but the packed 56 bytes.
 func DecodeStatfsReply(m message.Message, limit uint32) (decoded cephmon.StatfsReplyResult, decodeErr error) {
-	defer codec.WrapDecode("StatfsReply", &decodeErr)
+	defer codec.AbortDecode("StatfsReply", &decoded, &decodeErr)
 	var r cephmon.StatfsReplyResult
-	if limit == 0 {
-		limit = wire.DefaultLimit
+	limit = codec.Limit(limit)
+	d, err := codec.ExactDecoder(m, codec.Header{Type: ceph.StatfsReplyMessage, Version: 1, Compat: 1}, limit)
+	if err != nil {
+		return r, err
 	}
-	if m.Type != ceph.StatfsReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return r, message.ErrFrame
-	}
-	d := wire.NewDecoderLimit(m.Front, limit)
 	copy(r.FSID[:], d.Raw(16))
 	r.Version = d.U64()
 	r.KB, r.KBUsed, r.KBAvail, r.Objects = d.U64(), d.U64(), d.U64(), d.U64()

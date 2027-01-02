@@ -43,8 +43,8 @@ func EncodeGetPoolStats(req cephmon.MonGetPoolStats, limit uint32) (message.Mess
 // DecodeGetPoolStatsReply checks the reply against its request. Missing
 // entries are normal. Each returned name must occur once in wire map order.
 func DecodeGetPoolStatsReply(m message.Message, req cephmon.MonGetPoolStats, limit uint32) (result cephmon.PoolStatsResult, err error) {
-	defer codec.WrapDecode("MGetPoolStatsReply", &err)
-	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.GetPoolStatsReplyMessage, Version: 2, Compat: 1}, limit)
+	defer codec.AbortDecode("MGetPoolStatsReply", &result, &err)
+	d, err := codec.ClientDecoder(m, codec.Header{Type: ceph.GetPoolStatsReplyMessage, Version: 2, Compat: 1}, 2, limit)
 	if err != nil {
 		return result, err
 	}
@@ -86,7 +86,7 @@ func DecodeGetPoolStatsReply(m message.Message, req cephmon.MonGetPoolStats, lim
 		pools[name] = stat
 	}
 	perPool := d.Bool()
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 2); err != nil {
 		return result, err
 	}
 	return cephmon.PoolStatsResult{Version: version, PerPool: perPool, Pools: pools}, nil

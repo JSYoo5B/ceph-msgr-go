@@ -69,7 +69,7 @@ const monitorRefusalLogBytes = 256 << 20
 func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph.ManagerContainer, scanAlways bool) (managerRefusal, error) {
 	config := ctdiagnostics.LogConfig{MaxBytes: managerRefusalLogBytes}
 	var process *ctdiagnostics.ProcessLog
-	if c.profile.release().Number < 19 {
+	if c.profile.roleRelease(mgrCeph).Number < 19 {
 		// CollectManagerRefusals keeps only lines that name the error. Reading
 		// the MGR first leaves the MON logs to cover every refusal it logged.
 		var err error

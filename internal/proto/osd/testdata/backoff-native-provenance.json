@@ -226,5 +226,26 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five freshly constructed native MOSDBackoff messages directly encoded and separately decoded; decoded objects never re-encoded",
-  "wrapper_sha256": "c9148944d1f3504161c1cceb5b5dcfb85b16e3f756b93939d7c58796b58e7924"
+  "wrapper_sha256": "c9148944d1f3504161c1cceb5b5dcfb85b16e3f756b93939d7c58796b58e7924",
+  "suite": "osd_backoff",
+  "producer": "20.2.4",
+  "ceph_release": "tentacle",
+  "segments_sha256": {
+    "backoff-native-event-v1-ack-range.header": "bf01fcf223dcef14d6668636f0023308b3319c28badc9d036ce1e312b09ef666",
+    "backoff-native-event-v1-ack-range.front": "51e84e1d0c14d83c85b03dd681437702c14d1542088914fbcafe84c36a62073f",
+    "backoff-native-event-v1-ack-range.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backoff-native-event-v1-block-range.header": "bf01fcf223dcef14d6668636f0023308b3319c28badc9d036ce1e312b09ef666",
+    "backoff-native-event-v1-block-range.front": "fbcb12fa4f352dd87836fa9c44a6279c7ffd23f4f30462ab6aac34c177012874",
+    "backoff-native-event-v1-block-range.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backoff-native-event-v1-block-sharded.header": "bf01fcf223dcef14d6668636f0023308b3319c28badc9d036ce1e312b09ef666",
+    "backoff-native-event-v1-block-sharded.front": "75501e557aac9bfdb1582a8488054c91bfc6b9052a810e68d6cd5a5ec3fbba8c",
+    "backoff-native-event-v1-block-sharded.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backoff-native-event-v1-block-single.header": "bf01fcf223dcef14d6668636f0023308b3319c28badc9d036ce1e312b09ef666",
+    "backoff-native-event-v1-block-single.front": "65798b7b8028f918c246f68869f4d01ff8699f88f88d261da3bf86acd740df46",
+    "backoff-native-event-v1-block-single.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backoff-native-event-v1-unblock-range.header": "bf01fcf223dcef14d6668636f0023308b3319c28badc9d036ce1e312b09ef666",
+    "backoff-native-event-v1-unblock-range.front": "e4c27819e9c2a3e4c870d9043b927054f29eaec9057fec6de8a9ca0d3462f1e5",
+    "backoff-native-event-v1-unblock-range.data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "receipt_sha256": "22f8f688aa93fab119d6d64e55e0770dc7d3089760da1fe38b93661b1b761efc"
 }

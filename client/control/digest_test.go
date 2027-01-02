@@ -31,7 +31,7 @@ func digestTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer
 func digestTestMessage(mon, health string) message.Message {
 	front := logTestString(nil, mon)
 	front = logTestString(front, health)
-	return message.Message{Type: 0x705, Version: 1, CompatVersion: 1, Front: front}
+	return message.Message{Type: ceph.MgrDigestMessage, Version: 1, CompatVersion: 1, Front: front}
 }
 
 func digestTestNext(t *testing.T, ctx context.Context, stream *DigestStream, mon, health string) {

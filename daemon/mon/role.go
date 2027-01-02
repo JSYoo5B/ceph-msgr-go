@@ -12,13 +12,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -364,7 +363,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	}
 	hasMsgr2 := false
 	for _, a := range options.Addresses {
-		hasMsgr2 = hasMsgr2 || (a.Type == 2 && a.Endpoint.IsValid())
+		hasMsgr2 = hasMsgr2 || (a.Type == ceph.AddressMsgr2 && a.Endpoint.IsValid())
 	}
 	if !hasMsgr2 {
 		return nil, errors.New("ceph: MON endpoint needs a msgr2 address with an endpoint")
@@ -505,7 +504,7 @@ func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address, rejectNew bool) 
 func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
 	addresses = slices.Clone(addresses)
 	key := messenger.LinkKey(addresses)
-	if key.Type != 2 || !key.Endpoint.IsValid() {
+	if key.Type != ceph.AddressMsgr2 || !key.Endpoint.IsValid() {
 		return nil, errors.New("ceph: MON peer needs a msgr2 address with an endpoint")
 	}
 	if err := e.reserveMon(key); err != nil {
@@ -719,7 +718,7 @@ func (p *Peer) enqueue(m message.Message) error {
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	in := InboundMessage{
 		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
-		Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+		Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data,
 	}
 	return p.inbound.PushOrError(in, uint64(size), errInboundOverflow)
 }
@@ -792,7 +791,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 		},
 		Mode: e.mode, Verifier: policy.MonVerifier(e.monSecret, keyServer{o.KeyServer}, o.InsecureGlobalIDReclaim),
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
-		GlobalSeq: e.lossless.NextGlobalSeq, CheckIdentity: checkIdentity, Lossless: e.lossless,
+		GlobalSeq: e.lossless.NextGlobalSeq, CheckIdentity: checkIdentity, Lossless: []*messenger.Lossless{e.lossless},
 	}
 	e.mu.Lock()
 	if e.closed {
@@ -1122,7 +1121,7 @@ func (s *MgrSession) enqueue(m message.Message) error {
 		s.routeReply(m)
 		return nil
 	}
-	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
+	in := InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	in.Decoded, in.DecodeErr = s.decodeManager(m)
 	if !s.inbound.Push(in, uint64(len(m.Front)+len(m.Middle)+len(m.Data)+64)) {
 		return errInboundOverflow

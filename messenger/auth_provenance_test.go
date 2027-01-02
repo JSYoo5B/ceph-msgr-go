@@ -3,14 +3,16 @@ package messenger
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 type observedFixtureAuth struct {
@@ -91,8 +93,12 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 			}
 			select {
 			case err := <-peerDone:
-				if err != nil {
-					t.Logf("worker exited with %v", err)
+				want := io.EOF
+				if mode == "partial" {
+					want = io.ErrUnexpectedEOF
+				}
+				if !errors.Is(err, want) {
+					t.Fatal("peer read outcome", err, "want", want)
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("synthetic peer did not terminate")
@@ -141,7 +147,7 @@ func TestAuthProvenanceCompletedWriteDoesNotImplyCanceledHandshakeAcceptance(t *
 	select {
 	case err := <-peerDone:
 		if err != nil {
-			t.Logf("worker exited with %v", err)
+			peertest.Check(t, err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("synthetic peer did not terminate")

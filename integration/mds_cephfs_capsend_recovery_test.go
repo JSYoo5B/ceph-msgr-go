@@ -4,17 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // capHandlerLine is what Locker::handle_client_caps logs for one cap message.
@@ -79,26 +76,11 @@ func capSendIncomingDrop(log *nativeMDSCephFSCompletionLog, ino, tid, follows ui
 //     first with its original TID and first-sends the second. The new
 //     incarnation must apply both as new flushes (neither deduplicated), and
 //     both FLUSH_ACKs must correlate. No object request is repeated.
-func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
-	client *control.Client, dials *recoveryDials, oldConnection *mds.Connection,
-	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]cephmds.SnapRealm,
-	metadata map[string]string, io *cephfsDataIO, uncertain *cephfsHeadFlush, prepareRefused func() *cephfsHeadFlush, facts map[string]any,
-) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target, *cephfsHeadFlush) {
+func (d dataRestart) recoverUncertainCapSends(t *testing.T, ctx context.Context, uncertain *cephfsHeadFlush, prepareRefused func() *cephfsHeadFlush) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target, *cephfsHeadFlush) {
 	t.Helper()
-	request := func(action string, args ...string) nativeMDSCephFSDataReceipt {
-		t.Helper()
-		r, err := control.request(ctx, action, args...)
-		if err != nil {
-			t.Fatal("cap-send recovery control", action, err)
-		}
-		return r
-	}
-	countIO := func() int {
-		io.mu.Lock()
-		defer io.mu.Unlock()
-		return len(io.log)
-	}
-	identity := client.Snapshot()
+	request := d.request(t, ctx)
+	oldSession, oldAgent, facts := d.session, d.agent, d.facts
+	identity := d.client.Snapshot()
 	gid, nonce := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10)
 	ino, follows := uncertain.Ino, uncertain.Caps.SnapFollows
 	snapshotFlush := func(f *cephfsHeadFlush) cephfsHeadFlush {
@@ -138,7 +120,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		t.Fatal("second UPDATE identity differs", refused)
 	}
 	facts["prepared_refused"] = snapshotFlush(refused)
-	beforeIO := countIO()
+	beforeIO := d.countIO()
 	// Final old-incarnation view before the restart: the dropped UPDATE never
 	// reached its handler.
 	observed := request("cap-log", gid, nonce)
@@ -184,68 +166,8 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		}) {
 		t.Fatal("old cap-send agent ended with errors, unapplied pushes or an ACK", oldSnapshot.Errors, oldSnapshot.Pending)
 	}
-	var next *nativeMDSCephFSDaemon
-	var timeline []*nativeMDSCephFSRankStatus
-	deadline = time.Now().Add(60 * time.Second)
-	for next == nil {
-		s := request("restart-status").RankStatus
-		timeline = append(timeline, s)
-		if s.Rank0 != nil && s.Rank0.GID != armed.Armed.GID && s.Rank0.Name == armed.Armed.Name && s.Rank0.State != "up:replay" {
-			next = s.Rank0
-			break
-		}
-		if !pollAgain(deadline, 100*time.Millisecond) {
-			t.Fatal("owned MDS did not reach cap-send reconnect", s)
-		}
-	}
-	facts["status_timeline"] = timeline
-	if next.State != "up:reconnect" || next.Nonce == 0 || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
-		t.Fatal("cap-send reconnect target is not a new owned incarnation", next)
-	}
-	caps, realmState, err := oldAgent.reconnectState(realms)
-	if err != nil || !slices.ContainsFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == ino }) {
-		t.Fatal("cap-send reconnect state", caps, err)
-	}
-	facts["reconnect_caps"], facts["reconnect_realms"] = caps, realmState
-	if err := oldConnection.Close(); err != nil {
-		t.Fatal(err)
-	}
-	dials.allowMDS(next.Endpoint)
-	target := mds.Target{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := mds.Open(ctx, client, target)
-	if err != nil {
-		t.Fatal("open cap-send replacement MDS", err)
-	}
-	opening, stop := context.WithTimeout(ctx, 30*time.Second)
-	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.ReconnectState{Caps: caps, Realms: realmState},
-		mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
-	stop()
-	if err != nil || len(calls) != 0 || s.Status().ReconnectedFrom != lost.Generation || s.Status().GlobalID != identity.GlobalID {
-		t.Fatal("reconnect after cap-send failure", err)
-	}
-	agent := startCephFSCapAgentFrom(ctx, s, oldAgent)
-	t.Cleanup(func() { facts["agent_after_reconnect"] = agent.snapshot() })
-	facts["reconnected"] = s.Status()
-	deadline = time.Now().Add(60 * time.Second)
-	for {
-		state := request("restart-status").RankStatus
-		if state.Rank0 != nil && state.Rank0.GID == next.GID && state.Rank0.State == "up:active" {
-			break
-		}
-		if !pollAgain(deadline, 100*time.Millisecond) {
-			t.Fatal("cap-send replacement MDS did not become active", state)
-		}
-	}
-	facts["adopted"] = request("restart-adopt").Restart
-	var recorded nativeMDSCephFSTarget
-	if err := readMDSFreshJSON(filepath.Join(control.dir, "mds-cephfs-data-target.json"), &recorded); err != nil ||
-		!testcluster.FixtureSource(recorded.Source) || recorded.Token != control.oracle.Token || recorded.FSID != control.fresh.FSID || recorded.FSCID != control.fresh.FSCID ||
-		recorded.FSName != control.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
-		t.Fatal("recorded data target differs from adopted cap-send incarnation", recorded, err)
-	}
-	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().AddressNonce != identity.AddressNonce {
-		t.Fatal("cap-send reconnect repeated object I/O or changed client identity")
-	}
+	result := d.reconnect(t, ctx, armed, ino, identity, beforeIO, nil)
+	agent := result.agent
 	facts["new_observed"] = request("observe", gid)
 	facts["new_debug"] = request("debug-on")
 	facts["new_cap_log_mark"] = request("cap-log-mark")
@@ -270,11 +192,11 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		}
 	}
 	facts["new_debug_restored"] = request("debug-off")
-	if countIO() != beforeIO {
+	if d.countIO() != beforeIO {
 		t.Fatal("metadata-only cap-send recovery repeated object writeback")
 	}
-	facts["object_requests_after_recovery"] = countIO()
-	return connection, s, agent, target, refused
+	facts["object_requests_after_recovery"] = d.countIO()
+	return result.connection, result.session, agent, result.target, refused
 }
 
 func TestCephFSCapSendUpdateBranchClassification(t *testing.T) {

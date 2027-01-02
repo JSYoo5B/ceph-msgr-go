@@ -44,7 +44,7 @@ func omapEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = strings.TrimSpace(string(data))
 		}
 	}
-	hash := currentToolDigest(t, "osd_omap_native_encoder.cc")
+	hash := retainedToolDigest(t, "osd_omap_native_encoder.cc")
 	if receipt["wrapper_sha256"] != hash {
 		t.Fatal("stored native OMAP receipt does not match its actual compiled wrapper source")
 	}

@@ -75,7 +75,7 @@ func TestMGROSDNativeCommands(t *testing.T) {
 	}
 	pg, err := s.PGCommand(ctx, osd.CommandPG{Primary: 3, Pool: 7, Seed: 10}, ceph.Command{JSON: []byte(`{"prefix":"query","pgid":"7.a"}`), Input: []byte("input")})
 	var denied *ceph.CommandError
-	if !errors.As(err, &denied) || denied.Code != -13 {
+	if !errors.As(err, &denied) || denied.Code != -cephEACCES {
 		t.Fatal(err)
 	}
 	check := func(name string, m message.Message) {

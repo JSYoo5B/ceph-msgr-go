@@ -30,7 +30,7 @@ func sortedModes(modes map[string]bool) []string {
 }
 
 // A mode is declared beside its handler only. The fixture admits every
-// declared mode, including one in its own module, on an OSD fixture.
+// declared mode on a plain OSD fixture except the capability-gated pginterval.
 func TestOwnedPoolOracleModesAreDeclaredBesideTheirHandlers(t *testing.T) {
 	for _, mode := range append(slices.Clone(requiredPoolModes), "objecterrequests", "pgstate", "watchers") {
 		if !oracleModes[mode] {
@@ -44,8 +44,8 @@ func TestOwnedPoolOracleModesAreDeclaredBesideTheirHandlers(t *testing.T) {
 	osd := profile{osd: true}
 	for _, path := range modules {
 		mode := ownedPoolModeModule.FindStringSubmatch(filepath.Base(path))[1]
-		if !nativePoolModeAllowed(osd, oracleModes, mode) {
-			t.Fatal("the mode of its own module is not admitted on an OSD fixture", mode)
+		if !oracleModes[mode] || nativePoolModeAllowed(osd, oracleModes, mode) != (mode != "pginterval") {
+			t.Fatal("unexpected mode declaration or admission on a plain OSD fixture", mode)
 		}
 	}
 }

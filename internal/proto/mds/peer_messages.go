@@ -8,8 +8,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -90,8 +90,7 @@ const MaxPeerEntries uint32 = 1 << 20
 // peerPriority is CEPH_MSG_PRIO_DEFAULT, the priority of every message here.
 const peerPriority uint16 = 127
 
-// peerHeaders holds each message's admitted header version and compat as
-// they appear on the wire.
+// peerHeaders holds the default header pair for each type. Scrub also admits 2/2.
 var peerHeaders = map[uint16][2]uint16{
 	ceph.MDSPeerRequestMessage:    {1, 1},
 	ceph.MDSLockMessage:           {1, 1},
@@ -123,20 +122,18 @@ var peerHeaders = map[uint16][2]uint16{
 // peerFront checks a received peer message's envelope and returns a decoder
 // over an owned copy of its front.
 func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []byte, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
+	if err := codec.CheckFrame(m, codec.Header{Type: typ}, limit); err != nil {
+		return nil, nil, err
 	}
-	if m.FrameSize() > uint64(limit) {
-		return nil, nil, wire.ErrLimit
-	}
-	if m.Type != typ || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return nil, nil, message.ErrFrame
-	}
-	if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
-		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion)
+	if typ == ceph.MDSScrubMessage {
+		if m.Version != m.CompatVersion || (m.Version != 1 && m.Version != 2) {
+			return nil, nil, fmt.Errorf("%w: header %d/%d, admitted 1/1 or 2/2", cephmds.ErrPeerMessageVersion, m.Version, m.CompatVersion)
+		}
+	} else if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
+		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d, admitted %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion, h[0], h[1])
 	}
 	front := bytes.Clone(m.Front)
-	return wire.NewDecoderLimit(front, limit), front, nil
+	return wire.NewDecoderLimit(front, codec.Limit(limit)), front, nil
 }
 
 // peerWithin refuses, before anything is built, consumer bytes that alone
@@ -152,10 +149,8 @@ func peerWithin(limit uint32, parts ...[]byte) error {
 // peerWithinSize refuses a front of at least size bytes that, framed, would
 // exceed the frame limit.
 func peerWithinSize(limit uint32, size uint64) error {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if size+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if size+message.HeaderSize > uint64(limit) {
 		return fmt.Errorf("%w: %w", cephmds.ErrPeerMessageContent, wire.ErrLimit)
 	}
 	return nil
@@ -163,10 +158,8 @@ func peerWithinSize(limit uint32, size uint64) error {
 
 // peerMessage frames an encoded front with typ's pinned header.
 func peerMessage(typ uint16, tid uint64, front []byte, limit uint32) (message.Message, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(front))+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if uint64(len(front))+message.HeaderSize > uint64(limit) {
 		return message.Message{}, fmt.Errorf("%w: %w", cephmds.ErrPeerMessageContent, wire.ErrLimit)
 	}
 	h := peerHeaders[typ]
@@ -287,18 +280,11 @@ func checkRankSet(what string, ranks []int32) error {
 // decodePeerRankSet reads a std::set<int32_t> in its strictly ascending
 // order.
 func decodePeerRankSet(d *wire.Decoder) []int32 {
-	n := d.Count(4, MaxPeerEntries)
-	if n == 0 {
+	ranks := readRankSet(d, MaxPeerEntries, cephmds.ErrPeerMessageContent)
+	if len(ranks) == 0 {
 		return nil
 	}
-	out := make([]int32, n)
-	for i := range out {
-		out[i] = int32(d.U32())
-		if i > 0 && out[i] <= out[i-1] {
-			d.Fail(cephmds.ErrPeerMessageContent)
-		}
-	}
-	return out
+	return ranks
 }
 
 // orderKey orders std::map and std::set keys as their pinned operator<
@@ -397,22 +383,12 @@ var errNestedVersion = fmt.Errorf("%w: nested structure version: %w", cephmds.Er
 // peerNested reads a nested ENCODE_START envelope that must carry exactly
 // version and compat and returns a decoder over its body.
 func peerNested(d *wire.Decoder, version, compat uint8) *wire.Decoder {
-	v, c := d.U8(), d.U8()
-	data := d.Bytes()
-	body := wire.NewDecoderLimit(data, uint32(len(data)))
-	body.Fail(d.Err())
-	if v != version || c != compat {
-		body.Fail(errNestedVersion)
-	}
-	return body
+	return exactNested(d, version, compat, errNestedVersion)
 }
 
 // decodePeerFilePath reads a filepath, whose encoder writes struct_v 1.
 func decodePeerFilePath(d *wire.Decoder) cephmds.FilePath {
-	if d.U8() != 1 {
-		d.Fail(errNestedVersion)
-	}
-	return cephmds.FilePath{Ino: d.U64(), Path: d.String()}
+	return readFilePath(d, errNestedVersion)
 }
 
 // structOf checks a nested ENCODE_START envelope with the pinned version and
@@ -494,14 +470,28 @@ func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error),
 	return nil
 }
 
+var rankMessages = map[uint16]string{
+	ceph.MDSPeerRequestMessage:    "MDS peer MMDSPeerRequest",
+	ceph.MDSLockMessage:           "MDS peer MLock",
+	ceph.MDSInodeFileCapsMessage:  "MDS peer MInodeFileCaps",
+	ceph.MDSTableRequestMessage:   "MDS peer MMDSTableRequest",
+	ceph.MDSHeartbeatMessage:      "MDS peer MHeartbeat",
+	ceph.MDSPingMessage:           "MDS peer MMDSPing",
+	ceph.MDSMetricsMessage:        "MDS peer MMDSMetrics",
+	ceph.MDSScrubMessage:          "MDS peer MMDSScrub",
+	ceph.MDSScrubStatsMessage:     "MDS peer MMDSScrubStats",
+	ceph.MDSQuiesceListingMessage: "MDS peer MMDSQuiesceDbListing",
+	ceph.MDSQuiesceAckMessage:     "MDS peer MMDSQuiesceDbAck",
+	ceph.ClientRequestMessage:     "MDS peer MClientRequest",
+	ceph.ClientReplyMessage:       "MDS peer MClientReply",
+}
+
 // DecodePeerMessage decodes m when its type is one of the rank service, cache or migrator
 // port messages above; known=false (and no error) for any other type, which
 // the caller delivers raw. MMDSMap is not part of this inventory: it is
 // decoded by DecodeMDSMapMessage.
 func DecodePeerMessage(m message.Message, limit uint32) (p cephmds.PeerMessage, known bool, err error) {
 	switch m.Type {
-	case ceph.MDSPeerRequestMessage, ceph.MDSLockMessage, ceph.MDSInodeFileCapsMessage, ceph.MDSTableRequestMessage, ceph.MDSHeartbeatMessage, ceph.MDSPingMessage, ceph.MDSMetricsMessage, ceph.MDSScrubMessage, ceph.MDSScrubStatsMessage, ceph.MDSQuiesceListingMessage, ceph.MDSQuiesceAckMessage, ceph.ClientRequestMessage, ceph.ClientReplyMessage:
-		err = decodeRank(&p, m, limit)
 	case ceph.MDSResolveMessage:
 		err = decodeInto(&p.Resolve, DecodeResolve, m, limit)
 	case ceph.MDSResolveAckMessage:
@@ -561,7 +551,12 @@ func DecodePeerMessage(m message.Message, limit uint32) (p cephmds.PeerMessage, 
 	case ceph.MDSGatherCapsMessage:
 		err = decodeInto(&p.GatherCaps, DecodeGatherCaps, m, limit)
 	default:
-		return cephmds.PeerMessage{}, false, nil
+		name, ok := rankMessages[m.Type]
+		if !ok {
+			return cephmds.PeerMessage{}, false, nil
+		}
+		err = decodeRank(&p, m, limit)
+		codec.WrapDecode(name, &err)
 	}
 	if err != nil {
 		return cephmds.PeerMessage{}, true, err
@@ -659,16 +654,16 @@ func EncodePeerMessage(p cephmds.PeerMessage, limit uint32) (message.Message, er
 // (MDSRank::send_message_mds): fsid, the epoch of rawMap, rawMap as the
 // encoded MDSMap, and mapFSName, which a stock rank leaves empty. The header
 // is 2/1 at priority 127 with TID 0. rawMap must be an MDSMap that
-// DecodeMDSMap admits (the current 5/4 form MDSMap::encode writes for an
+// a rank admits (the current 5/4 form MDSMap::encode writes for an
 // MDS-peer session, which negotiates PGID64, MDSENC, MSG_ADDR2 and the
 // SERVER_NAUTILUS mask, so MMDSMap::encode_payload does not re-encode it);
-// anything else is refused with ErrPeerMessageContent. DecodeMDSMapMessage
+// anything else is refused with ErrPeerMessageContent. DecodePeerMDSMapMessage
 // reads the result.
 func EncodeMDSMapMessage(fsid ceph.FSID, rawMap []byte, mapFSName string, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, rawMap, []byte(mapFSName)); err != nil {
 		return message.Message{}, err
 	}
-	m, err := DecodeMDSMap(rawMap, limit)
+	m, err := rankMap.decodeMDSMap(rawMap, codec.Limit(limit))
 	if err != nil {
 		return message.Message{}, contentError("MDSMap: %w", err)
 	}
@@ -677,10 +672,8 @@ func EncodeMDSMapMessage(fsid ceph.FSID, rawMap []byte, mapFSName string, limit 
 	e.U32(m.Epoch)
 	e.Bytes(rawMap)
 	e.String(mapFSName)
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(e.Data))+41 > uint64(limit) {
+	limit = codec.Limit(limit)
+	if uint64(len(e.Data))+message.HeaderSize > uint64(limit) {
 		return message.Message{}, contentError("%w", wire.ErrLimit)
 	}
 	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Priority: peerPriority, Front: e.Data}, nil

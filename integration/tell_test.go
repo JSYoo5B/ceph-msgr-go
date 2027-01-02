@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type tellVersion struct {
@@ -40,7 +41,7 @@ func TestCephTellIntegration(t *testing.T) {
 	for _, role := range []string{"mon", "mgr"} {
 		data, err := os.ReadFile(filepath.Join(controlDir, "tell-oracle-"+role+".json"))
 		var version tellVersion
-		if err != nil || json.Unmarshal(data, &version) != nil || !testcluster.FixtureRelease(t).Names(version.Version, version.Release) || version.ReleaseType == "" {
+		if err != nil || json.Unmarshal(data, &version) != nil || !testcluster.ReleaseOf(t, role).Names(version.Version, version.Release) || version.ReleaseType == "" {
 			t.Fatal("independent native tell version oracle failed", role, err)
 		}
 		oracles[role] = version
@@ -64,7 +65,7 @@ func TestCephTellIntegration(t *testing.T) {
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
+		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -cephEINVAL || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
 			t.Fatal("unknown daemon-local command lost server result", target.role, result.Code, err)
 		}
 		result, err = target.call(ctx, versionCommand)
@@ -127,7 +128,7 @@ func TestCephTellIntegration(t *testing.T) {
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
+		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -cephEACCES || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
 			t.Fatal("tell capability denial lost authenticated command result", result.Code, err)
 		}
 	}

@@ -3,16 +3,16 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // This is a synthetic peer fixture, not a native interoperability claim.
@@ -28,7 +28,7 @@ func reconnectTestCapFlushes() []ReconnectCapFlush {
 
 func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	chosen := reconnectTestCapFlushes()
-	size := mdsCapsFrameBytes(chosen[0].Caps) + mdsCapsFrameBytes(chosen[1].Caps)
+	size := mdsproto.CapsFrameBytes(chosen[0].Caps) + mdsproto.CapsFrameBytes(chosen[1].Caps)
 	frames, err := reconnectCapFlushMessages(chosen, uint32(size), false)
 	if err != nil || len(frames) != 2 {
 		t.Fatal(frames, err)
@@ -36,7 +36,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	actual := uint64(0)
 	var expected []cephmds.Caps
 	for _, frame := range frames {
-		actual += uint64(41 + len(frame.Front) + len(frame.Middle) + len(frame.Data))
+		actual += frame.FrameSize()
 		caps, err := mdsproto.DecodeCaps(frame, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -81,7 +81,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 		}
 	}
 	// The ordinary public cap path uses the same bound before cloning xattrs.
-	_, err = encodeMDSCaps(reconnectTestCapFlushes()[0].Caps, 19, uint32(mdsCapsFrameBytes(reconnectTestCapFlushes()[0].Caps)-1))
+	_, err = encodeMDSCaps(reconnectTestCapFlushes()[0].Caps, 19, uint32(mdsproto.CapsFrameBytes(reconnectTestCapFlushes()[0].Caps)-1))
 	if !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("ordinary cap encoder missed the same frame bound", err)
 	}
@@ -220,8 +220,8 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 }
 
 func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *testing.T) {
-	for _, op := range []uint32{cephmds.SessionClose, mdsproto.SessionReject} {
-		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
+	for _, op := range []uint32{cephmds.SessionClose, cephmds.SessionReject} {
+		t.Run(map[uint32]string{cephmds.SessionClose: "CLOSE", cephmds.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
 			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {

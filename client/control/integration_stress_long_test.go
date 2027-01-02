@@ -4,11 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"io"
 	"net"
 	"os"
@@ -18,6 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -47,7 +47,7 @@ func TestCephStressIntegration(t *testing.T) {
 	if err != nil || duration < 45*time.Second {
 		t.Fatal("stress duration must be at least 45s")
 	}
-	baseline := runtime.NumGoroutine()
+	baseline := cleanuptest.Workers()
 	c, err := control.Dial(context.Background(), controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal(err)
@@ -208,9 +208,7 @@ func TestCephStressIntegration(t *testing.T) {
 	if renewals < 3 || calls.Load() < 100 || faults.Load() < 1 {
 		t.Errorf("insufficient exercise: calls=%d renewals=%d faults=%d", calls.Load(), renewals, faults.Load())
 	}
-	if after := runtime.NumGoroutine(); after > baseline+4 {
-		t.Errorf("workers remain after Close: before=%d after=%d", baseline, after)
-	}
+	cleanuptest.CheckWorkers(t, baseline)
 	if callbacks.Load() == 0 || identityDrift.Load() {
 		t.Errorf("reentrant stress contexts lost identity or were not exercised: callbacks=%d identity-drift=%t", callbacks.Load(), identityDrift.Load())
 	}

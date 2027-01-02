@@ -167,13 +167,10 @@ func isMonClientAuthRefusal(line string) bool {
 // re-registration it has not committed: the beacon the resumed daemon sends
 // on its old session before the refused reclaim adds the paused GID to the
 // pending map as a new standby
-// (ceph/ceph/blob/v20.2.4/src/mon/MgrMonitor.cc:603-613), and the proposal
-// is delayed up to paxos_propose_interval after the last commit
-// (ceph/ceph/blob/v20.2.4/src/mon/PaxosService.cc:188-202). Periodic
-// 49143548227 logged "Standby manager daemon b started" at 18:33:39.322, the
-// refused reclaim at 18:33:39.323, an observation of epoch 5 without mgr.b
-// at 18:33:39.4-39.8 and mgr.b in epoch 6 at 18:33:40.26. So the preparation
-// meets one of two native states:
+// (Ceph v20.2.6 src/mon/MgrMonitor.cc prepare_beacon). The proposal
+// can wait for paxos_propose_interval after the last commit
+// (src/mon/PaxosService.cc should_propose). Preparation can therefore
+// encounter either of two states:
 //
 //   - the daemon is still missing: one receipt, the missing-daemon
 //     restoration;

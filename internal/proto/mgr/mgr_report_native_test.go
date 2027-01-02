@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
-	"testing"
 )
 
 type mgrReportVector struct {
@@ -33,17 +34,11 @@ type mgrReportVector struct {
 // two cut digests the native decoder refused, all produced by fresh native
 // Ceph v20.2.4 (commit 7f793731f1b39eb4f465e960113d2363c311b964) objects
 // through their canonical encoders and checked by separate native decoders.
-// Regenerate on a Linux amd64 Docker host with copies of
-// tools/mgr_report_native_encoder.{py,cc} and
-// tools/native_builder.py, native_env.py, ceph_releases.json and
-// native_features.{h,py} in a writable directory mounted at /tools and an empty
-// /work:
+// Replay on Linux amd64 with Docker.
 //
-//	docker run --rm -v <tools>:/tools -v <work>:/work \
-//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
-//	  python3 /tools/mgr_report_native_encoder.py --work /work --wrapper /tools/mgr_report_native_encoder.cc
+//	python3 tools/native_vectors.py compare mgr_report 20.2.4
 //
-// The last JSON line of its output is the provenance file. Headers are an
+// Headers are an
 // offline MessageFrame projection, not a ProtocolV2 capture.
 func mgrReportVectors(t *testing.T) map[string]mgrReportVector {
 	t.Helper()
@@ -85,8 +80,8 @@ func mgrReportVectors(t *testing.T) map[string]mgrReportVector {
 func nativePopulatedReport(serviceMap, digest []byte) cephmgr.MonMgrReport {
 	return cephmgr.MonMgrReport{
 		HealthChecks: []cephmgr.HealthCheck{
-			{Code: "GOTEST_REPORT_WARN", Severity: cephmgr.HealthWarn, Summary: "gotest warning summary", Detail: []string{"first detail", "second detail ✓"}, Count: 3},
-			{Code: "GOTEST_REPORT_ERR", Severity: cephmgr.HealthError, Summary: "gotest error summary"},
+			{Code: "GOTEST_REPORT_WARN", Severity: ceph.HealthWarn, Summary: "gotest warning summary", Detail: []string{"first detail", "second detail ✓"}, Count: 3},
+			{Code: "GOTEST_REPORT_ERR", Severity: ceph.HealthError, Summary: "gotest error summary"},
 		},
 		ServiceMap: serviceMap,
 		Progress: []cephmgr.ProgressEvent{
@@ -237,7 +232,7 @@ func TestMgrReportRefusesWhatTheNativeDecoderRefuses(t *testing.T) {
 			t.Fatal("report with a refused digest", name, err)
 		}
 	}
-	m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
+	m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
 	if err != nil || m.Epoch != 7 || m.Services["gotest"].Daemons["reporter"].GID != 4242 || m.Services["gotest"].Daemons["reporter"].StartSec != 1700000050 || m.Services["gotest"].Daemons["reporter"].StartNsec != 9 {
 		t.Fatal("native service map", m, err)
 	}

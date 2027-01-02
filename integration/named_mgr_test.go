@@ -4,10 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,7 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type namedMgrNativeMap struct {
@@ -152,7 +152,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		result, err := c.MgrTellTo(ctx, name, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
 		record("unknown-command", name, result, err, c.Snapshot())
 		var server *ceph.CommandError
-		if result.Code != -22 || !errors.As(err, &server) || server.Message != result.Message {
+		if result.Code != -cephEINVAL || !errors.As(err, &server) || server.Message != result.Message {
 			t.Fatal(result, err)
 		}
 		options := integrationOptions(t)
@@ -174,7 +174,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		record("readonly-command-denial", name, result, err, readonly.Snapshot())
 		var auth *ceph.AuthenticationError
 		var unknown *messenger.OutcomeUnknownError
-		if result.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || server.Message != result.Message {
+		if result.Code != -cephEACCES || !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || server.Message != result.Message {
 			t.Fatal(result, err)
 		}
 		if err := fixtureRecoveryRead(ctx, readonly, true); err != nil {

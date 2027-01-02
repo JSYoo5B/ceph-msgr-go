@@ -6,7 +6,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -32,7 +31,7 @@ func TestClassCallRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
-	native := xattrNativeMessage(t, "call-native-request-v6-all")
+	native := nativeV6Message(t, "call-native-request-v6-all")
 	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 249 || len(native.Data) != 27 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatalf("Go CALL request differs from fresh native encoding\nGo     front %x\nnative front %x\nGo     data %x\nnative data %x", m.Front, native.Front, m.Data, native.Data)
 	}
@@ -43,7 +42,7 @@ func TestClassCallRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	// Native add_call: u8 class_len 5, u8 method_len 17, argc 0, u32
 	// indata_len 3, 21 zero union bytes and payload_len 5+17+3.
-	union := xattrLiteral(t, "0114 00000000 05 11 00 03000000 000000000000000000000000000000000000000000 19000000")
+	union := wireLiteral(t, "0114 00000000 05 11 00 03000000 000000000000000000000000000000000000000000 19000000")
 	if !bytes.Contains(native.Front, union) {
 		t.Fatalf("native CALL union differs from the pinned cls layout: %x", native.Front)
 	}
@@ -88,7 +87,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 			flags: cephosd.FlagOnDisk | FlagRead | FlagReturnVec, code: -95, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 4}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := xattrNativeMessage(t, tc.name)
+			m := nativeV6Message(t, tc.name)
 			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 || len(m.Front) != 201 || string(m.Data) != tc.output {
 				t.Fatal("native CALL reply envelope changed", len(m.Front), len(m.Data))
 			}
@@ -124,7 +123,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 	}
 	// The EOVERFLOW-cleared shape is accepted only for -75: the same union
 	// with another negative result keeps its output-length mismatch.
-	m := xattrNativeMessage(t, "call-native-reply-v6-eoverflow")
+	m := nativeV6Message(t, "call-native-reply-v6-eoverflow")
 	r, err := DecodeReply(m, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +134,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 		t.Fatal("non-EOVERFLOW result accepted a cleared 520-byte output length")
 	}
 	// A smaller local budget than the native output refuses the receipt.
-	read := xattrNativeMessage(t, "call-native-reply-v6-read-output")
+	read := nativeV6Message(t, "call-native-reply-v6-read-output")
 	if r, err = DecodeReply(read, wire.DefaultLimit); err != nil {
 		t.Fatal(err)
 	}

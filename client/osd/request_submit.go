@@ -8,10 +8,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func setChunkWireInput(op Operation) osdproto.SetChunkInput {
@@ -42,7 +41,8 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	if err != nil {
 		return result, err
 	}
-	for _, op := range request.Operations {
+	for i := range request.Operations {
+		op := &request.Operations[i]
 		if osdproto.IsWatchOperation(uint16(op.Code)) {
 			if owner == nil || owner.connection != o || owner.cookie != op.Watch.Cookie || owner.request.Object != request.Object || owner.request.ClientIncarnation != request.ClientIncarnation {
 				return result, cephosd.ErrOperation
@@ -180,18 +180,21 @@ func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osd
 }
 
 func (result *Reply) fillObjectOutputs(ops []osdproto.Operation, decoded osdproto.Reply) {
-	result.fillOutputs(decoded)
+	if decoded.Result >= 0 {
+		result.fillOutputs(decoded)
+		return
+	}
 	if osdproto.ChecksumCompound(ops) {
 		// Decode prefix values only after the complete compound validates,
 		// including a valid signed error after an earlier checksum output.
-		for i := 0; i < osdproto.ChecksumCompoundPrefix(decoded); i++ {
+		for i := range osdproto.ChecksumCompoundPrefix(decoded) {
 			if op := decoded.Operations[i]; op.Code == ceph.OSDOpChecksum {
 				result.Operations[i].Checksum = publicChecksum(op.Checksum, op.Data)
 			}
 		}
 	}
 	if osdproto.SparseReadCompound(ops) {
-		for i := 0; i < osdproto.SparseReadCompoundPrefix(decoded); i++ {
+		for i := range osdproto.SparseReadCompoundPrefix(decoded) {
 			if op := decoded.Operations[i]; op.Code == ceph.OSDOpSparseRead {
 				result.Operations[i].SparseRead = publicSparseRead(op.Data)
 			}
@@ -209,7 +212,13 @@ func copyFromWireInput(op Operation) osdproto.CopyFromInput {
 	if in == (CopyFromInput{}) {
 		return osdproto.CopyFromInput{}
 	}
-	out := osdproto.CopyFromInput{Object: in.SourceName, Locator: cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1}, Snap: in.SourceSnapshot, Version: in.SourceVersion, SourceFadvise: uint32(in.SourceFadvise)}
+	out := osdproto.CopyFromInput{
+		Object:        in.SourceName,
+		Locator:       cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1},
+		Snap:          in.SourceSnapshot,
+		Version:       in.SourceVersion,
+		SourceFadvise: uint32(in.SourceFadvise),
+	}
 	if in.TruncateSequence != 0 || in.TruncateSize != 0 {
 		out.Flags = osdproto.CopyFromTruncateSequence
 		out.TruncateSequence, out.TruncateSize = in.TruncateSequence, in.TruncateSize

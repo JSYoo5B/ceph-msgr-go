@@ -11,13 +11,13 @@ import json
 import pathlib
 import re
 import struct
-
 import native_builder as sdk
+from native_features import CACHE_FEATURES as FEATURES
+from native_builder import HEADER
+
 
 TARGET = "osd_ignore_cache_native_encoder"
 KINDS = ("stat", "read", "writefull", "delete")
-from native_features import CACHE_FEATURES as FEATURES
-HEADER = struct.Struct("<QQHHHIHQBHH")
 def collect(output):
     names = {f"ignore-cache-native-v{v}-{kind}-{mode}"
              for v in FEATURES for kind in KINDS for mode in ("normal", "ignore")}

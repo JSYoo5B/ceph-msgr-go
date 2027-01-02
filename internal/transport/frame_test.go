@@ -11,11 +11,11 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -46,6 +46,18 @@ func fixtures(t testing.TB) []vector {
 	}
 	return v
 }
+
+func namedFixture(t *testing.T, name string) vector {
+	t.Helper()
+	for _, v := range fixtures(t) {
+		if v.Name == name {
+			return v
+		}
+	}
+	t.Fatalf("missing frame vector %q", name)
+	return vector{}
+}
+
 func testKeyNonce() ([]byte, []byte) {
 	p := make([]byte, 28)
 	for i := range p {
@@ -103,8 +115,8 @@ func TestIndependentFrameVectors(t *testing.T) {
 }
 
 func TestCorruptAndOversizedFrames(t *testing.T) {
-	v := fixtures(t)[3]
-	for _, offset := range []int{0, 32, 80} {
+	v := namedFixture(t, "four_segments")
+	for _, offset := range []int{0, preambleSize, preambleSize + secureInlineSize} {
 		p := decodeHex(t, v.CRC)
 		p[offset] ^= 0x80
 		_, err := NewReader(bytes.NewReader(p), 0).Read()
@@ -112,7 +124,7 @@ func TestCorruptAndOversizedFrames(t *testing.T) {
 			t.Fatalf("CRC corruption at %d: %v", offset, err)
 		}
 	}
-	for _, offset := range []int{0, 95, 100} {
+	for _, offset := range []int{0, secureHeadSize - 1, secureHeadSize + 4} {
 		p := decodeHex(t, v.Secure)
 		p[offset] ^= 0x80
 		r := NewReader(bytes.NewReader(p), 0)
@@ -125,20 +137,20 @@ func TestCorruptAndOversizedFrames(t *testing.T) {
 		}
 	}
 	p := decodeHex(t, v.CRC)
-	binary.LittleEndian.PutUint32(p[2:], math.MaxUint32)
-	binary.LittleEndian.PutUint32(p[28:], wire.CRC(0, p[:28]))
+	binary.LittleEndian.PutUint32(p[descriptorsOffset:], math.MaxUint32)
+	binary.LittleEndian.PutUint32(p[checksumOffset:], wire.CRC(0, p[:checksumOffset]))
 	input := bytes.NewReader(p)
 	_, err := NewReader(input, 128).Read()
-	if !errors.Is(err, wire.ErrLimit) || input.Len() != len(p)-32 {
+	if !errors.Is(err, wire.ErrLimit) || input.Len() != len(p)-preambleSize {
 		t.Fatal("did not reject size before payload read")
 	}
 }
 
 func TestAbortedFrameDoesNotBreakStream(t *testing.T) {
-	v := fixtures(t)[3]
+	v := namedFixture(t, "four_segments")
 	p := decodeHex(t, v.CRC)
-	p[len(p)-13] = 1
-	p = append(p, decodeHex(t, fixtures(t)[0].CRC)...)
+	p[len(p)-crcEpilogueSize] = 1
+	p = append(p, decodeHex(t, namedFixture(t, "empty").CRC)...)
 	r := NewReader(bytes.NewReader(p), 0)
 	if _, err := r.Read(); !errors.Is(err, ErrAborted) {
 		t.Fatal(err)
@@ -220,7 +232,7 @@ func TestBannerFixtureAndFeatureRejection(t *testing.T) {
 }
 
 func FuzzFrameReader(f *testing.F) {
-	f.Add(make([]byte, 32))
+	f.Add(make([]byte, preambleSize))
 	for _, v := range fixtures(f) {
 		f.Add(decodeHex(f, v.CRC))
 	}
@@ -228,8 +240,9 @@ func FuzzFrameReader(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Add(p[26:])
-	f.Fuzz(func(t *testing.T, p []byte) { _, _ = NewReader(bytes.NewReader(p), 4096).Read() })
+	bannerSize := len((Banner{}).Encode())
+	f.Add(p[bannerSize:])
+	f.Fuzz(func(t *testing.T, p []byte) { checkFrameRead(t, NewReader(bytes.NewReader(p), fuzzFrameLimit)) })
 }
 
 func FuzzSecureFrameReader(f *testing.F) {
@@ -238,12 +251,12 @@ func FuzzSecureFrameReader(f *testing.F) {
 		f.Add(decodeHex(f, v.Secure))
 	}
 	f.Fuzz(func(t *testing.T, p []byte) {
-		r := NewReader(bytes.NewReader(p), 4096)
+		r := NewReader(bytes.NewReader(p), fuzzFrameLimit)
 		key, nonce := testKeyNonce()
 		if err := r.EnableSecure(key, nonce); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = r.Read()
+		checkFrameRead(t, r)
 	})
 }
 
@@ -282,7 +295,65 @@ func TestCephCapturedBannerAndHello(t *testing.T) {
 		t.Fatal("unconsumed capture bytes", err)
 	}
 	var encoded bytes.Buffer
-	if err := NewWriter(&encoded, 4096).Write(f); err != nil || !bytes.Equal(encoded.Bytes(), p[26:]) {
+	if err := NewWriter(&encoded, 4096).Write(f); err != nil || !bytes.Equal(encoded.Bytes(), p[len(banner.Encode()):]) {
 		t.Fatal("writer differs from daemon-generated HELLO", err)
+	}
+}
+
+func checkFrameRead(t *testing.T, r *Reader) {
+	t.Helper()
+	f, err := r.Read()
+	if err != nil {
+		return
+	}
+	if n := segmentsTotal(f.Segments); n > fuzzFrameLimit {
+		t.Fatalf("accepted %d bytes over limit", n)
+	}
+	var buf bytes.Buffer
+	if err := NewWriter(&buf, fuzzFrameLimit).Write(f); err != nil {
+		t.Fatal("accepted invalid frame", err)
+	}
+	got, err := NewReader(&buf, fuzzFrameLimit).Read()
+	if err != nil || got.Tag != f.Tag || !slices.Equal(got.Alignment, f.Alignment) || !slices.EqualFunc(got.Segments, f.Segments, bytes.Equal) {
+		t.Fatal("frame changed on re-encoding", err)
+	}
+}
+
+// TestNativeSecureFrames compares both directions with fresh revision 1
+// FrameAssembler instances using the first transmit nonce of the test secret.
+func TestNativeSecureFrames(t *testing.T) {
+	raw, err := os.ReadFile("testdata/secure-frames-native-provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proof struct{ Fixtures map[string]string }
+	if err = json.Unmarshal(raw, &proof); err != nil || len(proof.Fixtures) != 2 {
+		t.Fatal("native frames", err)
+	}
+	for name, count := range map[string]int{"1": 1, "3": 3} {
+		t.Run(name, func(t *testing.T) {
+			f := Frame{Tag: Message}
+			for i := 0; i < count; i++ {
+				f.Segments = append(f.Segments, bytes.Repeat([]byte{byte('a' + i)}, 41+i))
+			}
+			key, nonce := testKeyNonce()
+			want := decodeHex(t, proof.Fixtures[name])
+			var out bytes.Buffer
+			w := NewWriter(&out, 0)
+			if err := w.EnableSecure(key, nonce); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Write(f); err != nil || !bytes.Equal(out.Bytes(), want) {
+				t.Fatalf("secure frame differs: %v, got %x, want %x", err, out.Bytes(), want)
+			}
+			r := NewReader(bytes.NewReader(want), 0)
+			if err := r.EnableSecure(key, nonce); err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.Read()
+			if err != nil || got.Tag != f.Tag || !reflect.DeepEqual(got.Segments, f.Segments) {
+				t.Fatal("native secure frame", err, got)
+			}
+		})
 	}
 }

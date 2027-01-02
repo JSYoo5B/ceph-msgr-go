@@ -7,6 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -14,11 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"path/filepath"
-	"reflect"
-	"testing"
-	"time"
 )
 
 const enforceSnapshotName = "enforce-snap-S"
@@ -126,7 +127,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil || len(raw) > 512<<10 || json.Unmarshal(raw, &value) != nil {
 			t.Fatal("bounded native snapshot receipt", err)
 		}
-		if value.Schema != 1 || !testcluster.FixtureSource(value.Source) || !testcluster.FixtureSource(value.Identity.Source) || value.Identity.Pool != pools.ids[1] || value.Identity.Object != name || value.Identity.Snap != snap || value.Identity.FSID != client.Snapshot().FSID.String() || value.Action != action || value.NativeEnforceFlag || value.NativeIdentity.Name != "client.test" || value.NativeIdentity.GlobalID == 0 || value.Epoch == 0 {
+		if value.Schema != 1 || value.Source != testcluster.ReleaseOf(t, "oracle").Commit || value.Identity.Source != value.Source || value.Identity.Pool != pools.ids[1] || value.Identity.Object != name || value.Identity.Snap != snap || value.Identity.FSID != client.Snapshot().FSID.String() || value.Action != action || value.NativeEnforceFlag || value.NativeIdentity.Name != "client.test" || value.NativeIdentity.GlobalID == 0 || value.Epoch == 0 {
 			t.Fatal("native receipt identity differs", value)
 		}
 		record("native "+action+" "+name, map[string]any{"receipt": value, "sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "bytes": len(raw)})

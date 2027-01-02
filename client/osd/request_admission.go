@@ -1,14 +1,12 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-
 	"errors"
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -34,14 +32,30 @@ func wireRequest(request Request) (osdproto.Request, error) {
 		MTimeSeconds:     request.ModificationTime.Seconds,
 		MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch:         request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: make([]osdproto.Operation, len(request.Operations)),
-		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache, IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
-	for i, op := range request.Operations {
+		Locator:            cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
+		Operations:         make([]osdproto.Operation, len(request.Operations)),
+		ReadSnap:           request.ReadSnapshot,
+		SnapSeq:            request.SnapContext.Sequence,
+		Snaps:              request.SnapContext.Snapshots,
+		OrderSnap:          request.OrderSnapshots,
+		EnforceSnapContext: request.EnforceSnapContext,
+		FullTry:            request.FullTry,
+		FullForce:          request.FullForce,
+		BalanceReads:       request.BalanceReads,
+		LocalizeReads:      request.LocalizeReads,
+		IgnoreRedirect:     request.IgnoreRedirect,
+		OrderReadsWrites:   request.OrderReadsWrites,
+		SkipRWLocks:        request.SkipRWLocks,
+		IgnoreCache:        request.IgnoreCache,
+		IgnoreOverlay:      request.IgnoreOverlay,
+		RetryAttempt:       request.RetryAttempt,
+	}
+	for i := range request.Operations {
+		op := &request.Operations[i]
 		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
-			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to OSDSetRedirect alone", osdproto.ErrRequest)
+			return osdproto.Request{}, fmt.Errorf("%w: a redirect target belongs to SetRedirect alone", osdproto.ErrRequest)
 		}
-		input.Operations[i] = requestOperation(op)
+		input.Operations[i] = requestOperation(*op)
 	}
 
 	return input, nil
@@ -52,7 +66,8 @@ func wireRequest(request Request) (osdproto.Request, error) {
 func (o *Connection) checkTargetOptions(request Request, input osdproto.Request) error {
 	restricted := request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure
 	tier := osdproto.IsTierRequest(input.Operations)
-	for _, op := range request.Operations {
+	for i := range request.Operations {
+		op := &request.Operations[i]
 		cache := osdproto.IsCacheOperation(uint16(op.Code))
 		if !o.client.options.EnableOSDCachePools && (cache || request.IgnoreCache && !tier || op.CopyFrom.SourceIgnoreOverlay || op.CopyFrom.SourceIgnoreCache) {
 			return fmt.Errorf("%w: cache operations require EnableOSDCachePools", ceph.ErrFeatures)

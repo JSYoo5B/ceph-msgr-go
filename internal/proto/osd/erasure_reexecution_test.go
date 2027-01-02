@@ -2,11 +2,11 @@ package osd
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -49,9 +49,9 @@ func TestErasureReexecutedVectorClassifiesEachPair(t *testing.T) {
 	}
 }
 
-// The v8 encoder refuses the classified vector on an EC shard before building
+// Each encoder refuses the classified vector on an EC shard before building
 // a message, and still encodes it for NO_SHARD and an admitted EC vector on a
-// shard. The v9 encoder refuses every EC shard already.
+// shard.
 func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
 	read := Operation{Code: ceph.OSDOpRead, Length: 8}
 	refused := map[string][]Operation{
@@ -68,6 +68,9 @@ func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
 		"stat-call":     {{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
 	}
 	encoders := map[string]func(Request, int8) (message.Message, error){
+		"v9": func(r Request, shard int8) (message.Message, error) {
+			return EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: shard}, v9UnitFeatures, wire.DefaultLimit)
+		},
 		"v8": func(r Request, shard int8) (message.Message, error) {
 			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: shard}, v8OracleFeatures, wire.DefaultLimit)
 		},

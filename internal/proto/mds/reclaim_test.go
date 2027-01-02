@@ -3,14 +3,13 @@ package mds
 import (
 	"bytes"
 	"errors"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"net/netip"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -69,7 +68,7 @@ func TestDecodeReclaimReply(t *testing.T) {
 	wrongType := reclaimReplyMessage(0, 1, nil)
 	wrongType.Type = ceph.ClientSessionMessage
 	wrongVersion := reclaimReplyMessage(0, 1, nil)
-	wrongVersion.Version = 2
+	wrongVersion.Version, wrongVersion.CompatVersion = 2, 2
 	middle := reclaimReplyMessage(0, 1, nil)
 	middle.Middle = []byte{1}
 	truncated := reclaimReplyMessage(0, 1, nil)

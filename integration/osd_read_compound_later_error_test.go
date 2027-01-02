@@ -3,12 +3,13 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"testing"
-	"time"
 )
 
 // TestCephOSDReadCompoundLaterErrorIntegration sends admitted read-only

@@ -21,25 +21,19 @@ type FSMap struct {
 // src/messages/MFSMap.h and src/mds/FSMap.{h,cc} (LGPL-2.1).
 // Independently written in Go. Mirror metadata is checked but retained only in RawMap.
 //
-// Structure versions 7 and 8 with compat 6 are accepted. Version 8 appends btime,
+// Read versions 7 and 8 with compat 6 and compatible extensions. Version 8 appends btime,
 // as determined from the same files of v18.2.7
 // (6b0e988052ec84cf2d4a54ff9bbbc5e720b621ad), which write version 7.
 func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr error) {
 	defer codec.WrapDecode("FSMap", &decodeErr)
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	raw, err := frameFront(m, codec.Header{Type: ceph.FSMapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return FSMap{}, err
 	}
 	d := wire.NewDecoderLimit(raw, limit)
 	epoch := d.U32()
-	version := uint8(8)
-	if len(raw) > 4 && raw[4] == 7 {
-		version = 7
-	}
-	body := currentStruct(d, version, 6)
+	version, body := clientStruct(d, 7, 8, 6)
 	if body.U32() != epoch {
 		body.Fail(ErrMap)
 	}
@@ -51,18 +45,19 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 	filesystems := make([]cephmds.FilesystemMap, n)
 	seen := make(map[int32]bool, n)
 	for i := range filesystems {
-		entry := currentStruct(body, 2, 1)
+		entryVersion, entry := clientStruct(body, 2, 2, 1)
 		id := int32(entry.U32())
 		blob := entry.Bytes()
 		skipMirrorInfo(entry)
-		if err := entry.Done(); err != nil {
-			return FSMap{}, err
+		codec.End(body, entryVersion, 2, entry)
+		if body.Err() != nil {
+			return FSMap{}, body.Err()
 		}
 		if seen[id] {
 			return FSMap{}, ErrMap
 		}
 		seen[id] = true
-		fs, err := decodeMDSMap(blob, limit)
+		fs, err := clientMap.decodeMDSMap(blob, limit)
 		if err != nil {
 			return FSMap{}, err
 		}
@@ -73,7 +68,7 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 	standbys := make([]cephmds.Daemon, n)
 	for i := range standbys {
 		gid := body.U64()
-		standbys[i] = decodeDaemon(body)
+		standbys[i] = clientMap.decodeDaemon(body)
 		if standbys[i].GID != gid || i > 0 && gid <= standbys[i-1].GID {
 			body.Fail(ErrMap)
 		}
@@ -83,7 +78,7 @@ func DecodeFSMap(m message.Message, limit uint32) (decoded FSMap, decodeErr erro
 	if version >= 8 {
 		decodeTime(body) // btime
 	}
-	d.Fail(body.Done())
+	codec.End(d, version, 8, body)
 	if err := d.Done(); err != nil {
 		return FSMap{}, err
 	}
@@ -97,18 +92,18 @@ func skipGIDTable(d *wire.Decoder) {
 
 // Check the bounded Peer and ClusterInfo records without retaining strings.
 func skipMirrorInfo(entry *wire.Decoder) {
-	mirror := currentStruct(entry, 1, 1)
+	mirrorVersion, mirror := clientStruct(entry, 1, 1, 1)
 	mirror.Bool()
 	n := mirror.Count(28, MaxMapEntries)
 	for range n {
-		peer := currentStruct(mirror, 1, 1)
+		peerVersion, peer := clientStruct(mirror, 1, 1, 1)
 		peer.Bytes()
-		remote := currentStruct(peer, 1, 1)
+		remoteVersion, remote := clientStruct(peer, 1, 1, 1)
 		remote.Bytes()
 		remote.Bytes()
 		remote.Bytes()
-		peer.Fail(remote.Done())
-		mirror.Fail(peer.Done())
+		codec.End(peer, remoteVersion, 1, remote)
+		codec.End(mirror, peerVersion, 1, peer)
 	}
-	entry.Fail(mirror.Done())
+	codec.End(entry, mirrorVersion, 1, mirror)
 }

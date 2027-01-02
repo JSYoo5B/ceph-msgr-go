@@ -182,10 +182,10 @@ func TestImageFetchDiagnosticIsBoundedAndQuoted(t *testing.T) {
 func TestImageFetchWaitHonorsCanceledParent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := waitImageFetch(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+	if err := sleepContext(ctx, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Fatalf("timer ignored cancellation: %v", err)
 	}
-	if err := waitImageFetch(context.Background(), 0); err != nil {
+	if err := sleepContext(context.Background(), 0); err != nil {
 		t.Fatalf("zero timer failed: %v", err)
 	}
 }

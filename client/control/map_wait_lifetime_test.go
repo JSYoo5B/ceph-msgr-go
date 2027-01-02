@@ -3,20 +3,19 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
-	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestWaitMapSameAndStaleEpochsDoNotSatisfyWait(t *testing.T) {
 	f := mapWaitTestFixture(t)
-	ctx, cancel := context.WithTimeout(f.ctx, 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	mon := mapWaitTestStart(t, f, ctx, false, 1)
 	mgr := mapWaitTestStart(t, f, ctx, true, 1)
@@ -30,11 +29,24 @@ func TestWaitMapSameAndStaleEpochsDoNotSatisfyWait(t *testing.T) {
 		f.primary.send(t, f.ctx, mapWaitTestManagerMessage(t, active, epoch))
 	}
 	f.c.core.Mu.Lock()
-	f.c.core.Signal() // An unrelated local wake also cannot manufacture a newer map.
+	f.c.core.Signal()
 	f.c.core.Mu.Unlock()
+	// The reply follows both stale publications on the same MON stream.
+	if _, err := f.c.MonCommand(f.ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
+	for _, wait := range []<-chan mapWaitTestResult{mon, mgr} {
+		select {
+		case got := <-wait:
+			t.Fatal("stale publication satisfied wait", got)
+		default:
+		}
+	}
+	cancel()
 	for _, result := range []<-chan mapWaitTestResult{mon, mgr} {
 		got := mapWaitTestReceive(t, f, result)
-		if !errors.Is(got.err, context.DeadlineExceeded) || !reflect.DeepEqual(got.mon, MonitorState{}) || !reflect.DeepEqual(got.mgr, ManagerState{}) {
+		if !errors.Is(got.err, context.Canceled) || !reflect.DeepEqual(got.mon, MonitorState{}) || !reflect.DeepEqual(got.mgr, ManagerState{}) {
 			t.Fatal("same/stale map or unrelated wake satisfied a strict epoch wait", got)
 		}
 	}

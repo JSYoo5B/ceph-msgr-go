@@ -1,7 +1,6 @@
 package osd
 
 import (
-	"encoding/binary"
 	"errors"
 	"slices"
 	"testing"
@@ -58,42 +57,25 @@ func TestOSDWholeObjectChecksumResults(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 			r := wholeChecksumRequest(o)
-			type response struct {
-				reply Reply
-				err   error
-			}
-			done := make(chan response, 1)
-			go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
-			sent := peer.next(t)
-			m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{tc.output}, []int32{0}, tc.aggregate, false)
-			union := 4 + len(r.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4 + 6
-			binary.LittleEndian.PutUint64(m.Front[union+8:], tc.size)
-			m.Transaction = sent.Transaction
-			if err := osdMapsWrite(peer, m); err != nil {
-				t.Fatal(err)
-			}
-			var got response
-			select {
-			case got = <-done:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			m := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{tc.output}, []int32{0}, tc.aggregate, false)
+			setReplyLength(m, r.Object.Name, 0, tc.size)
+			_, got, err := exchangeRead(t, ctx, o, peer, r, m)
 			var unknown *messenger.OutcomeUnknownError
 			if tc.malformed {
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || len(got.reply.Operations) != 0 && len(got.reply.Operations[0].Checksum.Values) != 0 {
-					t.Fatal("inconsistent count accepted", got.reply, got.err)
+				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || len(got.Operations) != 0 && len(got.Operations[0].Checksum.Values) != 0 {
+					t.Fatal("inconsistent count accepted", got, err)
 				}
 				return
 			}
 			var server *Error
 			if tc.aggregate < 0 {
-				if !errors.As(got.err, &server) || server.Code != tc.aggregate || errors.As(got.err, &unknown) {
-					t.Fatal("server error lost", got.err)
+				if !errors.As(err, &server) || server.Code != tc.aggregate || errors.As(err, &unknown) {
+					t.Fatal("server error lost", err)
 				}
-			} else if got.err != nil {
-				t.Fatal(got.err)
+			} else if err != nil {
+				t.Fatal(err)
 			}
-			if op := got.reply.Operations[0]; op.Length != tc.size || !slices.Equal(op.Checksum.Values, tc.values) {
+			if op := got.Operations[0]; op.Length != tc.size || !slices.Equal(op.Checksum.Values, tc.values) {
 				t.Fatal("whole-object result differs", op)
 			}
 			peer.requireNoRequest(t, o)

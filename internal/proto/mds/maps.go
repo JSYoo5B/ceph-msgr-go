@@ -7,7 +7,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -23,30 +22,37 @@ func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error)
 
 // frameFrontView validates the envelope without taking ownership of the front.
 func frameFrontView(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	if m.Type != h.Type || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return nil, message.ErrFrame
-	}
-	if m.Version != h.Version || m.CompatVersion != h.Compat {
-		return nil, wire.ErrVersion
+	if _, err := codec.ExactDecoder(m, h, limit); err != nil {
+		return nil, err
 	}
 	return m.Front, nil
 }
 
-// currentStruct deliberately rejects schema extensions until their ordering
-// and semantics have been checked against a pinned current native producer.
+// clientStruct bounds the child before reading any fields. Known layouts
+// keep their canonical compat. Only a later layout can raise it.
+func clientStruct(d *wire.Decoder, first, known, compat uint8) (uint8, *wire.Decoder) {
+	v, c := d.U8(), d.U8()
+	payload := d.Bytes()
+	b := wire.NewDecoderLimit(payload, uint32(len(payload)))
+	b.Fail(d.Err())
+	if v < first || c < compat || c > known || v <= known && c != compat {
+		b.Fail(wire.ErrVersion)
+	}
+	return v, b
+}
+
+// currentStruct keeps daemon input exact where missing state cannot be ignored.
 func currentStruct(d *wire.Decoder, version, compat uint8) *wire.Decoder {
+	return exactNested(d, version, compat, wire.ErrVersion)
+}
+
+func exactNested(d *wire.Decoder, version, compat uint8, versionErr error) *wire.Decoder {
 	v, c := d.U8(), d.U8()
 	data := d.Bytes()
 	body := wire.NewDecoderLimit(data, uint32(len(data)))
 	body.Fail(d.Err())
 	if v != version || c != compat {
-		body.Fail(wire.ErrVersion)
+		body.Fail(versionErr)
 	}
 	return body
 }
@@ -62,32 +68,30 @@ func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decode
 	if err != nil {
 		return result, err
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	d := wire.NewDecoderLimit(raw, limit)
 	result.Epoch = d.U32()
 	result.RawMap = raw[len(raw)-d.Remaining():]
-	body := currentStruct(d, 1, 1)
+	bodyVersion, body := clientStruct(d, 1, 1, 1)
 	innerEpoch := body.U32()
 	result.LegacyClientFSCID = int32(body.U32())
 	n := body.Count(14, MaxMapEntries)
 	result.Filesystems = make([]cephmds.Filesystem, n)
 	seen := make(map[int32]struct{}, n)
 	for i := range result.Filesystems {
-		entry := currentStruct(body, 1, 1)
+		entryVersion, entry := clientStruct(body, 1, 1, 1)
 		fs := cephmds.Filesystem{ID: int32(entry.U32()), Name: entry.String()}
 		if _, exists := seen[fs.ID]; exists {
 			entry.Fail(ErrMap)
 		}
 		seen[fs.ID] = struct{}{}
-		body.Fail(entry.Done())
+		codec.End(body, entryVersion, 1, entry)
 		result.Filesystems[i] = fs
 	}
 	if innerEpoch != result.Epoch {
 		body.Fail(ErrMap)
 	}
-	d.Fail(body.Done())
+	codec.End(d, bodyVersion, 1, body)
 	if err := d.Done(); err != nil {
 		return FSMapUser{}, err
 	}
@@ -98,27 +102,49 @@ func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decode
 // DecodeMDSMapMessage owns the full incoming front and nested raw map view.
 // Epoch consistency is checked; session FSID matching and epoch policy belong
 // to the receiving connection, not this standalone wire decoder.
-func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
-	defer codec.WrapDecode("MDSMapMessage", &decodeErr)
+func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
+	return clientMap.decodeMessage(m, limit)
+}
+
+// DecodePeerMDSMapMessage requires the layouts a rank can act on and
+// retransmit. The MMDSMap header, MDSMap extension and daemon records
+// must all be known before the rank acknowledges the message.
+func DecodePeerMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
+	return rankMap.decodeMessage(m, limit)
+}
+
+type mapReader uint8
+
+const (
+	clientMap mapReader = iota
+	rankMap
+)
+
+func (reader mapReader) decodeMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
+	defer codec.AbortDecode("MMDSMap", &decoded, &decodeErr)
 	var result MDSMapMessage
-	raw, err := frameFront(m, codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}, limit)
-	if err != nil {
-		return result, err
+	limit = codec.Limit(limit)
+	h := codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}
+	if reader == rankMap {
+		_, decodeErr = codec.ExactDecoder(m, h, limit)
+	} else {
+		_, decodeErr = codec.ClientDecoder(m, h, 2, limit)
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
+	if decodeErr != nil {
+		return result, decodeErr
 	}
+	raw := bytes.Clone(m.Front)
 	d := wire.NewDecoderLimit(raw, limit)
 	copy(result.FSID[:], d.Raw(16))
 	result.Epoch = d.U32()
 	mapBytes := d.Bytes()
 	result.MapFSName = d.String()
-	if err := d.Done(); err != nil {
+	if err := codec.FinishFront(d, m.Version, 2); err != nil {
 		return MDSMapMessage{}, err
 	}
-	result.Map, err = decodeMDSMap(mapBytes, limit)
-	if err != nil {
-		return MDSMapMessage{}, err
+	result.Map, decodeErr = reader.decodeMDSMap(mapBytes, limit)
+	if decodeErr != nil {
+		return MDSMapMessage{}, decodeErr
 	}
 	if result.Map.Epoch != result.Epoch {
 		return MDSMapMessage{}, ErrMap
@@ -127,24 +153,22 @@ func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage
 	return result, nil
 }
 
-// DecodeMDSMap owns one raw MDSMap blob. Extensions 16, 18 and 19 are accepted,
-// which src/mds/MDSMap.cc of v17.2.8, v18.2.7 and v19.2.8 or later writes. A
+// DecodeMDSMap owns one raw MDSMap blob. Extensions 16 through 19 and the
+// known prefix of later extensions are accepted. A
 // field that an extension lacks keeps its zero value. It does not sanitize pool IDs, infer
 // rank availability, normalize compatibility masks or apply map transitions.
 func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = codec.Limit(limit)
 	if uint64(len(data)) > uint64(limit) {
 		return cephmds.MDSMap{}, wire.ErrLimit
 	}
-	return decodeMDSMap(bytes.Clone(data), limit)
+	return clientMap.decodeMDSMap(bytes.Clone(data), limit)
 }
 
-func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
+func (reader mapReader) decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	var result cephmds.MDSMap
 	d := wire.NewDecoderLimit(data, limit)
-	body := currentStruct(d, 5, 4)
+	bodyVersion, body := reader.structure(d, 5, 4)
 	result.Epoch = body.U32()
 	result.Flags = body.U32()
 	result.LastFailure = body.U32()
@@ -160,7 +184,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	var previousGID uint64
 	for i := range result.Daemons {
 		gid := body.U64()
-		daemon := decodeDaemon(body)
+		daemon := reader.decodeDaemon(body)
 		if daemon.GID != gid || i > 0 && gid <= previousGID {
 			body.Fail(ErrMap)
 		}
@@ -174,7 +198,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	}
 	result.CASPool = int64(body.U64())
 	extension := body.U16()
-	if extension != 16 && extension != 18 && extension != 19 {
+	if extension < 16 || reader == rankMap && (extension == 17 || extension > 19) {
 		body.Fail(wire.ErrVersion)
 	}
 	result.Compat = decodeCompat(body)
@@ -219,11 +243,14 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 		body.Fail(wire.ErrLimit)
 	}
 	result.RequiredClientFeatures = body.Raw(featureBytes)
-	if extension >= 18 {
+	// Reef v18.2.2 src/mds/MDSMap.cc MDSMap::encode ends after the mask.
+	if extension >= 17 {
 		result.BalanceRankMask = body.String()
+	}
+	if extension >= 18 {
 		result.MaxXattrSize = body.U64()
 	}
-	if extension == 19 {
+	if extension >= 19 {
 		result.QuiesceLeader = body.U64()
 		n = body.Count(8, MaxMapEntries)
 		result.QuiesceMembers = make([]uint64, n)
@@ -237,15 +264,26 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 			result.QuiesceMembers[i] = gid
 		}
 	}
-	d.Fail(body.Done())
+	if extension > 19 {
+		d.Fail(body.Err())
+	} else {
+		codec.End(d, bodyVersion, 5, body)
+	}
 	if err := d.Done(); err != nil {
 		return cephmds.MDSMap{}, err
 	}
 	return result, nil
 }
 
-func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
-	body := currentStruct(d, 10, 4)
+func (reader mapReader) structure(d *wire.Decoder, version, compat uint8) (uint8, *wire.Decoder) {
+	if reader == rankMap {
+		return version, currentStruct(d, version, compat)
+	}
+	return clientStruct(d, version, version, compat)
+}
+
+func (reader mapReader) decodeDaemon(d *wire.Decoder) cephmds.Daemon {
+	bodyVersion, body := reader.structure(d, 10, 4)
 	result := cephmds.Daemon{GID: body.U64(), Name: body.String(), Rank: int32(body.U32()), Incarnation: int32(body.U32()), State: int32(body.U32()), StateSequence: body.U64()}
 	result.Addresses = codec.DecodeAddresses(body)
 	result.LaggySince = decodeTime(body)
@@ -257,21 +295,24 @@ func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
 	result.StandbyReplay = body.Bool()
 	result.Flags = body.U64()
 	result.Compat = decodeCompat(body)
-	d.Fail(body.Done())
+	codec.End(d, bodyVersion, 10, body)
 	return result
 }
 
 func decodeRankSet(d *wire.Decoder) []int32 {
-	n := d.Count(4, MaxMapEntries)
-	ranks := make([]int32, n)
-	for i := range ranks {
-		rank := int32(d.U32())
-		if i > 0 && rank <= ranks[i-1] {
-			d.Fail(ErrMap)
+	return readRankSet(d, MaxMapEntries, ErrMap)
+}
+
+func readRankSet(d *wire.Decoder, limit uint32, orderErr error) []int32 {
+	n := d.Count(4, limit)
+	out := make([]int32, n)
+	for i := range out {
+		out[i] = int32(d.U32())
+		if i > 0 && out[i] <= out[i-1] {
+			d.Fail(orderErr)
 		}
-		ranks[i] = rank
 	}
-	return ranks
+	return out
 }
 func decodeCompat(d *wire.Decoder) cephmds.CompatSet {
 	return cephmds.CompatSet{Compatible: decodeFeatureSet(d), ReadOnlyCompatible: decodeFeatureSet(d), Incompatible: decodeFeatureSet(d)}

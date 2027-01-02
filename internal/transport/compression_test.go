@@ -77,11 +77,11 @@ func TestCompressionSnappyBlock(t *testing.T) {
 
 func TestCompressionSupportedMethods(t *testing.T) {
 	for _, m := range SupportedCompressionMethods {
-		if !compressionSupported(m) {
+		if !CompressionSupported(m) {
 			t.Fatalf("advertised method %d has no codec", m)
 		}
 	}
-	if compressionSupported(CompAlgZlib) || compressionSupported(CompAlgNone) {
+	if CompressionSupported(CompAlgZlib) || CompressionSupported(CompAlgNone) {
 		t.Fatal("zlib/none must not report a codec yet")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"net"
 	"net/netip"
 	"slices"
@@ -15,14 +14,15 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -658,11 +658,11 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 					err error
 				}
 				firstResult, results := make(chan result, 1), make(chan result, waiters)
-				dialMon := func(out chan<- result) {
+				dialMon := func(ctx context.Context, out chan<- result) {
 					p, err := a.endpoint.DialMon(ctx, []ceph.Address{b.addr})
 					out <- result{p, err}
 				}
-				go dialMon(firstResult)
+				go dialMon(ctx, firstResult)
 				// The first attempt either reaches the barrier or, should it
 				// end before, says how (with the peer's refusals).
 				select {
@@ -674,13 +674,11 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 					t.Fatalf("round %d: the first %s attempt neither reached its barrier nor ended: %v; peer listener %+v",
 						round, kind, ctx.Err(), b.listener.State())
 				}
+				ready := make(chan struct{}, waiters)
 				for range waiters {
-					go dialMon(results)
+					go dialMon(clienttest.ObserveWait(ctx, ready), results)
 				}
-				// Let the waiters reach the admission wait before the first
-				// attempt fails.
-				time.Sleep(20 * time.Millisecond)
-				close(gate)
+				daemontest.ReleaseAfterWaiters(t, ctx, ready, gate)
 				if r := <-firstResult; r.p != nil || r.err == nil {
 					t.Fatalf("round %d: the first caller got peer %v with error %v from a %s setup", round, r.p, r.err, kind)
 				}

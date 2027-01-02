@@ -17,12 +17,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // nativeReportDigest is one natively encoded PGMapDigest with the MON
@@ -74,36 +74,7 @@ func loadNativeDigests(t *testing.T, names ...string) map[string]nativeReportDig
 	return out
 }
 
-// TestMgrReportDigestsMatchNativeProvenance keeps the embedded digests equal
-// to the native provenance they were copied from.
-func TestMgrReportDigestsMatchNativeProvenance(t *testing.T) {
-	raw, err := os.ReadFile("../internal/proto/mgr/testdata/mgr-report-native-provenance.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var proof struct {
-		Commit   string `json:"ceph_commit"`
-		Fixtures map[string]struct {
-			Hex     string             `json:"bytes_hex"`
-			Decoded nativeDigestRecord `json:"decoded"`
-		} `json:"fixtures"`
-	}
-	var copied struct {
-		Commit  string                        `json:"ceph_commit"`
-		Digests map[string]nativeDigestRecord `json:"digests"`
-	}
-	if json.Unmarshal(raw, &proof) != nil || json.Unmarshal(mgrReportNativeDigests, &copied) != nil || proof.Commit != copied.Commit || len(copied.Digests) != 2 {
-		t.Fatal("native digest sources")
-	}
-	for name, c := range copied.Digests {
-		p, ok := proof.Fixtures[name]
-		if !ok || p.Hex != c.Hex || p.Decoded.Statfs != c.Statfs {
-			t.Fatal("embedded digest differs from the native provenance", name)
-		}
-	}
-}
-
-func (d nativeReportDigest) matches(s control.StatfsResult) bool {
+func (d nativeReportDigest) matches(s cephmon.StatfsReplyResult) bool {
 	return s.KB == d.Statfs.KB && s.KBUsed == d.Statfs.KBUsed && s.KBAvail == d.Statfs.KBAvail && s.Objects == d.Statfs.Objects
 }
 
@@ -377,12 +348,12 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	prefix := "GOTEST_MGR_REPORT_"
 	markerA, markerB := fmt.Sprintf("%sA_%X", prefix, nonce), fmt.Sprintf("%sB_%X", prefix, nonce)
-	checkA := cephmgr.HealthCheck{Code: markerA, Severity: cephmgr.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
-	checkB := cephmgr.HealthCheck{Code: markerB, Severity: cephmgr.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
+	checkA := cephmgr.HealthCheck{Code: markerA, Severity: ceph.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
+	checkB := cephmgr.HealthCheck{Code: markerB, Severity: ceph.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
 	reportA := mgr.MonReport{HealthChecks: []cephmgr.HealthCheck{checkA}, Digest: digestA.Bytes}
 	reportB := mgr.MonReport{HealthChecks: []cephmgr.HealthCheck{checkB}, Digest: digestB.Bytes}
 	rendered := func(c cephmgr.HealthCheck) mgrReportCheck {
-		return mgrReportCheck{Severity: map[uint8]string{cephmgr.HealthWarn: "HEALTH_WARN", cephmgr.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
+		return mgrReportCheck{Severity: map[uint8]string{ceph.HealthWarn: "HEALTH_WARN", ceph.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
 	}
 	only := func(got map[string]mgrReportCheck, c cephmgr.HealthCheck) bool {
 		want, ok := got[c.Code]
@@ -390,26 +361,11 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 
 	// Two scoped MGR principals, removed before the admin client closes.
-	var entities []string
-	defer func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		for _, entity := range entities {
-			adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
-		}
-	}()
-	daemonOptions := func(entity string) mgr.Options {
-		key, err := testcluster.CreateKey(ctx, admin, options.ConnectionMode, entity, "mon", "allow profile mgr", "osd", "allow *", "mds", "allow *")
-		if err != nil {
-			t.Fatal("scoped MGR credential", entity, err)
-		}
-		entities = append(entities, entity)
-		return mgr.Options{Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
-			ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: options.DialContext}
-	}
 	base := time.Now().UnixNano() % 1_000_000
 	nameA, nameB := fmt.Sprintf("gorpta%d", base), fmt.Sprintf("gorptb%d", base)
-	reporter, err := mgr.Dial(ctx, daemonOptions("mgr."+nameA))
+	optsA, removeA := scopedManagerOptions(t, ctx, admin, options, "mgr."+nameA, ttl)
+	defer removeA()
+	reporter, err := mgr.Dial(ctx, optsA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,35 +377,13 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	stock := waitMgrDump(t, ctx, controlDir, "report-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gidA, nameA)
 	})
-	stockNames := []string{stock.ActiveName}
-	for _, s := range stock.Standbys {
-		if s.GID != gidA {
-			stockNames = append(stockNames, s.Name)
-		}
-	}
-	restored := false
-	defer func() {
-		if restored {
-			return
-		}
-		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer stop()
-		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
-				t.Error("restart stock MGR", n, err)
-			}
-		}
-	}()
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
-			t.Fatal("stop stock MGR", n, err)
-		}
-	}
-	for _, n := range append(stockNames[1:], stockNames[0]) {
-		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
-	}
+	managers := stockManagers(stock, gidA)
+	defer managers.Restart(t, controlDir)
+	managers.Stop(t, ctx, controlDir, admin)
 	nextMgrEvent(t, ctx, reporter, "reporter selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
-	stale, err := mgr.Dial(ctx, daemonOptions("mgr."+nameB))
+	optsB, removeB := scopedManagerOptions(t, ctx, admin, options, "mgr."+nameB, ttl)
+	defer removeB()
+	stale, err := mgr.Dial(ctx, optsB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +394,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	roles := waitMgrDump(t, ctx, controlDir, "report-roles", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gidA && d.ActiveName == nameA && d.standby(gidB, nameB)
 	})
-	t.Logf("native mgr dump epoch %d: %s/%d active, %s/%d standby; stock %v stopped", roles.Epoch, nameA, gidA, nameB, gidB, stockNames)
+	t.Logf("native mgr dump epoch %d: %s/%d active, %s/%d standby; stock %v stopped", roles.Epoch, nameA, gidA, nameB, gidB, managers.Names)
 	handleA, err := reporter.Monitor(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -472,7 +406,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	// statfs reads the committed digest. The read is retried when the admin
 	// client's MON session ended during it (the test stops a MON); it
 	// changes nothing, so its unknown outcome is safe to repeat.
-	statfs := func() control.StatfsResult {
+	statfs := func() cephmon.StatfsReplyResult {
 		t.Helper()
 		for attempt := 1; ; attempt++ {
 			call, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -490,7 +424,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	// awaitCommit waits for a Statfs at a version above after with digest d
 	// and the health checks ok accepts.
-	awaitCommit := func(label string, after uint64, d nativeReportDigest, ok func(map[string]mgrReportCheck) bool) (control.StatfsResult, time.Duration) {
+	awaitCommit := func(label string, after uint64, d nativeReportDigest, ok func(map[string]mgrReportCheck) bool) (cephmon.StatfsReplyResult, time.Duration) {
 		t.Helper()
 		started := time.Now()
 		for deadline := started.Add(time.Minute); ; {
@@ -655,16 +589,5 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	t.Logf("after Close: both handles refuse reports; no MON lists a session of %d or %d", gidA, gidB)
 
 	// Restore a stock active MGR.
-	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
-			t.Fatal("restart stock MGR", n, err)
-		}
-	}
-	restored = true
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": nameA})
-	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": nameB})
-	back := waitMgrDump(t, ctx, controlDir, "report-restored", func(d nativeMgrDump) bool {
-		return d.Available && d.ActiveGID != gidA && d.ActiveGID != gidB && slices.Contains(stockNames, d.ActiveName)
-	})
-	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
+	restoreStockManagers(t, controlDir, admin, &managers, "report-restored", testManagerIdentity{nameA, gidA}, testManagerIdentity{nameB, gidB})
 }

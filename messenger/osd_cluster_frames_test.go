@@ -54,7 +54,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 	}
 	endpoint := func(t *testing.T, addr ceph.Address) *Lossless {
 		t.Helper()
-		r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Name: 7, Addresses: []ceph.Address{addr},
+		r, err := NewLossless(LosslessConfig{Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: 7, Addresses: []ceph.Address{addr},
 			Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode,
 			HandshakeLimit: limit, MessageLimit: limit, Policy: PeerNoReset, Dial: noDial, Authenticator: noAuthenticator})
 		if err != nil {
@@ -88,86 +88,91 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 			t.Fatalf("server cookie %x identity %+v", l.serverCookie, l.identity)
 		}
 	})
+	prepare := func(t *testing.T, name string) (*Lossless, *Link, *Link, string) {
+		t.Helper()
+		target := peer
+		if name == "wait" {
+			// The endpoint with the lower address keeps its outgoing attempt.
+			target.Endpoint = netip.MustParseAddrPort("192.0.2.9:3299")
+		}
+		c, s := endpoint(t, self), endpoint(t, target)
+		out := link(c, target)
+		var in *Link
+		if name != "reset_full" {
+			in = link(s, self)
+			in.state = linkStandby
+		}
+		c.instance.globalSeq.Store(11)
+		want := "reconnect"
+		switch name {
+		case "retry":
+			in.connectSeq = 4
+		case "retry_global":
+			in.peerGlobalSeq = 17
+		case "wait":
+			in.state = linkConnecting
+		case "reset_partial":
+			in.clientCookie++
+		case "restart", "race", "race_after_full", "race_after_partial":
+			want = "client_ident"
+			c.instance.globalSeq.Store(10)
+			out.serverCookie, out.established, out.identity.Generation = 0, false, 0
+			out.admitting, out.attempt = true, 1
+			out.inSeq, out.outSeq, out.connectSeq = 0, 0, 0
+			switch name {
+			case "race_after_full", "race_after_partial":
+				// While this side re-identifies after a reset, the
+				// other side starts its own independent dial.
+				in.state, in.clientCookie = linkConnecting, cc+1
+				if f, err := in.firstFrame(in.attempt); err != nil || f.Tag != transport.SessionReconnect {
+					t.Fatal("expected reconnect", err)
+				}
+				reset, payload := "reset_partial", byte(0)
+				if name == "race_after_full" {
+					reset, payload = "reset_full", 1
+				}
+				raw := encode(t, transport.Frame{Tag: transport.SessionReset, Segments: [][]byte{{payload}}})
+				f, tr, err := in.answer(in.attempt, check(t, reset, raw), channel)
+				if err != nil || tr != nil || f.Tag != transport.ClientIdent || in.serverCookie != 0 ||
+					in.clientCookie == cc || in.identity.Generation != 2 {
+					t.Fatal("expected competing identification after reset", in.State(), err)
+				}
+			case "race":
+				// Both sides are dialing for the first time.
+				in.state, in.clientCookie, in.serverCookie = linkConnecting, cc+1, 0
+				in.established, in.identity.Generation = false, 0
+				in.admitting, in.attempt = true, 1
+				in.inSeq, in.outSeq, in.connectSeq = 0, 0, 0
+				if f, err := in.firstFrame(1); err != nil || f.Tag != transport.ClientIdent {
+					t.Fatal("simultaneous dial", err)
+				}
+			case "restart":
+				in.clientCookie++
+			}
+		}
+		return s, out, in, want
+	}
 	for _, name := range []string{"reconnect_ok", "retry", "retry_global", "wait", "reset_full", "reset_partial", "restart", "race", "race_after_full", "race_after_partial"} {
 		t.Run(name, func(t *testing.T) {
-			target := peer
-			if name == "wait" {
-				// The endpoint with the lower address keeps its outgoing attempt.
-				target.Endpoint = netip.MustParseAddrPort("192.0.2.9:3299")
-			}
-			c, s := endpoint(t, self), endpoint(t, target)
-			out := link(c, target)
-			var in *Link
-			if name != "reset_full" {
-				in = link(s, self)
-				in.state = linkStandby
-			}
-			c.instance.globalSeq.Store(11)
-			want := "reconnect"
-			switch name {
-			case "retry":
-				in.connectSeq = 4
-			case "retry_global":
-				in.peerGlobalSeq = 17
-			case "wait":
-				in.state = linkConnecting
-			case "reset_partial":
-				in.clientCookie++
-			case "restart", "race", "race_after_full", "race_after_partial":
-				want = "client_ident"
-				c.instance.globalSeq.Store(10)
-				out.serverCookie, out.established, out.identity.Generation = 0, false, 0
-				out.admitting, out.attempt = true, 1
-				out.inSeq, out.outSeq, out.connectSeq = 0, 0, 0
-				switch name {
-				case "race_after_full", "race_after_partial":
-					// While this side re-identifies after a reset, the
-					// other side starts its own independent dial.
-					in.state, in.clientCookie = linkConnecting, cc+1
-					if f, err := in.firstFrame(in.attempt); err != nil || f.Tag != transport.SessionReconnect {
-						t.Fatal("expected reconnect", err)
-					}
-					reset, payload := "reset_partial", byte(0)
-					if name == "race_after_full" {
-						reset, payload = "reset_full", 1
-					}
-					raw := encode(t, transport.Frame{Tag: transport.SessionReset, Segments: [][]byte{{payload}}})
-					f, tr, err := in.answer(in.attempt, check(t, reset, raw), channel)
-					if err != nil || tr != nil || f.Tag != transport.ClientIdent || in.serverCookie != 0 ||
-						in.clientCookie == cc || in.identity.Generation != 2 {
-						t.Fatal("expected competing identification after reset", in.State(), err)
-					}
-				case "race":
-					// Both sides are dialing for the first time.
-					in.state, in.clientCookie, in.serverCookie = linkConnecting, cc+1, 0
-					in.established, in.identity.Generation = false, 0
-					in.admitting, in.attempt = true, 1
-					in.inSeq, in.outSeq, in.connectSeq = 0, 0, 0
-					if f, err := in.firstFrame(1); err != nil || f.Tag != transport.ClientIdent {
-						t.Fatal("simultaneous dial", err)
-					}
-				case "restart":
-					in.clientCookie++
-				}
-			}
+			s, out, in, want := prepare(t, name)
 			first, err := out.firstFrame(out.attempt)
 			if err != nil {
 				t.Fatal(err)
 			}
 			request := check(t, want, encode(t, first))
 			var reply bytes.Buffer
-			a := acceptor{policy: AcceptPolicy{Addresses: s.config.Addresses, Lossless: s,
+			a := acceptor{policy: AcceptPolicy{Addresses: s.config.Addresses, Lossless: []*Lossless{s},
 				CheckIdentity: func(AcceptedPeer) error { return nil }},
-				masks: masks, peer: AcceptedPeer{PeerType: 4},
+				masks: masks, peer: AcceptedPeer{PeerType: uint8(ceph.EntityTypeOSD)},
 				r: transport.NewReader(&bytes.Buffer{}, limit), w: transport.NewWriter(&reply, limit)}
-			var refused bool
+
 			if want == "reconnect" {
-				resumed, err := a.reconnectLossless(wire.NewDecoder(request.Segments[0]), &refused)
+				resumed, err := a.reconnectLossless(wire.NewDecoder(request.Segments[0]))
 				if name == "wait" {
-					if !errors.Is(err, ErrLosslessRace) || !refused {
+					if !errors.Is(err, ErrLosslessRace) || !a.refused {
 						t.Fatal("race not refused", err)
 					}
-				} else if err != nil || refused {
+				} else if err != nil || a.refused {
 					t.Fatal("reconnect", err)
 				}
 				if resumed {
@@ -201,7 +206,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				}
 			}
 			a.r = transport.NewReader(bytes.NewReader(encode(t, request)), limit)
-			if err := a.identify(&refused); err != nil || refused {
+			if err := a.identify(); err != nil || a.refused {
 				t.Fatal("continuation", err)
 			}
 			if name == "retry" || name == "retry_global" {

@@ -2,10 +2,10 @@ package osd
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -47,9 +47,9 @@ func TestCacheOperationNativeFlagSetsAndModes(t *testing.T) {
 func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 	features := ignoreCacheNativeFeatures[6]
 	edits := map[string]func(*Request){
-		"flush without overlay":     func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.IgnoreOverlay = false },
-		"flush without ignorecache": func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.IgnoreCache = false },
-		"flush with skiplocks":      func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.SkipRWLocks = true },
+		"flush without overlay":     func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCacheFlush); r.IgnoreOverlay = false },
+		"flush without ignorecache": func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCacheFlush); r.IgnoreCache = false },
+		"flush with skiplocks":      func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCacheFlush); r.SkipRWLocks = true },
 		"try-flush without locks":   func(r *Request) { r.SkipRWLocks = false },
 		"evict without locks":       func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheEvict; r.SkipRWLocks = false },
 		"pin with overlay":          func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCachePin); r.IgnoreOverlay = true },
@@ -74,10 +74,15 @@ func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := cacheOpUnitRequest(ceph.OSDOpCacheTryFlush)
 			edit(&r)
-			if _, err := EncodeRequest(r, features, wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			want := ErrRequest
+			switch name {
+			case "per-op flags":
+				want = cephosd.ErrOperation
+			}
+			if _, err := EncodeRequest(r, features, wire.DefaultLimit); !errors.Is(err, want) {
 				t.Fatal("invalid cache request encoded", err)
 			}
-			if _, err := EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, ignoreCacheNativeFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
+			if _, err := EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, ignoreCacheNativeFeatures[8], wire.DefaultLimit); !errors.Is(err, want) {
 				t.Fatal("invalid cache request encoded by v8", err)
 			}
 		})

@@ -9,7 +9,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -27,10 +26,10 @@ func TestOmapCompareSourceLiteralEncodingAndCallerOwnership(t *testing.T) {
 	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("OMAP comparison changed mode/completion flags")
 	}
-	if !bytes.Equal(m.Front[113:151], xattrLiteral(t, "1912 00000000 0000000000000000 2c00000000000000 000000000000000000000000 2c000000")) {
+	if !bytes.Equal(m.Front[113:151], wireLiteral(t, "1912 00000000 0000000000000000 2c00000000000000 000000000000000000000000 2c000000")) {
 		t.Fatal("native-source OMAP comparison envelope differs")
 	}
-	want := xattrLiteral(t, "03000000 00000000 00000000 01000000 01000000 00 01000000 80 05000000 01000000 7a 01000000 5a 01000000")
+	want := wireLiteral(t, "03000000 00000000 00000000 01000000 01000000 00 01000000 80 05000000 01000000 7a 01000000 5a 01000000")
 	if !bytes.Equal(m.Data, want) || !reflect.DeepEqual(assertions, original) {
 		t.Fatal("comparison input bytes/order changed or caller assertions sorted in place")
 	}
@@ -39,7 +38,7 @@ func TestOmapCompareSourceLiteralEncodingAndCallerOwnership(t *testing.T) {
 		t.Fatal("encoded OMAP comparison retained caller memory")
 	}
 	r.Operations = []Operation{{Code: ceph.OSDOpOmapCompare}}
-	if m, err = EncodeRequest(r, oracleFeatures, 1024); err != nil || !bytes.Equal(m.Data, xattrLiteral(t, "00000000")) {
+	if m, err = EncodeRequest(r, oracleFeatures, 1024); err != nil || !bytes.Equal(m.Data, wireLiteral(t, "00000000")) {
 		t.Fatal("empty existence-only assertion set was not transmitted", err)
 	}
 }

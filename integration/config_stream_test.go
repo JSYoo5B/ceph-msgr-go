@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -16,9 +13,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // TestCephConfigStreamIntegration compares effective configuration updates
@@ -42,18 +38,8 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	options.MaxInFlight = 1
 	options.ConnectTimeout = 2 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
-	dial := options.DialContext
 	var mgrDials atomic.Uint32
-	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
-		conn, err := dial(ctx, network, endpoint)
-		if err == nil {
-			_, role, _ := testcluster.SplitPeer(endpoint)
-			if role == "mgr.a" || role == "mgr.b" {
-				mgrDials.Add(1)
-			}
-		}
-		return conn, err
-	}
+	countManagerDials(&options, &mgrDials)
 	seedFault := installSeedPathFault(&options)
 	c, err := control.Dial(ctx, options)
 	if err != nil {
@@ -69,31 +55,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		}
 	}
 	checkIdentity(initial)
-	held, stopHeld := context.WithCancel(ctx)
-	gate := &configSlotContext{Context: held, entered: make(chan struct{}), release: make(chan struct{})}
-	finished := make(chan error, 1)
-	heldDone := make(chan struct{})
-	go func() {
-		defer close(heldDone)
-		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
-		finished <- err
-	}()
-	t.Cleanup(func() {
-		stopHeld()
-		gate.unblock()
-		joined, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		select {
-		case <-heldDone:
-		case <-joined.Done():
-			t.Error("held command did not join during cleanup")
-		}
-	})
-	select {
-	case <-gate.entered:
-	case <-ctx.Done():
-		t.Fatal("read did not reserve the sole command slot", ctx.Err())
-	}
+	releaseSlot := holdCommandSlot(t, ctx, c)
 	stream, err := c.WatchConfig(ctx, control.ConfigOptions{})
 	if err != nil {
 		t.Fatal("register config watch while the command slot is held", err)
@@ -112,17 +74,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if _, err := c.WatchConfig(ctx, control.ConfigOptions{}); !errors.Is(err, control.ErrWatchActive) {
 		t.Fatal("second config watch acquired the active slot", err)
 	}
-	stopHeld()
-	gate.unblock()
-	select {
-	case err := <-finished:
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
-			t.Fatal("unsent held read lost its known cancellation", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("held read did not release its command slot", ctx.Err())
-	}
+	releaseSlot()
 	// Drain duplicate responses before reopening. Ticket renewal can
 	// replace the MON session while the watch is closed.
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
@@ -184,16 +136,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	// CephX requires a nonempty MON cap for its initial ticket. This account
 	// permits only fsid, with no general MON read cap. readonly's allow-r cap
 	// would not prove that config/monmap subscriptions need no read cap.
-	restrictedOptions := integrationOptions(t)
-	credential, err := os.ReadFile(filepath.Join(controlDir, "configwatch.key"))
-	if err != nil {
-		t.Fatal("read fixture-only restricted MON credential", err)
-	}
-	restrictedOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(credential)))
-	if err != nil {
-		t.Fatal("parse restricted MON credential", err)
-	}
-	restrictedOptions.Identity = "client.configwatch"
+	restrictedOptions := restrictedOptions(t, "configwatch")
 	restricted, err := control.Dial(ctx, restrictedOptions)
 	if err != nil {
 		t.Fatal("authenticate client with one exact MON command capability", err)
@@ -216,7 +159,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || !restricted.Snapshot().Monitor.Ready || restricted.Snapshot().AuthRejection != nil || restricted.Snapshot().Manager.Ready {
+		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -cephEACCES || !restricted.Snapshot().Monitor.Ready || restricted.Snapshot().AuthRejection != nil || restricted.Snapshot().Manager.Ready {
 			t.Fatal("restricted account was not independently denied a general MON read command", result.Code, err)
 		}
 	}

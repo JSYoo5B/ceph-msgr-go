@@ -3,8 +3,9 @@ a replicated PG whose replica is a Go OSD role.
 
 Test-only; never product code. It serves
 integration/osd_role_peering_test.go, whose Go OSD answers the stock
-primary's peering and replication on its cluster session, with two actions:
+primary's peering and replication on its cluster session, with three actions:
 
+- "maps" decodes a full or incremental OSDMap and returns its epoch.
 - "templates": the pinned ceph-dencoder's encodings of a default pg_info_t
   and a default PastIntervals (src/tools/ceph-dencoder, osd/osd_types.cc of
   Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964). A stock
@@ -54,7 +55,7 @@ def check_request(request):
             raise ValueError("osdpeering templates takes only action")
         return
     if action != "io" or set(request) != {"action", "pool", "object", "data"}:
-        raise ValueError("osdpeering takes action templates, or io with pool, object and data")
+        raise ValueError("osdpeering takes templates, maps with kind and blob, or io with pool, object and data")
     for key in ("pool", "object"):
         if type(request[key]) is not str or not 0 < len(request[key]) <= NAME_BOUND:
             raise ValueError("invalid osdpeering " + key)

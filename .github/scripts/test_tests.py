@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import stat
 import tempfile
 import unittest
@@ -47,7 +48,10 @@ class Selection(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.found = tests.find_cases()
+        # These tests compare single-release inventories across patches.
+        # Mixed rows have a separate, pair-specific inventory.
+        cases, others = tests.find_cases()
+        cls.found = ({name: case for name, case in cases.items() if not case.mixed}, others)
         cls.cases, cls.others = cls.found
 
     TENTACLE = ("TestCephRBDGroupSnapshotIntegration", "TestCephRBDMigrationIntegration")
@@ -143,7 +147,7 @@ class Selection(unittest.TestCase):
 
     def test_a_release_leaves_out_the_tests_that_start_later(self):
         areas = tests.AREAS
-        self.assertEqual(tests.RELEASES["19.2.8"], areas)
+        self.assertEqual(tests.areas_on("19.2.8"), areas)
         late = {name for name, case in self.cases.items() if case.since > 19}
         self.assertEqual({self.cases[name].test for name in late & (self.area("rbd") | self.area("rgw"))}, set(self.TENTACLE))
         own = set().union(*map(self.area, areas))
@@ -155,7 +159,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.changed("integration/rbd_group_test.go", "integration/rbd_mirror_long_test.go", release="19.2.8"),
                          self.select("smoke", "TestCephRBDMirrorPathRecoveryIntegration", release="19.2.8"))
         for release in ("20.2.6", "20.2.4", "21.2.2"):
-            self.assertLessEqual(late & set().union(*map(self.area, tests.RELEASES[release])), self.select("all", release=release))
+            self.assertLessEqual(late & set().union(*map(self.area, tests.areas_on(release))), self.select("all", release=release))
 
     def test_the_tests_of_a_daemon_role_start_with_tentacle_and_those_of_clients_do_not(self):
         # Compares the rule of the imports with what the tests say about themselves.
@@ -188,7 +192,7 @@ class Selection(unittest.TestCase):
 
     def test_reef_runs_its_areas_without_the_tests_that_start_later(self):
         areas = tests.AREAS
-        self.assertEqual(tests.RELEASES["18.2.7"], areas)
+        self.assertEqual(tests.areas_on("18.2.7"), areas)
         late = {name for name, case in self.cases.items() if case.since > 18}
         self.assertEqual({self.cases[name].test for name in late & self.area("rbd")}, {*self.TENTACLE, *self.SQUID})
         # Without the daemon roles.
@@ -268,6 +272,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(tests.RELEASES["17.2.8"], tests.AREAS)
         late = {name for name, case in self.cases.items() if case.since == 18}
         self.assertEqual({self.cases[name].test for name in late}, {"TestCephFullFSMapIntegration", "TestCephMonServiceMapBindingIntegration",
+                                                                     "TestCephClientPrimaryOverrideIntegration",
                                                                      "TestCephMonServiceMapLifecycleFailureReportIntegration",
                                                                      "TestCephMDSStandbyCommandIntegration",
                                                                      "TestCephOSDMapDeliveryIntegration", "TestCephOSDCopyFromClassificationIntegration",
@@ -276,8 +281,11 @@ class Selection(unittest.TestCase):
                                                                      "TestCephOSDCopyFromLostReplyPrimaryChangeIntegration", "TestCephOSDReplicatedDupHistoryIntegration"})
         for word in ("mon", "mgr", "osd", "mds", "rbd", "all", "smoke", "TestCephMDSCephFS*Flock*", "TestCephRBDJournal*"):
             self.assertEqual(self.select(word, release="17.2.8"), self.select(word, release="18.2.7") - late)
+        for test in ("TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration"):
+            with self.subTest(test):
+                self.assertTrue(self.select(test, release="17.2.8"))
         for test in (*self.TENTACLE, *self.SQUID, "TestCephRBDCloneIntegration", "TestCephManagerModulePolicyIntegration", "TestCephFullFSMapIntegration",
-                     "TestCephMonOSDMapsRecoveryIntegration", "TestCephMDSStandbyCommandIntegration", "TestCephOSDMapDeliveryIntegration",
+                     "TestCephMDSStandbyCommandIntegration", "TestCephOSDMapDeliveryIntegration",
                      "TestCephOSDAllocationHintIntegration", "TestCephOSDCopyFromInFlightPrimaryChangeIntegration",
                      "TestCephOSDCopyFromStagedDestinationLossIntegration"):
             with self.subTest(test), self.assertRaisesRegex(ValueError, "needs a later release than 17.2.8 for .*" + test):
@@ -667,8 +675,8 @@ class Jobs(unittest.TestCase):
             self.assertEqual(len({job["artifact"] for job in alone}), len(alone))
             self.assertEqual(sorted(name for job in jobs if job["release"] == release for name in job["cases"]),
                              sorted(name for name, case in cases.items() if not case.manual and case.area in areas
-                                    and case.since <= tests.number(release)))
-        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)* \((secure|crc)\)", job["name"])])
+                                    and case.since <= tests.number(release) and case.words.get("ceph", release) == release))
+        self.assertFalse([job["name"] for job in jobs if not re.fullmatch(r"[a-z][a-z0-9]*( [a-z][a-z0-9]*)*( with \d+\.2\.\d+)? \((secure|crc)\)", job["name"])])
         self.assertEqual(len({job["artifact"] for job in jobs}), len(jobs))
         for job in jobs:
             self.assertEqual(len(set(tests.evidence_names(job["cases"], cases).values())), len(job["cases"]), job["title"])
@@ -686,20 +694,68 @@ class Commands(unittest.TestCase):
                 return printed.getvalue()
         return tests.jobs_of(json.loads(printed.getvalue()))
 
+    def test_ci_images_match_the_release_and_have_distinct_sources(self):
+        versions, commits, digests = set(), set(), set()
+        for key in ("releases", "ci", "probes"):
+            for family, pin in tests.PINNED[key].items():
+                version = pin["version"]
+                number = tests.PINNED["releases"][family]["number"]
+                self.assertEqual(pin["number"], number)
+                self.assertRegex(version, r"^%d\.2\.[0-9]+$" % number)
+                self.assertRegex(pin["commit"], r"^[0-9a-f]{40}$")
+                self.assertRegex(pin["image"], r"^quay\.io/ceph/ceph:v%s@sha256:[0-9a-f]{64}$" % re.escape(version))
+                for value, seen in ((version, versions), (pin["commit"], commits), (pin["image"].split("@")[1], digests)):
+                    self.assertNotIn(value, seen)
+                    seen.add(value)
+
+    def test_release_and_pre_change_jobs_are_disjoint(self):
+        with registry(error="offline"):
+            full = self.plan("all", "--release", "all")
+            self.assertEqual({job["release"] for job in full}, {"17.2.8", "18.2.8", "19.2.9", "20.2.6", "21.2.2"})
+            self.assertEqual({job["release"] for job in full if " role " in job["name"]}, {"20.2.6", "21.2.2"})
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(tests.main(["probes"]), 0)
+        probes = json.loads(out.getvalue())
+        self.assertEqual([entry["release"] for entry in probes], ["17.2.6", "18.2.2", "19.2.2", "20.2.3"])
+        cases, _ = tests.find_cases()
+        for entry in probes:
+            names = entry["cases"]
+            self.assertEqual([cases[name].test for name in names], [
+                "TestCephIntegration", "TestCephMDSSessionsIntegration", "TestCephMapWaitIntegration", "TestCephOSDReplicatedPGIntegration"])
+            self.assertTrue(all(not cases[name].suite and "run" not in cases[name].words for name in names))
+            self.assertEqual(cases[names[-1]].words["osd_profile"], "replicated-pg-v8")
+            self.assertIn(entry["release"], tests.IMAGES)
+            for name in names:
+                self.assertEqual(tests.case_environment(cases[name], entry["release"])["CEPH_MSGR_TEST_KEY_TYPE"], "aes")
+            self.assertIn("not on", self.plan("all", "--release", entry["release"]))
+        del cases[names[0]]
+        with self.assertRaisesRegex(ValueError, "expected exactly one"):
+            tests.probe_cases(cases)
+
+    def test_a_probe_failure_replays_only_that_case(self):
+        entry = tests.job(["TestA", "TestB"], "client upgrade", tests.PROBES[0])
+        failed = {"problems": ["failed"], "seconds": 1, "result": "fail", "output": [], "late": {}, "skipped": []}
+        with mock.patch.object(tests, "write_summary") as summary:
+            tests.report(entry, {"TestA": failed}, [])
+        command = re.search(r"Run it again: `(.*?)`", summary.call_args.args[0])[1]
+        args = shlex.split(command)
+        self.assertEqual(args[:3], ["python3", ".github/scripts/tests.py", "job"])
+        self.assertEqual(json.loads(args[3]), {**entry, "cases": ["TestA"]})
+
     def test_a_run_by_hand_that_tests_nothing_is_an_error(self):
-        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
+        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.8": ("mon", "mgr", "mds", "rbd")}))
         self.assertIn("name the tests", self.plan())
         self.assertIn("no test matches", self.plan("smoke", "TestNothing"))
         with registry("19.2.9"):  # all means the pinned ones
             self.assertEqual({job["release"] for job in self.plan("rbd", "--release", "all")}, set(tests.RELEASES))
         # No release is left out without a word.
         for command in ("plan", "list"):
-            with mock.patch.dict(tests.RELEASES, {"18.2.7": ("rbd",)}):
-                self.assertIn("smoke has no test that runs on 18.2.7", self.plan("smoke", "--release", "all", command=command))
+            with mock.patch.dict(tests.RELEASES, {"18.2.8": ("rbd",)}):
+                self.assertIn("smoke has no test that runs on 18.2.8", self.plan("smoke", "--release", "all", command=command))
             for words in (["rgw"], ["rbd", "rgw"]):
-                for release in ("18.2.7", "all"):
+                for release in ("18.2.8", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("rgw needs rgw, and 18.2.7 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
+                        self.assertIn("rgw needs rgw, and 18.2.8 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
 
     def test_a_run_by_hand_takes_a_later_published_patch_and_no_other(self):
         # The workflow Tests hands its release to plan as it is.
@@ -726,27 +782,27 @@ class Commands(unittest.TestCase):
         with registry(error="timed out"):
             for release in tests.RELEASES:
                 self.assertEqual({job["release"] for job in self.plan("rbd", "--release", release)}, {release})
-            self.assertIn("could not be read (timed out)", self.plan("smoke", "--release", "19.2.9"))
+            self.assertIn("could not be read (timed out)", self.plan("smoke", "--release", "19.2.10"))
             self.assertIn("not on '19.2.7'", self.plan("smoke", "--release", "19.2.7"))
 
     def test_a_run_by_hand_refuses_what_the_release_does_not_run(self):
-        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.7": ("mon", "mgr", "mds", "rbd")}))
+        self.enterContext(mock.patch.dict(tests.RELEASES, {"18.2.8": ("mon", "mgr", "mds", "rbd")}))
         # The workflow Tests calls plan. A desk uses the other commands too.
         found = tests.find_cases()
         case = next(name for name, case in found[0].items() if case.area == "osd")
         self.enterContext(mock.patch.object(tests, "find_cases", return_value=found))  # reading them takes most of the time
         for command in ("plan", "list", "run"):
             for words in (["osd"], ["rbd", "rgw", "osd"], [case]):
-                for release in ("18.2.7", "all"):
+                for release in ("18.2.8", "all"):
                     with self.subTest(command=command, words=words, release=release):
-                        self.assertIn("18.2.7 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
-        self.assertIn("18.2.7 runs only mon, mgr, mds, rbd", self.plan(case, "--release", "18.2.7", command="env"))
+                        self.assertIn("18.2.8 runs only mon, mgr, mds, rbd", self.plan(*words, "--release", release, command=command))
+        self.assertIn("18.2.8 runs only mon, mgr, mds, rbd", self.plan(case, "--release", "18.2.8", command="env"))
         # A matching OSD test runs its Go assertions on every OSD release.
         pattern = "TestCeph*DWrit*eIntegration"
         self.assertEqual({test for test in found[1] if fnmatch.fnmatchcase(test, pattern)},
                          {"TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration"})
         for word in (pattern, "TestCephOSDWriteSameIntegration"):
-            self.assertIn(word + " needs osd, and 18.2.7 runs only mon, mgr, mds, rbd", self.plan(word, "--release", "18.2.7"))
+            self.assertIn(word + " needs osd, and 18.2.8 runs only mon, mgr, mds, rbd", self.plan(word, "--release", "18.2.8"))
         self.assertEqual(self.plan(pattern, "--release", "20.2.4"), self.plan("TestCephOSDWriteSameIntegration", "TestCephRBDWriteIntegration", "--release", "20.2.4"))
         self.assertEqual(self.plan(*tests.AREAS, "--release", "19.2.8"), self.plan("all", "--release", "19.2.8"))
 
@@ -756,11 +812,11 @@ class Commands(unittest.TestCase):
         for test in Selection.TENTACLE:
             for command in ("plan", "list", "run"):
                 for words in ([test], ["rbd", test], ["rgw", test[:-1] + "*"]):
-                    for release in ("19.2.8", "all"):
+                    for release in ("19.2.9", "all"):
                         with self.subTest(command=command, words=words, release=release):
-                            self.assertIn("needs a later release than 19.2.8 for " + test, self.plan(*words, "--release", release, command=command))
+                            self.assertIn("needs a later release than 19.2.9 for " + test, self.plan(*words, "--release", release, command=command))
             case = next(name for name, case in found[0].items() if case.test == test)
-            self.assertIn("needs a later release than 19.2.8", self.plan(case, "--release", "19.2.8", command="env"))
+            self.assertIn("needs a later release than 19.2.9", self.plan(case, "--release", "19.2.9", command="env"))
 
     def test_the_list_shows_each_release(self):
         found = tests.find_cases()
@@ -778,7 +834,9 @@ class Commands(unittest.TestCase):
         workflow = (tests.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertRegex(workflow, r"      release:\n        description: .*\n        default: '%s'\n" % re.escape(tests.DEFAULT))
         # Anybody who can start it writes this text, so the shell sees it only as a quoted variable.
-        self.assertEqual(re.findall(r".*inputs\.release.*", workflow), ["          RELEASE: ${{ inputs.release }}"])
+        self.assertEqual(re.findall(r".*inputs\.release.*", workflow), [
+            "          RELEASE: ${{ inputs.release }}",
+            "          (github.event_name == 'workflow_dispatch' && inputs.tests == 'all' && inputs.release == 'all')"])
         self.assertEqual(re.findall(r"\S*\$\{?RELEASE\S*", workflow), ['"$RELEASE"'])
         # Without a default, a run started without a runner gets an empty one, and no job starts.
         self.assertIn("ubuntu-24.04-arm]\n        default: %s\n" % tests.RUNNER, workflow)
@@ -819,14 +877,14 @@ class Registry(unittest.TestCase):
             with self.subTest(reason):
                 self.answer(*replies)
                 with self.assertRaisesRegex(ValueError, r"registry could not be read \(.*%s.*so only 20\.2\.6, .* can run now" % reason):
-                    tests.select(["rgw"], *tests.find_cases(), "19.2.9")
+                    tests.select(["rgw"], *tests.find_cases(), "19.2.10")
 
     def test_a_malformed_page_is_not_an_empty_one(self):
         for page in MALFORMED:
             with self.subTest(page), registry_page(page), self.assertRaisesRegex(ValueError, "registry could not be read"):
-                tests.select(["rgw"], *tests.find_cases(), "19.2.9")
-        with registry_page({"tags": [], "has_additional": False}), self.assertRaisesRegex(ValueError, "registry has no 19.2.9"):
-            tests.select(["rgw"], *tests.find_cases(), "19.2.9")
+                tests.select(["rgw"], *tests.find_cases(), "19.2.10")
+        with registry_page({"tags": [], "has_additional": False}), self.assertRaisesRegex(ValueError, "registry has no 19.2.10"):
+            tests.select(["rgw"], *tests.find_cases(), "19.2.10")
 
     def test_a_pinned_patch_needs_no_registry(self):
         self.answer()
@@ -843,6 +901,16 @@ class Declarations(unittest.TestCase):
                 (Path(root) / package).mkdir(parents=True)
             (Path(root) / path).write_text(source)
             return tests.find_cases()
+
+    def test_mixed_declarations_are_separate_from_single_release_clusters(self):
+        pair = " ceph=19.2.8 peers_ceph=17.2.8"
+        test = "\nfunc TestCephXIntegration(t *testing.T) {\n}\n"
+        cases, _ = self.find("//ceph:cluster\n//mixed:cluster" + pair + test)
+        self.assertEqual(sorted(bool(case.mixed) for case in cases.values()), [False, True])
+        for line in ("//ceph:cluster" + pair, "//mixed:cluster", "//mixed:suite" + pair, "//mixed:cluster osd",
+                     "//mixed:cluster" + pair + "\n"):
+            with self.subTest(line), self.assertRaises(ValueError):
+                self.find(line + test)
 
     def test_each_line_is_one_case(self):
         cases, others = self.find("// TestCephXIntegration does x.\n//\n//ceph:cluster\n//ceph:suite osd=1\n"
@@ -886,12 +954,12 @@ class Declarations(unittest.TestCase):
         # What a job is follows from the names of the files, so nothing else has a line.
         test = "//ceph:cluster\nfunc TestCephXIntegration(t *testing.T) {\n"
         for wrong in ("//ceph:job\n\n", "//ceph:cluster osd=1\n\n"):
-            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "a //ceph: line belongs to no native test"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "a cluster or suite declaration belongs to no native test"):
                 self.find(wrong + test)
 
     def test_a_wrong_line_is_refused(self):
         test = "func TestCephXIntegration(t *testing.T) {\n"
-        for reason, source in {"wrong //ceph: line": "//ceph:cluster osd\n" + test, "twice": "//ceph:cluster osd=1\n//ceph:cluster osd=1\n" + test,
+        for reason, source in {"wrong cluster or suite declaration": "//ceph:cluster osd\n" + test, "twice": "//ceph:cluster osd=1\n//ceph:cluster osd=1\n" + test,
                                "TestX has a wrong": "//ceph:cluster\nfunc TestX(t *testing.T) {\n"}.items():
             with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
                 self.find(source)
@@ -902,7 +970,7 @@ class Running(unittest.TestCase):
 
     PASSED = "Ceph test suite osd selects 1 top-level tests: TestCephAIntegration\n--- PASS: TestCephAIntegration (1.00s)\n"
 
-    def run_job(self, output, code=0, left="", suite=False, words=(), others=None):
+    def run_job(self, output, code=0, left="", suite=False, words=(), others=None, release="20.2.6"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "output").write_text(output)
@@ -921,9 +989,10 @@ esac""" % (root, root)}.items():
             with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(printed), \
                     mock.patch.object(tests, "native_clients", lambda: {"CEPH_MSGR_TEST_MAPEXT_ORACLE": "/client"}), \
                     mock.patch.object(tests, "leftovers", lambda before: leftovers(before, seconds=0)):
-                problems = tests.run(tests.job([case.name], "osd", "20.2.6"), {case.name: case}, others or {}, results)
+                problems = tests.run(tests.job([case.name], "osd", release), {case.name: case}, others or {}, results)
             self.environment = dict(line.split("=", 1) for line in (root / "environment").read_text().splitlines() if line.startswith("CEPH_"))
-            self.results = json.loads(results.read_text())["results"]
+            saved = json.loads(results.read_text())
+            self.results, self.finished = saved["results"], saved["finished"]
             self.summary, self.printed = summary.read_text(), printed.getvalue()
             return [problem.removeprefix(case.name + ": ") for problem in problems]
 
@@ -931,6 +1000,7 @@ esac""" % (root, root)}.items():
         with mock.patch.object(tests.time, "monotonic", side_effect=itertools.count(1000, 95)):  # not the speed of this machine
             self.assertEqual(self.run_job(self.PASSED), [])
         self.assertEqual(self.results, {"TestCephAIntegration": {"result": "pass", "seconds": 95}})
+        self.assertRegex(self.finished, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(self.environment["CEPH_MSGR_TEST_RUN"], "^TestCephAIntegration$")
         self.assertNotIn("CEPH_MSGR_TEST_OSD", self.environment, "nothing is inherited")
 
@@ -948,6 +1018,13 @@ esac""" % (root, root)}.items():
         self.assertEqual(problems, ["TestCephAIntegration/sub: fail", "TestCephAIntegration: fail"])
         self.assertIn("tests.py run 'TestCephAIntegration' --release 20.2.6", self.summary)
         self.assertIn("::error title=20.2.6 osd::TestCephAIntegration: TestCephAIntegration/sub: fail", self.printed)
+
+    def test_an_earlier_probe_can_be_repeated_without_a_supported_release(self):
+        self.run_job(self.PASSED.replace("--- PASS", "--- FAIL"), code=1, release="20.2.3")
+        command = self.summary.split("Run it again: `")[1].split("`")[0]
+        python, script, action, entry = shlex.split(command)
+        self.assertEqual((python, script, action), ("python3", ".github/scripts/tests.py", "job"))
+        self.assertEqual(json.loads(entry), tests.job(["TestCephAIntegration"], "osd", "20.2.3"))
 
     def test_a_test_that_never_reported_is_a_problem(self):
         self.assertEqual(self.run_job(self.PASSED.splitlines()[0]), ["TestCephAIntegration: no result"])

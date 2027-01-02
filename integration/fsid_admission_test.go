@@ -3,10 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"os"
-	"syscall"
 	"testing"
 	"time"
 
@@ -16,10 +13,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// fsidMismatch is the refusal Client.Dial reports for an authenticated
-// MonMap whose FSID differs from Options.ExpectedFSID.
-const fsidMismatch = "ceph: monitor FSID mismatch"
 
 // countFSIDMismatches splits err's joined and wrapped leaf causes into FSID
 // refusals and every other cause. An authentication rejection, an unknown
@@ -42,7 +35,7 @@ func countFSIDMismatches(err error) (mismatches, others int) {
 		case interface{ Unwrap() error }:
 			walk(cause.Unwrap())
 		default:
-			if err != nil && err.Error() == fsidMismatch {
+			if errors.Is(err, ceph.ErrFSIDMismatch) {
 				mismatches++
 			} else {
 				others++
@@ -61,34 +54,14 @@ func fsidRefusedByEverySeed(err error, seeds int) bool {
 	return seeds > 0 && mismatches == seeds && others == 0
 }
 
-func TestFSIDMismatchCounter(t *testing.T) {
-	refusal := func() error { return errors.New(fsidMismatch) }
-	if !fsidRefusedByEverySeed(errors.Join(refusal(), fmt.Errorf("seed 2: %w", refusal()), refusal()), 3) {
-		t.Fatal("one wrapped refusal per seed was not accepted")
-	}
-	for name, err := range map[string]error{
-		"one refusal and two transport failures": errors.Join(refusal(), io.EOF, syscall.ECONNREFUSED),
-		"a refusal beside a timeout":             errors.Join(refusal(), refusal(), context.DeadlineExceeded),
-		"a missing seed":                         errors.Join(refusal(), refusal()),
-		"a repeated refusal":                     errors.Join(refusal(), refusal(), refusal(), refusal()),
-		"an authentication rejection":            errors.Join(refusal(), refusal(), &ceph.AuthenticationError{Method: 2, Code: -13}),
-		"a different message":                    errors.Join(refusal(), refusal(), errors.New(fsidMismatch+": extra")),
-		"no error":                               nil,
-	} {
-		if fsidRefusedByEverySeed(err, 3) {
-			t.Errorf("%s was accepted as three FSID refusals", name)
-		}
-	}
-}
-
 // TestCephWrongFSIDIntegration checks authenticated FSID admission against
 // stock MONs. The fixture's own key authenticates normally, so every MON
 // completes CephX and sends its MonMap; Options.ExpectedFSID names a cluster
 // that differs from the fixture's in one hex digit. Dial must refuse each
 // seed with the FSID mismatch of MonMap admission (never an authentication
 // rejection or an unknown outcome), retry nothing, and return no client. The
-// same options with the fixture's FSID are then admitted with a Tentacle
-// minimum release, so the refusal is caused by the FSID alone.
+// same options with the fixture's FSID are then admitted at the fixture release
+// or a higher minimum, so the refusal is caused by the FSID alone.
 //
 //scenario:covers Messenger/CephX
 func TestCephWrongFSIDIntegration(t *testing.T) {

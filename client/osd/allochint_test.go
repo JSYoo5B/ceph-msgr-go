@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
@@ -21,14 +21,8 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := <-peers
-	defer func() {
-		select {
-		case m := <-peer.requests:
-			t.Fatal("invalid allocation hint was transmitted", m.Transaction)
-		default:
-		}
-	}()
+	peer := nextOSDPeer(t, peers)
+	defer peer.requireNoRequest(t, o)
 	hint := Operation{Code: SetAllocHint, Flags: FailOK, AllocHint: AllocHint{ExpectedObjectSize: 4 << 20, ExpectedWriteSize: 64 << 10, Flags: AllocHintSequentialWrite | AllocHintCompressible}}
 	request := func(ops ...Operation) Request {
 		r := osdValidationRequest()
@@ -42,7 +36,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	}{
 		{"unknown hint flag", Operation{Code: SetAllocHint, AllocHint: AllocHint{Flags: 1 << 11}}, osdproto.ErrRequest},
 		{"hint with data", Operation{Code: SetAllocHint, Data: []byte{1}}, osdproto.ErrRequest},
-		{"hint on another opcode", Operation{Code: Stat, AllocHint: AllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
+		{"hint on another opcode", Operation{Code: Delete, AllocHint: AllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
 		{"exclusive hint", Operation{Code: SetAllocHint, Flags: ExclusiveCreate}, cephosd.ErrOperation},
 	} {
 		before := refOf(c).osdConns().next.Load()
@@ -73,21 +67,21 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		peer := <-peers
+		peer := nextOSDPeer(t, peers)
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(hint)); done <- response{reply, err} }()
 		m := peer.next(t)
-		if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(m.Data) != 0 {
+		if binary.LittleEndian.Uint32(m.Front[requestFlagsOffset:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(m.Data) != 0 {
 			t.Fatal(tc.name, "allocation hint request flags/data differ")
 		}
 		// The synthetic helper writes the union through Offset/Length; place the
 		// alloc_hint fields there: expected sizes, then flags in the next u64.
 		replyOp := hint
 		replyOp.Offset, replyOp.Length = tc.echo.ExpectedObjectSize, tc.echo.ExpectedWriteSize
-		reply := osdXattrSyntheticReply(t, []Operation{replyOp}, [][]byte{nil}, []int32{tc.result}, tc.code, tc.flags)
+		reply := syntheticOSDReply(t, []Operation{replyOp}, [][]byte{nil}, []int32{tc.result}, tc.code, tc.flags)
 		binary.LittleEndian.PutUint32(reply.Front[62+6+16:], uint32(tc.echo.Flags))
 		reply.Transaction = m.Transaction
-		_ = osdMapsWrite(peer, reply)
+		_ = peer.writeMessage(reply)
 		got := <-done
 		var unknown *messenger.OutcomeUnknownError
 		if tc.invalid {

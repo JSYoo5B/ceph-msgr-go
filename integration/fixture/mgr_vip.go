@@ -333,7 +333,7 @@ func (c *fixtureCluster) mgrVIPConfig(ctx context.Context, r *mgrVIPReceipt, nam
 // `config dump` are kept.
 func (c *fixtureCluster) mgrVIPConfigEntries(ctx context.Context) ([]mgrVIPConfigEntry, error) {
 	call, cancel := context.WithTimeout(ctx, mgrVIPCommandBudget)
-	data, err := c.cluster.Ceph(call, "config", "dump", "--format", "json")
+	data, err := c.cephCommand(call, "config", "dump", "--format", "json")
 	cancel()
 	if err != nil {
 		return nil, err
@@ -637,7 +637,7 @@ func (c *fixtureCluster) mgrVIPHistory(ctx context.Context, r *mgrVIPReceipt, fr
 	}
 	for epoch := from; epoch <= to; epoch++ {
 		call, cancel := context.WithTimeout(ctx, nativeManagerMapTimeout)
-		data, err := c.cluster.Ceph(call, "mgr", "dump", strconv.FormatUint(epoch, 10), "--format", "json")
+		data, err := c.cephCommand(call, "mgr", "dump", strconv.FormatUint(epoch, 10), "--format", "json")
 		cancel()
 		if err != nil {
 			return fmt.Errorf("native mgr dump %d: %w", epoch, err)
