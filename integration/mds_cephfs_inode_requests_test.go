@@ -221,6 +221,8 @@ type inodeReply struct {
 // snapshots, the LSSNAP offset, the snapshot count limit and multiple ranks.
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
+//mixed:cluster ceph=19.2.8 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //ceph:cluster ip_family=6 osd=1 mds_fresh=1 mds_cephfs_completion=1 capabilities=mds-inode-requests
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
@@ -272,7 +274,11 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		sc.facts["mds_dials"], sc.facts["osd_dials"] = sc.dials.attempts(), sc.dials.OSD.Load()
 		if sc.agent != nil {
-			sc.facts["agent"] = sc.agent.snapshot()
+			snapshot := sc.agent.snapshot()
+			sc.facts["agent"] = snapshot
+			if len(snapshot.Errors) != 0 {
+				t.Error("inode capability agent", snapshot.Errors)
+			}
 		}
 		data, err := json.Marshal(map[string]any{"source_commit": testcluster.ReleaseOf(t, "mds").Commit, "plan": sc.plan, "facts": sc.facts, "replies": sc.replies, "native": sc.nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
