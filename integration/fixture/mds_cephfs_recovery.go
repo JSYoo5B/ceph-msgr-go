@@ -325,7 +325,7 @@ func (c *fixtureCluster) mdsCephFSWriteTarget() error {
 		restarts = 1
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-target.json", map[string]any{
-		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.rankSource(x.current.Name), "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds": x.current, "adopted_restarts": restarts,
 	})
 }
@@ -519,7 +519,7 @@ func (c *fixtureCluster) mdsCephFSRestartAdopt(ctx context.Context, id int64, re
 	if r == nil || (r.State != "applied" && r.State != "uncertain") {
 		return errors.New("MDS CephFS restart adoption requires a fired, unadopted restart")
 	}
-	// Full native proof: the same owned daemon name holds rank 0 up:active
+	// Full native proof: the expected owned daemon holds rank 0 up:active
 	// with a new GID, nonce and incarnation; FSCID and pools unchanged.
 	current, err := c.readMDSFreshOracle(ctx)
 	if err != nil {
@@ -527,7 +527,7 @@ func (c *fixtureCluster) mdsCephFSRestartAdopt(ctx context.Context, id int64, re
 	}
 	a, n := r.Armed, current.MDS
 	if current.FSID != s.oracle.FSID || current.FSCID != s.oracle.FSCID || current.MetadataPool != s.oracle.MetadataPool || !reflect.DeepEqual(current.DataPools, s.oracle.DataPools) ||
-		n.Name != a.Name || n.Rank != 0 || n.State != "up:active" || n.GID == a.GID || n.Nonce == a.Nonce || n.Nonce == 0 || n.Incarnation == a.Incarnation {
+		!s.oracle.successor(a.Name, n.Name, n.GID) || n.Rank != 0 || n.State != "up:active" || n.GID == a.GID || n.Nonce == a.Nonce || n.Nonce == 0 || n.Incarnation == a.Incarnation {
 		return errors.New("MDS CephFS restart adoption could not prove a new incarnation of the owned daemon")
 	}
 	status, err := c.mdsCephFSRankStatus(ctx)
@@ -555,6 +555,7 @@ func (c *fixtureCluster) mdsCephFSRestartAdopt(ctx context.Context, id int64, re
 	adopted := n
 	r.Adopted, r.AdoptRequestID, r.AdoptedUTC, r.State = &adopted, id, time.Now().UTC().Format(time.RFC3339Nano), "adopted"
 	x.current = n
+	result.Source = current.MDSSource
 	result.Restart, result.RankStatus = r, &status
 	result.MDSGID, result.MDSEndpoint, result.MDSNonce, result.MDSIncarnation = n.GID, n.Endpoint, n.Nonce, n.Incarnation
 	return errors.Join(c.mdsCephFSJournal(), c.mdsCephFSWriteTarget())
@@ -1059,3 +1060,33 @@ var _ = collectDiagnosticFiles(
 	"mds-cephfs-sharedflock-recovery-results.json",
 	"mds-cephfs-target.json",
 )
+
+var (
+	mixedMetadata = defineExclusiveCapability(fixtureMDSCephFS, "mds-metadata-failover", "transfer pending requests and flushes to a standby on another build", "MDS_FRESH=1 MDS_CEPHFS=1", differentRankBuilds)
+	mixedData     = defineCapability("mds-data-failover", "transfer pending snapshot flushes to a standby on another build", "MDS_FRESH=1 MDS_CEPHFS_DATA=1", differentRankBuilds)
+)
+
+func differentRankBuilds(p profile) bool {
+	active, spare := p.roleRelease(mdsCeph), p.spareRelease()
+	return active.Commit != "" && spare.Commit != "" && active.Number != spare.Number
+}
+
+func (p profile) mixedRank() bool {
+	return p.declares(mixedMetadata) || p.declares(mixedData)
+}
+
+// The standby runs the other build of the declared pair. Override the
+// active MDS with the MON build to exercise the reverse direction.
+func (p profile) spareRelease() cephRelease {
+	if p.roleRelease(mdsCeph) == p.release() {
+		return p.roleRelease(osdCeph)
+	}
+	return p.release()
+}
+
+func (c *fixtureCluster) rankSource(name string) string {
+	if c.mdsFresh != nil && name != "" && name == c.mdsFresh.oracle.StandbyName {
+		return c.mdsFresh.oracle.StandbySource
+	}
+	return c.profile.roleRelease(mdsCeph).Commit
+}

@@ -158,6 +158,21 @@ func TestMDSCephFSDataRestartAdoptionRequiresTwoExactNativeProofs(t *testing.T) 
 	if err := validateMDSCephFSDataAdoption(base, current, armed, status); err != nil {
 		t.Fatal(err)
 	}
+	mixed := base
+	mixed.StandbyName, mixed.StandbyGID = "spare", 200
+	if validateMDSCephFSDataAdoption(mixed, current, armed, status) == nil {
+		t.Fatal("original daemon took the place of the expected standby")
+	}
+	promoted, spare := current, rank
+	promoted.MDS.Name, spare.Name = "spare", "spare"
+	observed := mdsCephFSRankStatus{Rank0: &spare}
+	if err := validateMDSCephFSDataAdoption(mixed, promoted, armed, observed); err != nil {
+		t.Fatal(err)
+	}
+	mixed.StandbyGID++
+	if validateMDSCephFSDataAdoption(mixed, promoted, armed, observed) == nil {
+		t.Fatal("accepted another standby GID")
+	}
 	for _, mutate := range []func(*mdsFreshOracle){
 		func(o *mdsFreshOracle) { o.FSID = "other" }, func(o *mdsFreshOracle) { o.FSCID++ }, func(o *mdsFreshOracle) { o.FSName = "other" },
 		func(o *mdsFreshOracle) { o.MetadataPool++ }, func(o *mdsFreshOracle) { o.DataPools = []int64{5} },

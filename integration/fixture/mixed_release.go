@@ -155,7 +155,11 @@ func (c *fixtureCluster) observeReleases(ctx context.Context, out string) error 
 	}
 	for _, fs := range cephfs.Filesystems(c.cluster) {
 		for _, m := range fs.MDSs() {
-			if err = e.record(ctx, "mds."+m.DaemonName, m, p.roleRelease(mdsCeph)); err != nil {
+			want := p.roleRelease(mdsCeph)
+			if c.mdsFresh != nil && m.DaemonName == c.mdsFresh.oracle.StandbyName {
+				want = p.spareRelease()
+			}
+			if err = e.record(ctx, "mds."+m.DaemonName, m, want); err != nil {
 				return err
 			}
 		}

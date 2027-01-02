@@ -15,13 +15,13 @@ import (
 
 type restartStatus func() *nativeMDSCephFSRankStatus
 
-func (status restartStatus) replacement(t *testing.T, armed nativeMDSCephFSDaemon) *nativeMDSCephFSDaemon {
+func (status restartStatus) replacement(t *testing.T, armed nativeMDSCephFSDaemon, fresh nativeMDSFresh) *nativeMDSCephFSDaemon {
 	t.Helper()
 	deadline := time.Now().Add(time.Minute)
 	for {
 		s := status()
 		next := s.Rank0
-		if next != nil && next.GID != armed.GID && next.Name == armed.Name && next.State != "up:replay" {
+		if next != nil && next.GID != armed.GID && fresh.successor(armed.Name, next.Name, next.GID) && next.State != "up:replay" {
 			if next.State != "up:reconnect" || next.Nonce == 0 || next.Nonce == armed.Nonce || next.Incarnation == armed.Incarnation {
 				t.Fatal("unexpected replacement at reconnect", next)
 			}
@@ -123,7 +123,7 @@ func (d dataRestart) reconnect(t *testing.T, ctx context.Context, armed *nativeM
 		timeline = append(timeline, s)
 		return s
 	})
-	next := status.replacement(t, armed.Armed)
+	next := status.replacement(t, armed.Armed, d.native.fresh)
 	d.facts["status_timeline"] = timeline
 	result := dataReplacement{started: time.Now(), target: mds.Target{FilesystemID: d.native.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}}
 	caps, realms, err := d.agent.reconnectState(d.realms)

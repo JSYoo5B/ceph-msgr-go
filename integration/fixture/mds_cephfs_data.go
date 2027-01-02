@@ -846,7 +846,7 @@ func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, f
 	}
 	x.lastRequestID = id
 	started := time.Now()
-	result := mdsCephFSDataResult{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
+	result := mdsCephFSDataResult{Source: c.rankSource(x.current.Name), Token: s.token, RequestID: id, Action: action.name, Target: action.target, GlobalID: action.gid, FSID: s.oracle.FSID,
 		FSCID: s.oracle.FSCID, FSName: s.name, Rank: x.current.Rank, MDSGID: x.current.GID, MDSEndpoint: x.current.Endpoint, MDSNonce: x.current.Nonce, MDSIncarnation: x.current.Incarnation, Restart: x.restart}
 	defer func() {
 		result.ElapsedMillis = time.Since(started).Milliseconds()
@@ -1087,7 +1087,7 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 	parent := ctx
 	ctx, stop := context.WithTimeout(parent, mdsDataBound)
 	defer stop()
-	receipt := mdsCephFSDataCleanup{Source: c.profile.roleRelease(mdsCeph).Commit, Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
+	receipt := mdsCephFSDataCleanup{Source: c.rankSource(x.current.Name), Token: s.token, FSName: s.name, Attempted: true, Mutations: x.mutations, Restart: x.restart, Runtime: x.runtime, FlushJournal: x.flushJournal, ResidualSessions: []mdsSessionsNative{},
 		mdsCephFSBlocklistReceipt: newMDSCephFSBlocklistReceipt()}
 	var errs []error
 	fail := func(err error) {

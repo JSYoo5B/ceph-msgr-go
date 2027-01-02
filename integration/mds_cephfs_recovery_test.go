@@ -77,17 +77,21 @@ type nativeMDSCephFSTarget struct {
 
 // readMDSCephFSTarget reads the owned rank-0 incarnation the fixture currently
 // proves: the startup daemon, or the incarnation it adopted after the owned
-// restart (same daemon name, new GID and nonce).
+// restart or promotion of the recorded standby.
 func readMDSCephFSTarget(dir string, fresh nativeMDSFresh) (nativeMDSCephFSTarget, error) {
 	var target nativeMDSCephFSTarget
 	if err := readMDSFreshJSON(filepath.Join(dir, "mds-cephfs-target.json"), &target); err != nil {
 		return target, err
 	}
 	m := target.MDS
-	if target.Source != fresh.MDSSource || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
-		m.Name != fresh.MDS.Name || m.Rank != 0 || m.State != "up:active" || m.GID == 0 || m.Nonce == 0 || m.Endpoint == "" || target.Adopted < 0 || target.Adopted > 1 ||
-		target.Adopted == 0 && (m.GID != fresh.MDS.GID || m.Nonce != fresh.MDS.Nonce || m.Endpoint != fresh.MDS.Endpoint) ||
-		target.Adopted == 1 && (m.GID == fresh.MDS.GID || m.Nonce == fresh.MDS.Nonce) {
+	source := fresh.MDSSource
+	if target.Adopted == 1 {
+		source = fresh.receiptSource("restart-adopt")
+	}
+	if target.Source != source || target.Token != fresh.Token || target.FSID != fresh.FSID || target.FSCID != fresh.FSCID || target.FSName != fresh.FSName ||
+		m.Rank != 0 || m.State != "up:active" || m.GID == 0 || m.Nonce == 0 || m.Endpoint == "" || target.Adopted < 0 || target.Adopted > 1 ||
+		target.Adopted == 0 && (m.Name != fresh.MDS.Name || m.GID != fresh.MDS.GID || m.Nonce != fresh.MDS.Nonce || m.Endpoint != fresh.MDS.Endpoint) ||
+		target.Adopted == 1 && (!fresh.successor(fresh.MDS.Name, m.Name, m.GID) || m.GID == fresh.MDS.GID || m.Nonce == fresh.MDS.Nonce) {
 		return target, errors.New("owned current MDS target differs from the fresh daemon")
 	}
 	return target, nil
@@ -196,7 +200,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 	}
 	x.receipts = append(x.receipts, result)
 	f := x.fresh
-	if result.Source == "" || result.Source != f.MDSSource || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
+	if result.Source == "" || result.Source != f.receiptSource(action) || result.Token != x.token || result.RequestID <= x.last || result.Action != action || result.FSID != f.FSID || result.FSCID != f.FSCID ||
 		result.FSName != f.FSName || result.Rank != 0 || !result.Complete || result.Error != "" {
 		return result, fmt.Errorf("native MDS CephFS recovery receipt scope differs: %s", result.Error)
 	}
@@ -208,7 +212,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 			return result, errors.New("native MDS restart adoption receipt differs")
 		}
 		a := *r.Adopted
-		if a.Name != x.mds.Name || a.GID == x.mds.GID || a.Nonce == x.mds.Nonce || a.Nonce == 0 || a.Rank != 0 || a.State != "up:active" || a.Incarnation == x.mds.Incarnation {
+		if !f.successor(x.mds.Name, a.Name, a.GID) || a.GID == x.mds.GID || a.Nonce == x.mds.Nonce || a.Nonce == 0 || a.Rank != 0 || a.State != "up:active" || a.Incarnation == x.mds.Incarnation {
 			return result, errors.New("adopted MDS incarnation is not a new incarnation of the owned daemon")
 		}
 		expected = a
@@ -269,6 +273,7 @@ func (x *mdsCephFSRecoveryControl) request(ctx context.Context, action, arg stri
 			return result, errors.New("native CephFS recovery oracle output missing or bound to a Go client")
 		}
 	}
+	x.fresh.MDSSource = result.Source
 	x.mds = expected
 	return result, nil
 }
@@ -783,10 +788,14 @@ func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request
 // mds.CapReconnect.Flock blob (Client::_encode_filelocks layout) without a
 // second SETFILELOCK; there is no restart-without-blob control.
 // runCephFSRecovery is the recipe and heldFlockRecipe its lock-set parameter.
-// Not exercised: reconnect denial or a missed window, standby or multiple
+// Mixed cases promote the recorded standby and check fscrypt after reconnect.
+// Not exercised: reconnect denial or a missed window, multiple
 // ranks, non-root realms, waiting locks and crash durability.
 //
 //scenario:covers Messenger/CephX
+//mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-metadata-failover
+//mixed:cluster ceph=18.2.7 peers_ceph=17.2.8 mds_ceph=18.2.7 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-metadata-failover
+//mixed:cluster ceph=21.2.2 peers_ceph=19.2.8 key_type=aes connection_mode=crc osd=1 osd_store=bluestore mds_fresh=1 mds_cephfs=1 capabilities=mds-metadata-failover
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSRecoveryIntegration(t *testing.T) {
 	runCephFSRecovery(t, exclusiveHeldFlock)
@@ -875,7 +884,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			Native       []nativeMDSCephFSReceipt   `json:"native"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{testcluster.ReleaseOf(t, "mds").Commit, sc.oracle, sc.current, sc.requests, sc.flushes, sc.fencing, sc.restart, sc.openR, snapshot(sc.agentR), snapshot(sc.agentR2), snapshot(sc.agentF), dialLog, sc.facts, sc.nativeControl.receipts, sc.caseTimes,
+		}{sc.oracle.Source, sc.oracle, sc.current, sc.requests, sc.flushes, sc.fencing, sc.restart, sc.openR, snapshot(sc.agentR), snapshot(sc.agentR2), snapshot(sc.agentF), dialLog, sc.facts, sc.nativeControl.receipts, sc.caseTimes,
 			time.Since(sc.started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS recovery evidence exceeds bound")
@@ -1309,7 +1318,7 @@ func (sc *recoveryScenario) reconcileRestart(t *testing.T, fireDone <-chan struc
 			s := status.RankStatus
 			r.StatusTimeline = append(r.StatusTimeline, recoveryStatusSample{AfterFireMillis: time.Since(sc.restart.FireStarted).Milliseconds(), FSMapEpoch: s.FSMapEpoch, Rank0: s.Rank0,
 				Failed: s.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist})
-			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && s.Rank0.Name == sc.current.MDS.Name && s.Rank0.State == "up:active" && !s.ArmedPresent {
+			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && sc.fresh.successor(sc.current.MDS.Name, s.Rank0.Name, s.Rank0.GID) && s.Rank0.State == "up:active" && !s.ArmedPresent {
 				break
 			}
 			select {
@@ -2003,7 +2012,7 @@ func (sc *recoveryScenario) mdsRestartReconnectReplay(t *testing.T) {
 			s := r.RankStatus
 			sc.restart.StatusTimeline = append(sc.restart.StatusTimeline, recoveryStatusSample{AfterFireMillis: time.Since(sc.restart.FireStarted).Milliseconds(), FSMapEpoch: s.FSMapEpoch, Rank0: s.Rank0,
 				Failed: s.Failed, ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist})
-			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && s.Rank0.Name == a.Name && s.Rank0.Nonce != 0 && s.Rank0.State != "up:replay" {
+			if s.Rank0 != nil && s.Rank0.GID != sc.restart.ArmedGID && sc.fresh.successor(a.Name, s.Rank0.Name, s.Rank0.GID) && s.Rank0.Nonce != 0 && s.Rank0.State != "up:replay" {
 				newRank = s.Rank0
 				break
 			}
@@ -2275,6 +2284,9 @@ func (sc *recoveryScenario) mdsRestartReconnectReplay(t *testing.T) {
 				a := snapshot.FlushAcks[ack]
 				if a.Caps.Ino != heldIno || a.Caps.Dirty != pendingFlush.Dirty {
 					t.Fatal("pre-reconnect flush ACK changed inode or dirty mask", a)
+				}
+				if sc.fresh.StandbyName != "" && (a.Caps.SubvolumeID != nil) != (testcluster.ReleaseOf(t, "mds."+ad.Name).Number >= 21) {
+					t.Fatal("flush ACK has the wrong capability layout for the new MDS", a.Caps.SubvolumeID)
 				}
 				flushEvidence["ack"] = a
 				break

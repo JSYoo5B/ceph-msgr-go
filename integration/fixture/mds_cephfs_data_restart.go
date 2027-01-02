@@ -60,7 +60,7 @@ func (c *fixtureCluster) mdsCephFSDataWriteTarget() error {
 		restarts = 1
 	}
 	return writeMDSFreshJSON(x.out, "mds-cephfs-data-target.json", map[string]any{
-		"source_commit": c.profile.roleRelease(mdsCeph).Commit, "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
+		"source_commit": c.rankSource(x.current.Name), "token": s.token, "fsid": s.oracle.FSID, "fscid": s.oracle.FSCID, "fs_name": s.name,
 		"mds": x.current, "adopted_restarts": restarts,
 	})
 }
@@ -115,7 +115,7 @@ func (c *fixtureCluster) mdsCephFSDataRestartAct(ctx context.Context, id int64, 
 		if r == nil || (r.State != "applied" && r.State != "uncertain") {
 			return errors.New("MDS CephFS data restart adoption requires a fired, unadopted restart")
 		}
-		// Full native proof: the same owned daemon name holds rank 0 up:active
+		// Full native proof: the expected owned daemon holds rank 0 up:active
 		// with a new GID, nonce and incarnation; FSCID and pools unchanged.
 		current, err := c.readMDSFreshOracle(ctx)
 		if err != nil {
@@ -129,6 +129,8 @@ func (c *fixtureCluster) mdsCephFSDataRestartAct(ctx context.Context, id int64, 
 			return err
 		}
 		n := current.MDS
+		x.current = n
+		result.Source = current.MDSSource
 		config, err := c.mdsCephFSDataConfig(ctx, n)
 		if err != nil {
 			return err
@@ -140,7 +142,6 @@ func (c *fixtureCluster) mdsCephFSDataRestartAct(ctx context.Context, id int64, 
 		r.OldFencing = status.ArmedBlocklist
 		adopted := n
 		r.Adopted, r.AdoptRequestID, r.AdoptedUTC, r.State = &adopted, id, time.Now().UTC().Format(time.RFC3339Nano), "adopted"
-		x.current = n
 		result.Restart, result.RankStatus = r, &status
 		result.MDSGID, result.MDSEndpoint, result.MDSNonce, result.MDSIncarnation = n.GID, n.Endpoint, n.Nonce, n.Incarnation
 		return errors.Join(c.mdsCephFSDataJournal(), c.mdsCephFSDataWriteTarget())
@@ -219,14 +220,14 @@ func (x *mdsCephFSDataScope) fireRestart(ctx context.Context, id int64, journal 
 }
 
 // The stable oracle and a second transitional FSMap observation must agree on
-// the new owned rank. No adoption changes FS identity, pools or daemon name.
+// the new owned rank. The only permitted name change is promotion of the recorded standby.
 func validateMDSCephFSDataAdoption(base, current mdsFreshOracle, armed mdsFreshDaemon, status mdsCephFSRankStatus) error {
 	n := current.MDS
 	if _, err := newMDSCephFSDataRestart(1, n); err != nil {
 		return err
 	}
 	if current.FSID != base.FSID || current.FSCID != base.FSCID || current.FSName != base.FSName || current.MetadataPool != base.MetadataPool || !reflect.DeepEqual(current.DataPools, base.DataPools) ||
-		n.Name != armed.Name || n.Rank != 0 || n.State != "up:active" || n.GID == 0 || n.GID == armed.GID || n.Nonce == 0 || n.Nonce == armed.Nonce || n.Incarnation == armed.Incarnation {
+		!base.successor(armed.Name, n.Name, n.GID) || n.Rank != 0 || n.State != "up:active" || n.GID == 0 || n.GID == armed.GID || n.Nonce == 0 || n.Nonce == armed.Nonce || n.Incarnation == armed.Incarnation {
 		return errors.New("MDS CephFS data restart adoption could not prove a new incarnation of the owned daemon")
 	}
 	r := status.Rank0
