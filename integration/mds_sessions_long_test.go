@@ -401,7 +401,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if !leaf("mdsmap_selects_active_rank", sc.mdsMapSelectsActiveRank) {
 		return
 	}
-	if testcluster.FixtureRelease(t).Version == "17.2.6" {
+	if testcluster.ReleaseOf(t, "mds").Version == "17.2.6" {
 		leaf("observe_upgrade_session", sc.observeUpgradeSession)
 		return
 	}
@@ -419,7 +419,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	sc.metaA, sc.metaB = sc.metadata(""), sc.metadata("-b")
 	sc.supported = sc.fresh.supportedFeatures()
 	sc.metric, _ = hex.DecodeString(mdsSessionNativeMetricHex)
-	if testcluster.FixtureRelease(t).Family == "umbrella" {
+	if testcluster.ReleaseOf(t, "mds").Family == "umbrella" {
 		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS
 		// to the server's OPEN. The client still declares no metrics.
 		sc.metric[2] = 1
@@ -444,7 +444,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// Quincy has no refuse_client_session, neither the setting of the MON nor the
 	// check of the MDS (src/mon/FSCommands.cc and src/mds/Server.cc of v17.2.8 and
 	// v18.2.7).
-	sc.refusesSessions = testcluster.FixtureRelease(t).Number >= 18
+	sc.refusesSessions = testcluster.ReleaseOf(t, "mon").Number >= 18 && testcluster.ReleaseOf(t, "mds").Number >= 18
 	if sc.refusesSessions && !leaf("reject_refused_sessions", sc.rejectRefusedSessions) {
 		return
 	}

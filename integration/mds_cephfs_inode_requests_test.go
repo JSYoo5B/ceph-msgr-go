@@ -290,7 +290,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		return
 	}
 
-	if testcluster.FixtureRelease(t).Number < 18 {
+	if testcluster.ReleaseOf(t, "mds").Number < 18 {
 		// The Quincy MDS stops reading before the fscrypt fields, so the client
 		// refuses them. The session stays usable, as the later cases show.
 		t.Run("fscrypt_fields_are_refused", sc.fscryptFieldsAreRefused)

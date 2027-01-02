@@ -1041,7 +1041,7 @@ func (sc *completionScenario) asyncRestartAndResend(t *testing.T) {
 	// Quincy keeps no counters per client and has no admin socket command
 	// "counter dump" to read them (src/mds/MetricAggregator.cc and
 	// src/common/ceph_context.cc of v17.2.8 and v18.2.7).
-	if testcluster.FixtureRelease(t).Number >= 18 {
+	if testcluster.ReleaseOf(t, "mds").Number >= 18 {
 		checkSessionMetrics(t, sc.ctx, sc.sessionA, sc.gidA, sc.req)
 	}
 	safeSubmit := func(name string, r mds.Request) (*mds.RequestCall, mds.Reply, cephmds.Trace) {
@@ -1089,7 +1089,7 @@ func (sc *completionScenario) asyncRestartAndResend(t *testing.T) {
 	}
 	// Quincy opens a create that it had completed without an extra, as in
 	// lost_reply_and_completed_replay below.
-	if testcluster.FixtureRelease(t).Number < 18 {
+	if testcluster.ReleaseOf(t, "mds").Number < 18 {
 		if len(reply.Extra) != 0 {
 			t.Fatalf("async resend extra of Quincy: %x", reply.Extra)
 		}
@@ -1483,7 +1483,7 @@ func (sc *completionScenario) lostReplyAndCompletedReplay(t *testing.T) {
 	// plain open without an extra (v17.2.8 src/mds/Server.cc,
 	// handle_client_request and dispatch_client_request).
 	retriedIno := sc.inos["lost-file"]
-	if testcluster.FixtureRelease(t).Number < 18 {
+	if testcluster.ReleaseOf(t, "mds").Number < 18 {
 		retriedIno = 0
 		check(!rR.ExtraDelegation && len(rR.ExtraHex) == 16 && rL.ExtraHex == "", "completed create extras of Quincy differ: %+v %+v", rR, rL)
 	} else {
