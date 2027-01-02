@@ -892,6 +892,11 @@ With Squid MONs and a Quincy rank or Umbrella MONs and a Squid rank,
 the client sent inode requests and a separate libcephfs client checked
 the resulting metadata. These were static clusters.
 
+With Umbrella MONs and a Tentacle or Umbrella stock rank, the Go MDS
+restarted in CRC mode on the same address, port and nonce. It acquired
+a new GID, exchanged resolve and rejoin messages with the stock rank
+and returned to active with both subtrees.
+
 | MONs | Other daemons | Live client checks |
 | --- | --- | --- |
 | 21.2.2 | 19.2.8 | Map waits, MON and MGR tell, replicated v8 writes and reads, fresh MDS authentication and journal primary change |
