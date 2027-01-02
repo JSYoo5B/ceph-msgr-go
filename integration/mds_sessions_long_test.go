@@ -417,7 +417,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	sc.metaA, sc.metaB = sc.metadata(""), sc.metadata("-b")
-	sc.supported = sc.fresh.supportedFeatures()
+	sc.supported = sc.fresh.supportedFeatures(t)
 	sc.metric, _ = hex.DecodeString(mdsSessionNativeMetricHex)
 	if testcluster.ReleaseOf(t, "mds").Family == "umbrella" {
 		// v21.2.2 src/mds/cephfs_features.h adds SUBVOLUME_METRICS
@@ -490,7 +490,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// filesystem that requires it refuses the default CephFS profile with the
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
-	if sc.fresh.knows(ceph.CephFSFeatureCharmap) && !leaf("admit_required_charmap_only_with_the_opt_in", sc.admitRequiredCharmapOnlyWithTheOptIn) {
+	if sc.supportsFeature(ceph.CephFSFeatureCharmap) && !leaf("admit_required_charmap_only_with_the_opt_in", sc.admitRequiredCharmapOnlyWithTheOptIn) {
 		return
 	}
 
@@ -672,7 +672,7 @@ func (sc *mdsSessionsScenario) mdsMapSelectsActiveRank(t *testing.T, ctx context
 func (sc *mdsSessionsScenario) observeUpgradeSession(t *testing.T, ctx context.Context) {
 	client, conn, dials := sc.newClient(t, ctx, "A", sc.identity, sc.freshKey)
 	sc.connA, sc.gidA, sc.metaA = conn, client.Snapshot().GlobalID, sc.metadata("")
-	sc.supported = sc.fresh.supportedFeatures()
+	sc.supported = sc.fresh.supportedFeatures(t)
 	sc.metric, _ = hex.DecodeString(mdsSessionNativeMetricHex)
 	observe := func() *nativeMDSSession {
 		native, err := sc.nativeControl.request(ctx, "observe", sc.gidA)
@@ -962,8 +962,8 @@ func (sc *mdsSessionsScenario) rejectRequiredWithheldFeatures(t *testing.T, ctx 
 	// A MON cannot require a feature that its release does not know: Reef
 	// lacks BLOCKDIFF, and Quincy also CLIENT_MDS_AUTH_CAPS. Dial refuses the
 	// CHARMAP opt-in on both.
-	withheld = slices.DeleteFunc(withheld, func(f feature) bool { return !sc.fresh.knows(f.bit) })
-	if !sc.fresh.knows(ceph.CephFSFeatureCharmap) {
+	withheld = slices.DeleteFunc(withheld, func(f feature) bool { return !sc.supportsFeature(f.bit) })
+	if !sc.supportsFeature(ceph.CephFSFeatureCharmap) {
 		profiles = profiles[:2]
 	}
 	for i := range profiles {
@@ -1460,7 +1460,7 @@ func (sc *mdsSessionsScenario) mdsOnlyDials(t *testing.T) {
 	// (Q, R and S) to the withheld-feature refusals. O, P and S need
 	// CHARMAP, which Reef lacks.
 	want := 20
-	if !sc.fresh.knows(ceph.CephFSFeatureCharmap) {
+	if !sc.supportsFeature(ceph.CephFSFeatureCharmap) {
 		want -= 3
 	}
 	if !sc.refusesSessions { // C
@@ -1549,4 +1549,21 @@ func (c *silencedConn) Read(p []byte) (int, error) {
 func (c *silencedConn) Write(p []byte) (int, error) {
 	c.hold()
 	return c.Conn.Write(p)
+}
+
+// The MON must be able to set the requirement and the rank must enforce it.
+func (sc *mdsSessionsScenario) supportsFeature(bit uint) bool {
+	return sc.fresh.knows(bit) && mds.FeatureBitsetHas(sc.supported, bit)
+}
+
+func TestMDSOlderRankFeatures(t *testing.T) {
+	for _, tc := range []struct {
+		release int
+		last    uint
+	}{{17, 20}, {18, 21}, {19, 23}, {20, 23}, {21, 23}} {
+		bits := rankFeatures(tc.release)
+		if !mds.FeatureBitsetHas(bits, tc.last) || mds.FeatureBitsetHas(bits, tc.last+1) {
+			t.Errorf("MDS %d OPEN: %x", tc.release, bits)
+		}
+	}
 }

@@ -123,19 +123,28 @@ func TestMDSFreshReceiptSource(t *testing.T) {
 	}
 }
 
-// knows reports whether the release of the cluster has a CephFS feature.
+// knows reports whether the MON lists a CephFS feature.
 func (f nativeMDSFresh) knows(bit uint) bool {
 	return bit < uint(len(f.Features)) && f.Features[bit].Index == bit
 }
 
-// supportedFeatures is the image of the features in the OPEN of the MDS, which
-// offers every one that its release knows, as one 64-bit block.
-func (f nativeMDSFresh) supportedFeatures() []byte {
-	var bits uint64
-	for _, feature := range f.Features {
-		bits |= 1 << feature.Index
+// The MDS offers all bits through CEPHFS_FEATURE_MAX in its OPEN.
+// The MON can list newer features while an older MDS still serves the rank.
+// See src/mds/cephfs_features.h at v17.2.8, v18.2.7 and v19.2.8.
+func rankFeatures(release int) []byte {
+	var count uint = 24
+	switch release {
+	case 17:
+		count = 21
+	case 18:
+		count = 22
 	}
-	return binary.LittleEndian.AppendUint64(nil, bits)
+	return binary.LittleEndian.AppendUint64(nil, 1<<count-1)
+}
+
+func (f nativeMDSFresh) supportedFeatures(t testing.TB) []byte {
+	t.Helper()
+	return rankFeatures(int(testcluster.ReleaseOf(t, "mds."+f.MDS.Name).Number))
 }
 
 // isFilesystemGrant reports whether the OPEN of an MDS lists one grant: any UID and
