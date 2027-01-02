@@ -48,36 +48,10 @@ lifecycle. Aggregation (such as PGMap), placement, modules, elections, Paxos,
 key serving and orchestration belong above the library; a stock daemon remains
 the authority for what the library only carries. A fake daemon used to drive a
 stage-3 path is a test fixture, not product code. Stage-3 protocols are
-verified against stock daemons like every other path. The MGR role's contract
-is in the doc comments of its code (`daemon/mgr/daemon.go`, `daemon/mgr/report.go`, `daemon/mgr/manager.go`,
-`daemon/presence/peer_messages.go`,
-`daemon/presence/listener.go`, the MGR message codecs in `internal/proto/mgr`
-and the MMgrBeacon codec in `internal/proto/maps`). The MON role's sessions
-and authentication (part 1) are described in the lossless sessions section
-of the `messenger` package documentation and in `daemon/mon/role.go`,
-`internal/cephx/mon_peer.go` and `internal/cephx/mon_server.go`. See the
-MON-to-MON quorum and synchronization messages and client and daemon service
-messages (parts 2 and 3) in the doc comments of `daemon/mon/messages.go`
-and the MON-role codecs in `internal/proto/mon` (`mon_quorum.go`,
-`mon_service.go`). The MDS
-role's MON/MGR control and rank identity is in the doc comments of
-`daemon/mds/daemon.go` and `daemon/mds/manager.go`, and its MDS-peer and
-CLIENT sessions are in those of `daemon/mds/messenger.go`,
-`daemon/mds/peer.go` and `daemon/mds/client_session.go`. Object traffic is in
-`daemon/mds/objects.go`. The OSD role's
-control and heartbeat part is likewise in the doc comments of
-`daemon/osd/daemon.go`, `daemon/osd/manager.go` and
-`daemon/osd/heartbeat.go`. Peering and replication are in `daemon/osd/cluster.go`,
-`daemon/osd/cluster_messages.go` and `daemon/osd/peer_listener.go`. Client
-traffic is in `daemon/osd/client_traffic.go` and `daemon/osd/listener.go`.
-Outgoing object operations are in `daemon/osd/objects.go`.
-The inter-OSD scrub contract is in part 5 of the `daemon/osd` package
-documentation and on `ClusterPeer.Next`, `ClusterMessage`, `ClusterOutbound`
-and `ClusterPeer.Send`. The wire values are in `ceph/osd`.
-Part 3 of `daemon/osd` covers recovery and backfill on those cluster sessions.
-MDS rank services use the lossless peer session described in part 5 of `daemon/mds`. The package documentation of
-`daemon/mon` keeps the MON role's shared source facts and the scope each
-of its parts satisfies.
+verified against stock daemons like every other path. Start with the package contract for
+[MON](daemon/mon/doc.go), [MGR](daemon/mgr/doc.go), [OSD](daemon/osd/doc.go)
+or [MDS](daemon/mds/doc.go). Each describes how to establish a session,
+which messages it carries and what state the consumer must supply.
 
 ## Implementation priorities
 
@@ -147,26 +121,26 @@ The index records neither completeness nor a passing run.
 | --- | --- | --- |
 | Messenger/CephX | `messenger`, `internal/transport`, `internal/proto`, `internal/cephx` and role masks in `internal/policy` | A wire feature does not establish a release family or every security and platform combination |
 | MON/MGR commands | `client/control.Client` and its named commands | No typed management layer, standby command routing or automatic mutation replay |
-| MGR service registration | Opt-in `client/mgrservice.Service` lifecycle | Selected recovery and bootstrap profiles only. Worker admission against client shutdown is synthetic. No repeated Configure broadcasts, empty metadata updates or implicit re-registration |
-| Daemon logs and configuration | OSD, MDS and MGR MON sessions send bounded log batches and deliver acknowledgements and full configuration snapshots in order | Consumers own sequencing, resend decisions and option application. Loss before acknowledgement leaves commit uncertain |
-| MGR daemon MON channel | `daemon/mgr.Daemon` and session-bound beacons, reports, subscriptions, ordered messages, commands and version queries via `daemon/mgr.MonitorSession` | Renew consumer subscriptions on each new handle. On CRC/aes IPv4 the stock MON committed active Go MGR reports, retained the prior digest during a standby report and accepted the same content from the active. Losing that MON invalidated the old handle. Live rotating-secret invalidation covers one service-key wipe. Stale replies racing invalidation are synthetic. Report progress, ServiceMaps, fields beyond the MON statfs projection and uncertain writes have only vector or synthetic coverage |
-| MGR to OSD | `daemon/mgr.Daemon.OpenOSD` and OSDSession Command and PGCommand | Commands only. The stock OSD applies its separate MGR policy (UID, PGID64 and OSDENC). Live legacy-v6 coverage checks a local `status` tell, a wrong OSD number and EACCES. On secure/aes256k and CRC/aes IPv4, the Go MGR also issued PGCommand on that session. The active PG identity and acting set matched an independent librados query. This checks one stable primary, with no routing change. In-flight session loss is synthetic only. Consumers own routing and retries |
-| MGR acceptor | `daemon/mgr.Daemon.Listen`, `daemon/presence`, `messenger.Accept` and `internal/cephx.ServiceVerifier` | MON, MDS, standby MGR, OSD and CLIENT peers. MON ranks and MDS numeric names are unbound claims. Reconnecting MONs receive independent generations even at the same address. On CRC/aes IPv6 a stock OSD received a full reset from the Go acceptor and identified again after forced stateful identification on a lossy session. VIP operation remains unverified. Wrong service or secret ID, replay, tampering, refused features and partial writes have synthetic or vector coverage |
-| MON daemon role | `daemon/mon.Endpoint`, typed MGR sends and proxied commands on `daemon/mon.MgrSession`, lossless sessions in `messenger`, authorizers and AUTH_MODE_MON in `internal/cephx`, messages in `internal/proto/mon` | A starting stock MGR applied full and incremental key-value updates over secure and CRC IPv4. Stock MGR received MON health metrics and answered proxied commands over secure and CRC IPv4. Metadata update has vector and synthetic coverage. On a private two-member MonMap over IPv4 loopback, stock MON dialed first, raced in both address orders with WAIT and issued a partial reset after loss of SERVER_IDENT (secure/aes256k and CRC/aes). Secure/aes256k and CRC/aes IPv6 cover Go-initiated MON sessions and incoming client and daemon sessions. On CRC IPv6 the Go MON requested full and recent sync, resumed after a break following the sync cookie, forwarded statfs and joined the stock MonMap. Stock ranks sent election traffic after the join. The fixture does not apply synchronized transactions or establish a durable Go voter. Other quorum feature sets remain unverified. Consumers own quorum, Paxos, elections and key serving |
-| MDS daemon MON/MGR control | `daemon/mds.Daemon`, session-bound MON reports, rank identity and MGR session | The standby queried the fsmap version over secure/aes256k IPv4 and IPv6. One owned filesystem, including standby-replay assignment and takeover through up:replay. Replay completion and feature claims beyond the stock MDS's are unverified. The MDS messenger handles tell and multi-rank sessions |
-| MDS daemon object traffic | `daemon/mds.Daemon.OpenOSD`, bounded v6 operations in `internal/proto/osd` | Replicated metadata and journal reads across takeover. Backtrace and delete on replicated and k=2,m=2 EC data pools, stock rank trace on replicated data, unknown mutation outcome during a PG move. Consumers own placement, retries, map tracking and journal policy |
-| MDS daemon peer and client sessions | `daemon/mds.Daemon.Serve`, lossless sessions in `messenger`, peer and server codecs in `internal/proto/mds` | Stock rank export, partial reset at the same address, recovery, heartbeat and metrics responses, and bounded ceph-fuse requests. On CRC/aes IPv4 stock rank 0 exported to Go rank 1 across two resumptions and sent resolve and weak rejoin after restart. Stock ceph-fuse resumed a single GETATTR after a break and sent MClientReconnect to the replacement Go rank after failover. Other rank services have codec and Go session evidence. The consumer owns CephFS content and decisions. Client forwarding beside a stock rank, standalone stock cap and lease exchanges, snapshot operations, successful writes and kernel clients remain unverified |
-| MGR daemon messages | `daemon/mgr.Daemon.DialManager`, `daemon/presence` and `internal/proto/mgr` | Stock MON command proxy, MDS metric exchange and standby reports verified on secure IPv4. On CRC/aes IPv4 a Go active MGR configured a stock OSD and received its counters and PG statistics. Stock clients sent commands and tells to the Go listener. Native object writes supplied the workload. A Go standby opened sessions before and after stock failover. A standby registered without hostname lost its sessions. The consumer supplies opaque metric payloads, OSD target PGs, epochs and force options. Scrub and deep scrub advanced PG stamps. Force and cancellation reached the PG, with no evidence of recovery scheduling. MMgrUpdate, populated MDS queries, repair, forced backfill, query descriptors beyond CLIENT_ID/OPS/BYTES and unsent or uncertain replies have only vector or synthetic coverage |
-| OSD daemon control and heartbeat | `daemon/osd.Daemon`, MGR session, heartbeat channels, public listener and cluster messenger | Preboot osdmap version and fsid command replies verified over secure and CRC IPv4. See the Compression row for CRC heartbeat and cluster coverage. A secure IPv4 Go primary cleared the creating flag, completed a pending two-to-one PG merge and installed a non-forced temporary acting set on a stock MON. Secure/aes256k IPv6 with separate networks verified boot and stock OSD pings on public front and cluster back endpoints |
-| OSD daemon client operation traffic | `daemon/osd.PeerListener` and accepting codecs in `internal/proto/osd` and `internal/proto/maps` | A stock librados MCommand reached the public listener on split secure/aes256k IPv6. Live MOSDOp 9 on IPv4. Version 8 and refusals of 7 and 6 are vector-only. EC shards without SERVER_TENTACLE, tiered pools and IPv6 object operations are unverified. OSD_CACHEPOOL is not advertised |
-| OSD daemon outgoing object operations | `daemon/osd.ObjectSession` and the shared daemon object session | Tentacle v6 on the legacy-v6 IPv4 profile. A stock primary answered chunked COPY_GET and DELETE from an OSD identity. Flush COPY_FROM, LIST_SNAPS and CALL are vector-only. Tier and manifest policy stay with the caller. |
-| OSD daemon recovery and backfill | `daemon/osd.ClusterPeer` and `ceph/osd` | On secure/aes256k and CRC/aes IPv4, a Tentacle or Umbrella primary restarted partial recovery across a PG interval change and completed backfill after a reservation rejection, digest and removal. Both size-2 PGs reached active+clean with a Go replica holding bytes in memory. Pull, recovery deletion, legacy reservation and EC recovery have no live evidence. Selection, persistence and reconciliation belong to the consumer. |
-| OSD daemon scrub messages | `daemon/osd.ClusterPeer` and `ceph/osd` | On secure/aes256k and CRC/aes IPv4, a Tentacle stock primary reserved, requested a map and released a Go replica on an empty size-2 PG. The primary reported a newer scrub stamp and active+clean. Deep scrub, preemption, rejection and a Go primary have no live coverage. The consumer owns scheduling, map contents and repair. |
-| OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Native CRC control frames and Go session transcripts. Stock and Go OSDs exchanged MOSDMap 4/3 on a cluster session. The stock peer caught up from an older epoch. On secure/aes256k and CRC/aes IPv4, a stock primary and Go replica resumed a stalled replication session and re-peered on a size-2 pool across Go replacement and stock restart. The stock primary discarded an injected old reply. Same-address restart with a changed cookie and reset continuations have only synthetic coverage. The Go parity replica acknowledged EC sub-operation writes on shard 2 (k=2, m=1) in both IPv4 modes. A Go primary activated Tentacle or Umbrella replicas on fresh size-2 and k=2, m=1 PGs over secure IPv4. Stock librados completed one 8 KiB write per PG after replica commits. An offline BlueStore copy supplied the replicated bytes. EC sub-operation reads from stock data and parity shards reconstructed the stripe. Loss of a replica before a further read reply left its send uncertain. This covers fixture-owned transactions and empty initial logs only. Recovery and backfill exercised peering with a nonempty log on the stock primary. On split secure/aes256k IPv6 a stock primary sent a PG query and acknowledged the notification on the cluster network. Queued traffic across daemon replacement, peering with a nonempty log on the Go side and IPv6 replication remain unverified. Nested ECSubRead 2/1 is refused |
+| MGR service registration | Opt-in `client/mgrservice.Service` lifecycle | Registration ends with its session. Reopen explicitly |
+| Daemon logs and configuration | OSD, MDS and MGR MON sessions send bounded log batches and deliver acknowledgements and full configuration snapshots in order | Consumers own sequencing, retransmission and configuration policy |
+| MGR daemon MON channel | `daemon/mgr.Daemon` and session-bound beacons, reports, subscriptions, ordered messages, commands and version queries via `daemon/mgr.MonitorSession` | Renew subscriptions on each new handle |
+| MGR to OSD | `daemon/mgr.Daemon.OpenOSD` and OSDSession Command and PGCommand | Commands only. No object operations |
+| MGR acceptor | `daemon/mgr.Daemon.Listen`, `daemon/presence`, `messenger.Accept` and `internal/cephx.ServiceVerifier` | Treat MON ranks and MDS numeric names as unbound claims |
+| MON daemon role | `daemon/mon.Endpoint`, typed MGR sends and proxied commands on `daemon/mon.MgrSession`, lossless sessions in `messenger`, authorizers and AUTH_MODE_MON in `internal/cephx`, messages in `internal/proto/mon` | Consumer owns consensus, secrets and service decisions |
+| MDS daemon MON/MGR control | `daemon/mds.Daemon`, session-bound MON reports, rank identity and MGR session | Consumer owns rank transitions and beacon contents |
+| MDS daemon object traffic | `daemon/mds.Daemon.OpenOSD`, bounded v6 operations in `internal/proto/osd` | Consumer supplies journal bytes and placement |
+| MDS daemon peer and client sessions | `daemon/mds.Daemon.Serve`, lossless sessions in `messenger`, peer and server codecs in `internal/proto/mds` | Consumer owns migration, locks, leases and capabilities |
+| MGR daemon messages | `daemon/mgr.Daemon.DialManager`, `daemon/presence` and `internal/proto/mgr` | Consumer supplies reports, configuration and command replies |
+| OSD daemon control and heartbeat | `daemon/osd.Daemon`, MGR session, heartbeat channels, public listener and cluster messenger | Consumer schedules heartbeats and decides failure |
+| OSD daemon client operation traffic | `daemon/osd.PeerListener` and accepting codecs in `internal/proto/osd` and `internal/proto/maps` | Consumer checks placement, permissions and executes requests |
+| OSD daemon outgoing object operations | `daemon/osd.ObjectSession` and the shared daemon object session | Explicit targets and bounded operation vectors |
+| OSD daemon recovery and backfill | `daemon/osd.ClusterPeer` and `ceph/osd` | Consumer persists data and tracks partial transfers |
+| OSD daemon scrub messages | `daemon/osd.ClusterPeer` and `ceph/osd` | Consumer schedules scrubs, builds maps and decides repair |
+| OSD daemon peering and replication messages | `daemon/osd.Daemon.Cluster`, lossless sessions in `messenger`, codecs in `internal/proto/osd` | Consumer owns PG state and durable commits |
 | MON subscriptions | `client/control` streams and map reads, map watches in `client/osd` and `client/mds` | No authorization ACK, complete event history or autonomous map application |
 | OSD operations | `internal/proto/osd` package doc and request and profile contracts in `client/osd` | Explicit target, profile, version and feature requirements. No automatic placement or universal durability claim |
 | MDS/CephFS transport | `internal/proto/mds` and sessions in `client/mds` | Consumer-owned state, selected recovery profiles and incomplete high-level filesystem semantics |
-| Compression | [compression contract](internal/transport/compression.go) | CRC front and back heartbeats verified Snappy and Zstd in both directions with either OSD dialing. Stock OSDs acknowledged compressed OSDMaps sent by Go on Go-initiated CRC cluster connections with each codec. Selected CLIENT offers to MON and OSD are declined. Secure compression and zlib remain deferred |
+| Compression | CRC Snappy and Zstd on opted-in OSD links | No secure compression or zlib |
 | Native development tools | `integration/fixture`, `tools`, native-vector provenance | Product interoperability, fixture capability and higher-level consumer behaviour are separate results |
 
 A later passing retry does not explain an earlier failure. Long-duration failures
@@ -880,14 +854,8 @@ Stock daemons enable compression only for OSD peers
 
 Daemon roles default to no offer. The OSD role can offer and accept methods
 for OSD peers on CRC connections. Each transport negotiates afresh, including
-on lossless resume. With Tentacle's default settings, front and back
-heartbeats stayed uncompressed. With `ms_osd_compress_mode=force` and
-`ms_osd_compression_algorithm` set separately to `snappy` and `zstd`,
-both initiators negotiated the configured method and exchanged compressed
-pings and replies above 1 KiB on both channels. On Go-initiated cluster
-connections the stock OSD acknowledged a compressed full map for each
-method. This verifies transport receipt only. Public sessions between OSDs
-lack live compression evidence.
+on lossless resume. A transport ACK for a compressed map does not
+establish that the receiver applied it.
 
 The pinned `src/msg/compressor_registry.cc` gates secure compression on
 `ms_compress_secure`. Keep it disabled here because compressed lengths can
@@ -958,9 +926,6 @@ the map associates the GID with the address. SERVER_IDENT carries the
 unranked name (-1). It cannot confirm the GID or map freshness. Each
 command uses a fresh transport without metadata OPEN or replay.
 Standby-replay and name or wildcard selection are outside this path.
-A stock Tentacle 20.2.4 standby on the secure IPv4 aes256k container
-profile returned the same version code, status and bytes as libcephfs.
-Identity mismatch, cancellation and lost replies have synthetic coverage.
 Full map recovery follows the highest accepted epoch without promising
 every intervening map.
 

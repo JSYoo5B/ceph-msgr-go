@@ -88,6 +88,11 @@ func TestCephOSDNameIntegration(t *testing.T) {
   from the Ceph source.
 - `//scenario:covers <Path>` names a path of the environment scope table in
   [SPEC.md](../../SPEC.md) that the test gives native evidence for.
+  Count a daemon path when the test checks an exchange or independently
+  observes its result, such as a quorum change or a heartbeat failure report.
+  Waiting for peering before a client read does not establish that path.
+  Use `//spec:reference` for stock-only observations and `//spec:live` for
+  interoperability with Go. See [the evidence index](../../SPEC.md#implementation-and-evidence).
   `//native:no-path` marks a control of the fixture that establishes none.
 
 Name the file after what the test is about, because the start of the name becomes

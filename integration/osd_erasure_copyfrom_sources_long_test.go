@@ -261,7 +261,7 @@ func copyErasureLostShard(dst, src osdFixtureOracle) (int32, int, error) {
 // primary is lost with the copy's final transaction not applied
 // (copyErasureHeldCommitLoss below).
 //
-// The k=3,m=1 and k=4,m=2 destinations follow. Not verified: a source
+// The k=3,m=1 and k=4,m=2 destinations follow. Not verified: a replicated source
 // primary lost between chunks onto an erasure-coded destination.
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets

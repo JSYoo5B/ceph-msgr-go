@@ -164,7 +164,7 @@ type EndpointOptions struct {
 	// bound refuses a message only behind others: one MaxFrameSize admitted
 	// is always queued when nothing is undelivered.
 	HandshakeTimeout time.Duration // 10 s
-	MaxHandshakes    int           // 16
+	MaxHandshakes    int           // 1..1024, default 16
 	// MaxPeers bounds endpoint-wide slots, including setup reservations
 	// (1..65536, default 256). Each accepted non-MON session (CLIENT, OSD, MDS
 	// or MGR) takes one slot. MON connections share one slot per
@@ -173,9 +173,9 @@ type EndpointOptions struct {
 	// ends one link and Endpoint.Close ends all of them.
 	MaxPeers            int
 	MaxPendingPeers     int // 1..MaxPeers, default min(16, MaxPeers).
-	MaxBufferedMessages int // 64
+	MaxBufferedMessages int // 1..4096, default 64
 	MaxBufferedBytes    int // 1 KiB to 1 GiB, default MaxFrameSize.
-	MaxQueuedMessages   int // 1024, per MON peer; also the sends in progress per client or MGR session
+	MaxQueuedMessages   int // 1..65536, default 1024, per MON peer; also the sends in progress per client or MGR session
 	// MaxQueuedBytes bounds outbound frame bytes per MON peer, including
 	// reservations and unacknowledged sends. Zero disables this extra limit.
 	MaxQueuedBytes    uint64

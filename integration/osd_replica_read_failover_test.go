@@ -26,7 +26,6 @@ import (
 // interval's peering.
 //
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")

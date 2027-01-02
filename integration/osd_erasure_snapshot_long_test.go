@@ -48,7 +48,6 @@ func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK2M2SnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK2M2, true, "isa")
 }
@@ -67,7 +66,6 @@ func TestCephOSDErasureOptimizedK2M2SnapshotAndDegradedWriteIntegration(t *testi
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK3M1SnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK3M1, true, "isa")
 }
@@ -79,7 +77,6 @@ func TestCephOSDErasureOptimizedK3M1SnapshotAndDegradedWriteIntegration(t *testi
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDErasureOptimizedK4M2SnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK4M2, true, "isa")
 }

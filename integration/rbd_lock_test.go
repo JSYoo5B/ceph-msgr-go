@@ -1131,7 +1131,7 @@ func waitRBDLockState(ctx context.Context, path, phase string, finished <-chan s
 // rbd.object_map_update] (librbd/object_map/UpdateRequest.cc), sent as such.
 // Not covered: forced RequestLock or lock_break of a live owner,
 // duplicate-owner or error responses, more than two contenders, shared locks,
-// object maps with snapshots, and watch pings.
+// and object maps with snapshots.
 //
 // Everything RBD-specific below is test-only consumer logic: the watch-notify
 // payloads, the lock-owner rules, the lock and object-map class encodings,

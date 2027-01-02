@@ -308,7 +308,7 @@ func heartbeatControl(t *testing.T, ctx context.Context, action string, target i
 // The fixture's CRUSH map has no host buckets, so each reporting OSD counts
 // as its own subtree (OSDMonitor::check_failure falls back to the OSD). Not
 // established: a daemon that keeps running under packet loss, the heartbeat
-// messages themselves (the product has no OSD role), and other topologies.
+// messages themselves, and other topologies.
 //
 //ceph:cluster key_type=aes connection_mode=crc runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-heartbeat
 //ceph:cluster ip_family=6 osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-heartbeat

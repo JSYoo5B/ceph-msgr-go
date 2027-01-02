@@ -23,6 +23,7 @@ import (
 // release and a new clean scrub stamp on the stock primary in the same
 // acting set. No object checksums, preemption or repair are exercised.
 //
+//spec:live OSD daemon scrub messages
 //mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=osd-role-peering
 //ceph:cluster osd=1 capabilities=osd-role-peering
 //ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering

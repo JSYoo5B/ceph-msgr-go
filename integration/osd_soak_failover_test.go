@@ -78,7 +78,6 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 //
 //ceph:cluster osd=1 osd_store=bluestore osd_replicas=3 osd_soak=60m manual=1
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	value := nativeProfile().OSDSoak
 	if value == "" {
