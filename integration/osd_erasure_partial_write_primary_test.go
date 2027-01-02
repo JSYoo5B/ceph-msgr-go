@@ -19,7 +19,7 @@ import (
 // What the shards of an optimized erasure-coded PG hold after the OSD of its
 // primary left the PG and returned, following a partial write that left the
 // nonprimary data shard out, with one write while the primary was away. The
-// pinned source (Ceph v20.2.4) makes the sequence deterministic:
+// source (Ceph v20.2.4) makes the sequence deterministic:
 //
 //   - A shard listed in the pool's nonprimary_shards cannot lead. When the
 //     map names its OSD first, that OSD asks for a pg_temp of the acting set

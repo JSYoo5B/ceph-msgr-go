@@ -10,7 +10,7 @@ import (
 // rbdConnectBoundCheck parses one embedded worker and prints one line per
 // rados.Rados handle: the client_mount_timeout its conf resolves to, or
 // "missing". Any connect() argument is reported as "connect-args": the
-// pinned binding ignores Rados.connect(timeout=...) (Ceph v20.2.4
+// binding ignores Rados.connect(timeout=...) (Ceph v20.2.4
 // src/pybind/rados/rados.pyx), so only client_mount_timeout bounds
 // rados_connect (src/librados/RadosClient.cc).
 const rbdConnectBoundCheck = `

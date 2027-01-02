@@ -191,7 +191,7 @@ type PeerListenerState struct {
 // Every inbound message is delivered in order with its type, version,
 // compat version, transaction ID and owned copies of its segments, bounded by MaxInboundBytes as on the
 // MON session, and the library sends nothing on its own: no reply, no map
-// share, no ack. Part 4 also decodes the client operation traffic.
+// share, no ack. The listener also decodes the client operation traffic.
 type PeerListener struct {
 	server  *daemoncore.Stateless[*PeerSession]
 	options PeerListenerOptions

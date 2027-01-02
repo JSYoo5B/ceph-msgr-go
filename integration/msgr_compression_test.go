@@ -26,10 +26,9 @@ import (
 // payload, key, address or message. This CLIENT profile does not exercise
 // compressed frames. The OSD role checks them separately.
 //
-// The refusal is what the pinned source prescribes: the daemon takes its
-// compression policy from the connecting peer's entity type and has none for
-// a client, also toward an OSD (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
-// and ceph/ceph/blob/v20.2.4/src/msg/compressor_registry.cc). A daemon that
+// The daemon looks up compression by peer type. See Ceph v20.2.6
+// src/msg/async/ProtocolV2.cc handle_compression_request and
+// src/msg/compressor_registry.cc get_mode. A daemon that
 // enables compression toward a client, secure-mode compression and zlib are
 // not covered. The reader decodes only the negotiation payloads and message
 // type fields; the command is attributed to a connection by its message type

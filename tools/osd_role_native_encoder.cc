@@ -5,8 +5,7 @@
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
 //
-// Vectors for the OSD role's MON and heartbeat sessions (internal/osdrole
-// part 1):
+// Vectors for the OSD role's MON and heartbeat sessions:
 // - OSD to MON, encoded with the Go OSD-role MON session mask: MOSDBoot,
 //   MOSDAlive, MOSDFailure (failed and alive), MOSDMarkMeDown (with ack, and
 //   down and dead), MOSDMarkMeDead, MOSDFull, MOSDBeacon, MOSDPGTemp,
@@ -68,7 +67,7 @@
 namespace {
 CephContext* context = nullptr;
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
-// Go session.OSDMonFeatures: the OSD-role MON session mask.
+// Go policy.OSDMonFeatures: the OSD-role MON session mask.
 const uint64_t mon_features = native_policy::OSDMonFeatures;
 const uint64_t all_features = CEPH_FEATURES_ALL;
 

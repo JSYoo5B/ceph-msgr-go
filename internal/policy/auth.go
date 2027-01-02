@@ -18,7 +18,7 @@ type MonAuth struct{ Client *cephx.Client }
 
 // entityType is this identity's HELLO entity type: CLIENT (8) for client.*
 // and MGR (0x10) for a MGR daemon identity, which a MON then treats as that
-// daemon's session (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc HELLO).
+// daemon's session (v20.2.6 src/msg/async/ProtocolV2.cc handle_hello).
 func (a MonAuth) entityType() uint8 {
 	if a.Client == nil {
 		return uint8(ceph.EntityTypeClient)

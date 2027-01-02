@@ -26,8 +26,9 @@ import (
 // It starts with Reef: the maps are compared with those that ceph-dencoder
 // encodes, and the image of Quincy 17.2.8 does not have it.
 //
+//spec:live OSD operations
 //ceph:cluster osd=1 osd_store=bluestore run=^TestCeph(MonOSDMaps|OSDMapDelivery)Integration$ since=18
-//scenario:covers Daemon-to-daemon
+//scenario:covers CLIENT to OSD
 func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 	testcluster.NeedsCeph(t, 18) // the image of Quincy 17.2.8 has no ceph-dencoder, which encodes the native maps
 	c, ctx, oracle, data := osdFixture(t)

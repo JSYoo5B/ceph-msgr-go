@@ -56,7 +56,7 @@ func ExampleRequestCall_WaitSafe() {
 		fmt.Println("reconcile the outcome before another submission")
 	case errors.As(err, &forwarded):
 		fmt.Println("decide whether to resubmit to rank", forwarded.DestinationMDS)
-	case errors.Is(err, context.DeadlineExceeded):
+	case err == context.DeadlineExceeded:
 		// Only the short wait ended. Keep the original transaction.
 		reply, err = call.WaitSafe(ctx)
 		if err != nil {

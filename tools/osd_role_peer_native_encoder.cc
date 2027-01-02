@@ -1,12 +1,11 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.4 headers
-// and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Use the selected Ceph headers and ceph-common. Retained Tentacle
+// vectors used v20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Every message vector is produced by a fresh native message
 // through the canonical Message::encode and decoded again by a different
 // fresh native object whose fields are checked before the vector is written.
 //
-// Vectors for the OSD role's public session (internal/osdrole, client
-// operation traffic at an accepting OSD), encoded for the Go public-session
+// Vectors for the OSD role's public session, encoded for the Go public-session
 // mask or, for the older forms, for a mask without their selecting bit:
 // - client to OSD: MOSDOp 9/3 (replicated, three operations with input and
 //   output, snap context and mtime), 9/3 to an erasure-coded shard with an
@@ -40,7 +39,7 @@
 namespace {
 CephContext* context = nullptr;
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
-// Go session.OSDPublicFeatures: the OSD-role public session mask.
+// Go policy.OSDPublicFeatures: the OSD-role public session mask.
 const uint64_t public_features = native_policy::OSDPublicFeatures;
 const uint64_t all_features = CEPH_FEATURES_ALL;
 

@@ -17,7 +17,7 @@ import (
 )
 
 // A write while a shard of an optimized erasure-coded PG is an async
-// recovery target or a backfill target. The pinned source (Ceph v20.2.4)
+// recovery target or a backfill target. The source (Ceph v20.2.4)
 // gives the native behaviour:
 //
 //   - Choosing the acting set, the primary backfills an up shard whose

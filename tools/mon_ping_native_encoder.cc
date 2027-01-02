@@ -1,4 +1,4 @@
-// Development-only native MPing producer/decoder, Ceph v20.2.4 commit
+// Native MPing producer and decoder. Retained vectors used Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1 headers/library).
 // No native implementation copied. Native MPing, Ceph string encode/decode,
 // Message::encode and MessageFrame APIs are invoked unchanged.

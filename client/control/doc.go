@@ -55,6 +55,6 @@
 // traffic unencrypted. If the peer advertises compression in CRC mode,
 // the client offers snappy and zstd and honors the peer's selection.
 // The frame limit bounds decompression before allocation. There is no
-// secure-mode compression or zlib codec. The pinned daemons declined
-// compression in client tests. The reference daemon selects it only for OSD peers.
+// secure-mode compression or zlib codec. Stock daemons select
+// compression only for OSD peers and decline the CLIENT offer.
 package control

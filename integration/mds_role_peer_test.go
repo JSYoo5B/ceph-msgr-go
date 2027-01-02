@@ -697,8 +697,7 @@ func (r *mdsRoleRank) close() {
 // TestCephMDSRolePeerIntegration runs a Go MDS daemon
 // (mds.Dial and mds.Daemon.Serve) as rank 1 of the owned filesystem of
 // mgr-peer-mds beside its stock MDS at rank 0, the test being the consumer
-// above the library, and drives the stock inter-rank exchanges against it
-// (daemon/mds part 2, "Finite fixtures" and "Restart oracle").
+// above the library, and drives the stock inter-rank exchanges against it.
 //
 // Rank 1: after `fs set max_mds 2` the MON gives the Go standby rank 1 in
 // up:creating; the consumer sets the messenger name to the rank and beacons
@@ -762,7 +761,7 @@ func (r *mdsRoleRank) close() {
 // imported capability, which the pinned handlers accept
 // (MDCache::handle_cache_rejoin_ack, Migrator::handle_export_ack).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mds/Migrator.cc (export_dir,
+// Sources at v20.2.4: src/mds/Migrator.cc (export_dir,
 // dispatch_export_dir, handle_export_discover_ack, export_frozen,
 // handle_export_prep_ack, export_go_synced, handle_export_ack,
 // export_logged_finish, export_finish, export_try_cancel),

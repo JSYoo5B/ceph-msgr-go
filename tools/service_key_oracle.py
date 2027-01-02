@@ -3,7 +3,7 @@
 
 This observes local MonMap epochs and fresh native MGR commands. It cannot
 identify the Go client's ticket generation. No key or opaque ticket is read.
-Shapes follow pinned Ceph 20.2.4 mon_status, MgrMap and VersionHook output:
+Shapes follow Ceph 20.2.4 mon_status, MgrMap and VersionHook output:
 7f793731f1b39eb4f465e960113d2363c311b964, src/mon/Monitor.cc,
 src/mgr/MgrMap.cc and src/common/admin_socket.cc (LGPL-2.1).
 This bounded metadata validator is independently written test-only code.

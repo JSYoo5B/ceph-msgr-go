@@ -82,7 +82,7 @@ func compareFullMap(t *testing.T, m mds.FSMapUpdate, w fullMapDump) {
 // so the fixture cannot keep the standby of one filesystem from the other and
 // refuses to create a second one.
 //
-//spec:live MDS/CephFS transport
+//spec:live MON subscriptions
 //ceph:cluster osd=1 capabilities=full-fsmap since=18
 //scenario:covers CLIENT to MON/MGR
 func TestCephFullFSMapIntegration(t *testing.T) {

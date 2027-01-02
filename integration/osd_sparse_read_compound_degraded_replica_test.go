@@ -35,7 +35,7 @@ import (
 // until it is served, and each subject bounce below is bracketed by the
 // companion served by the same replica. The
 // replica then answers both compounds of the subject with -EAGAIN before any
-// operation runs: the pinned do_op (PrimaryLogPG.cc at v20.2.4) replies
+// operation runs: do_op (PrimaryLogPG.cc at v20.2.4) replies
 // -EAGAIN to a replica read of an unreadable head before
 // find_object_context, so a read snap does not exempt the clone. Each is a
 // known server code with untouched per-op results and no output, the reply

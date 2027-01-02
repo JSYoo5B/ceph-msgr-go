@@ -21,7 +21,6 @@ import (
 // simulates daemon termination, not host or device power loss.
 //
 //scenario:covers CLIENT to OSD
-//scenario:covers Daemon-to-daemon
 func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("forced daemon termination persistence requires the sparse-file BlueStore fixture")

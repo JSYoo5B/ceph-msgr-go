@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed native-only SET_CHUNK manifest checkpoint; never a product dependency.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados.
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados.
 SET_CHUNK exists only in the public C++ API (ObjectReadOperation::set_chunk).
 As in the cache-tier operation checkpoint, this oracle resolves the exported
 librados.so.2 C++ entry points from the fixture library's own dynamic symbol

@@ -77,7 +77,7 @@ type Options struct {
 	// SERVER_OCTOPUS, so use MonTellTo for daemon-local commands instead
 	// of relying on legacy forwarding of a MonCommand.
 	EnableFullOSDMapEncoding bool
-	// EnableMDSMaps opts MON sessions into the current Tentacle MDSENC map
+	// EnableMDSMaps opts MON sessions into the MDSENC map
 	// encoding before Dial. It permits explicit raw filesystem/MDS map watches;
 	// it requests no MDS service ticket and enables no MDS daemon or CephFS API.
 	EnableMDSMaps bool

@@ -19,7 +19,7 @@ var (
 )
 
 // A private receipt proves an initial successful WATCH, not current liveness.
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964:
+// Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964:
 // Objecter.cc:_send_linger increments register_gen for RECONNECT; PrimaryLogPG
 // looks up (cookie, authenticated entity), returning ENOTCONN without WATCH
 // fallback. Watch.cc:connect may redeliver in-progress notifications. No native

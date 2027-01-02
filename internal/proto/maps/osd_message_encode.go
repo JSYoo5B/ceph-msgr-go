@@ -8,8 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// EncodeOSDMessage writes MOSDMap 4/3 for an accepting OSD role
-// (daemon/osd, "Client operation traffic at an accepting OSD"): the
+// EncodeOSDMessage writes MOSDMap 4/3 for an accepting OSD role. It writes the
 // FSID, the incremental and full maps in ascending epoch order, the
 // cluster_osdmap_trim_lower_bound (OldestMap) and newest_map bounds, and
 // the always-empty gap_removed_snaps map. Each blob is the consumer's
@@ -21,7 +20,7 @@ import (
 // it writes the older 1/1 or 2/2 forms. Re-encoding is the consumer's
 // (it encodes its maps for the session's negotiated features, which the
 // role reports), and the older forms are refused by the caller.
-// Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
+// Layout source: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h; no LGPL-2.1 source is copied.
 func EncodeOSDMessage(m cephmaps.OSDMessage, limit uint32) (message.Message, error) {
 	limit = codec.Limit(limit)

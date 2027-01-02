@@ -16,7 +16,7 @@ import (
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 into an optimized erasure-coded
-// destination from a replicated source. The pinned source (Ceph v20.2.4)
+// destination from a replicated source. The source (Ceph v20.2.4)
 // admits the copy and gives the cells their meaning:
 //
 //   - src/osd/PrimaryLogPG.cc:8106-8197 (do_osd_ops COPY_FROM/COPY_FROM2)

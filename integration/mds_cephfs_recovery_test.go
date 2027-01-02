@@ -770,7 +770,7 @@ func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request
 // TestCephMDSCephFSRecoveryIntegration accepts journal flush, fencing through
 // the client's one shared address nonce, and CephFS reconnect with request
 // resubmission after a restart of the owned rank-0 MDS daemon, against live
-// Tentacle daemons with native oracles. An eviction must blocklist exactly
+// fixture daemons with native oracles. An eviction must blocklist exactly
 // <ip>:0/<AddressNonce> and fail the fenced client's OSD read with -108, while
 // a reader with another nonce on the same IP still reads. After the restart
 // the session ends Lost through RESET; ReconnectSession resubmits an
@@ -786,6 +786,7 @@ func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request
 // Not exercised: reconnect denial or a missed window, standby or multiple
 // ranks, non-root realms, waiting locks and crash durability.
 //
+//spec:live MDS/CephFS transport
 //scenario:covers Messenger/CephX
 //scenario:covers CLIENT to MDS/CephFS
 func TestCephMDSCephFSRecoveryIntegration(t *testing.T) {

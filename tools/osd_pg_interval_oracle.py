@@ -6,7 +6,7 @@ mode ``pginterval``) sends one ``pg repeer`` command for the PG of an owned
 object and then reads the native placement and the primary's own ``pg query``
 until this module judges the PG settled in a newer interval, or a bounded
 number of observations is used up. This module copies no Ceph code; it reads
-the JSON shape that the pinned Ceph 20.2.4 source
+the JSON shape that the Ceph 20.2.4 source
 (7f793731f1b39eb4f465e960113d2363c311b964) emits:
 
 - src/mon/OSDMonitor.cc:12551-12588 (``pg repeer``) stores a pg_temp of the

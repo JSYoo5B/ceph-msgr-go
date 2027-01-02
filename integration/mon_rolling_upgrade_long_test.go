@@ -78,11 +78,21 @@ func rollingWrite(t *testing.T, ctx context.Context, c *control.Client, name str
 
 // TestCephRollingUpgradeIntegration keeps one client and both MON streams
 // through a rolling upgrade. Service registration and CephFS reconnect are
-// explicit application actions on that same client.
+// explicit application actions on that same client. Check the global ID,
+// MON tell, log and configuration updates, service reports and rank renewal.
+// Compare acknowledged writes through librados on one retained BlueStore
+// OSD. No inode operation is checked against a native readback.
 //
+//spec:live MON subscriptions
+//spec:live MON/MGR commands
+//spec:live MGR service registration
+//spec:live MDS/CephFS transport
+//spec:live OSD operations
 //mixed:cluster ceph=19.2.8 upgrade_ceph=21.2.2 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1
 //mixed:cluster ceph=17.2.8 upgrade_ceph=19.2.8 osd=1 osd_store=bluestore osd_profile=replicated-pg-reply-v8 manual=1
 //scenario:covers CLIENT to MON/MGR
+//scenario:covers CLIENT to OSD
+//scenario:covers CLIENT to MDS/CephFS
 func TestCephRollingUpgradeIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_ROLLING_TO") == "" {
 		t.Skip("requires a retained rolling upgrade fixture")

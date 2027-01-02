@@ -1,5 +1,5 @@
-// Development-only wrapper around unchanged Ceph Tentacle v20.2.4 headers
-// and ceph-common, commit 7f793731f1b39eb4f465e960113d2363c311b964.
+// Use the selected Ceph headers and ceph-common. Retained Tentacle
+// vectors used v20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964.
 // LGPL-2.1 native implementation is invoked, not copied. No Go wire bytes
 // are inputs. Each producer is fresh; each decoder is a different object.
 #include "native_bytes.h"

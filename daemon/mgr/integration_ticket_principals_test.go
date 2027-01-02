@@ -237,7 +237,7 @@ func stockPresent(ctx context.Context, admin *control.Client, d nativeManagerDum
 // secret ID and sets that differ during a refresh. Not covered: arm64 and
 // the stock MGR's own view (only the client's verified authorizer reply).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc
+// Sources at v20.2.4: src/auth/cephx/CephxKeyServer.cc
 // (get_rotating_encrypted selects the rotating set by entity type;
 // get_service_secret and _rotate_secret), ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc
 // (cephx_decode_ticket and cephx_verify_authorizer),

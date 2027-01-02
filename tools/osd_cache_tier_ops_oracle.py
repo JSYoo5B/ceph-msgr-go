@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed native-only cache-tier operation checkpoint; never a product dependency.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados.
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados.
 CACHE_FLUSH, CACHE_TRY_FLUSH and CACHE_EVICT exist only in the public C++ API
 (ObjectReadOperation), as do ObjectWriteOperation::cache_pin/cache_unpin and
 ObjectReadOperation::is_dirty. The trusted native runner has no Ceph SDK or

@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The reply states below come from the pinned v20.2.4 PrimaryLogPG.cc:
+// The reply states below come from the v20.2.4 PrimaryLogPG.cc:
 // local execution, a full-pool refusal after execution, a write reply over
 // osd_max_write_op_reply_len, and a proxied or duplicate reply whose operation
 // unions still hold the request.

@@ -266,8 +266,8 @@ func TestManagerPreparationParentCancellationAndChildDeadlineBoundObservations(t
 	}
 }
 
-// CI job 116165091788: MON b/c refused mgr.b's other client 15059 while the
-// registered beacon client 5280 stayed in MgrMap. That is not a stale slot.
+// A MON refusal for another client of the same manager does not make the
+// slot stale while its registered beacon client remains in MgrMap.
 func TestManagerPreparationRetainsRegisteredSlotWhenMONsRefusedAnotherClient(t *testing.T) {
 	f := fakeManagerPreparation{frames: []managerPreparationFrame{
 		{managerMap(44, 100, 200), map[string]string{"b": "native-refusal"}, map[string][]uint64{"b": {300, 301}}},

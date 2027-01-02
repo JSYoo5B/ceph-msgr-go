@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Closed native observer and twin for the Go manifest tier-operation test.
 
-Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados;
+Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1 librados;
 never a product dependency. The Go test sends its own TIER_PROMOTE,
 TIER_FLUSH and TIER_EVICT requests. For each of them this oracle issues the
 same operation once on a separate native twin object, through the public C++

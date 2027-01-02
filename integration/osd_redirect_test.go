@@ -24,7 +24,7 @@ import (
 // SETXATTR, DELETE and OMAP SETVALS sent to the redirected object are proxied
 // to the target with ONDISK, observed natively on the target. Known refusals:
 // redirect of an absent object -2, of an object to itself -22, UNSET_MANIFEST
-// on a plain object -95; a target without OSDSetRedirect or the reverse is
+// on a plain object -95; a target without osd.SetRedirect or the reverse is
 // refused before submission.
 //
 // Direct reads provide the expected bytes for proxied xattrs, sparse reads,

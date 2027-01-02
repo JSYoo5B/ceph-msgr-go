@@ -30,6 +30,8 @@ import (
 // epoch.
 //
 //scenario:covers Daemon-to-daemon
+//scenario:covers CLIENT to OSD
+//scenario:covers CLIENT to MON/MGR
 func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	fixture, request := osdFixture, osdObjectRequest
 	if isReplicatedPGFixtureProfile() {

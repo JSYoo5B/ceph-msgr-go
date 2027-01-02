@@ -12,9 +12,12 @@ import (
 )
 
 // Service-side verification of an incoming CephX service authorizer, the
-// accepting half of Authorizer (ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc
+// accepting half of Authorizer (v20.2.4 src/auth/cephx/CephxProtocol.cc
 // cephx_verify_authorizer, CephxAuthorizeHandler.cc and MonClient.cc
 // handle_auth_request, which a daemon's messenger uses as its auth server).
+//
+// The v20.2.4 exchange and retained vectors do not establish parity with
+// the additional ticket checks in v20.2.6 cephx_verify_authorizer.
 //
 // An authorizer is: version byte 1 (AUTH_MODE_AUTHORIZER), the presented
 // global ID, the service ID, a CephXTicketBlob (version 1, secret ID, the

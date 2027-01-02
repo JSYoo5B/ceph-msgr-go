@@ -29,7 +29,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // gateway's watch reconnect and its Messenger reconnections are attributed
 // to the gateway's own client identities.
 //
-// Pinned v20.2.4 behaviour it relies on (ceph/ceph/blob/v20.2.4/src/...):
+// Ceph v20.2.4 behaviour under src/:
 // osd_fast_shutdown_notify_mon makes a stopping OSD tell the MON;
 // rados_osd_op_timeout defaults to 0, so gateway requests wait for the OSD;
 // ceph_osd.cc takes a new random Messenger nonce; Objecter::_send_linger

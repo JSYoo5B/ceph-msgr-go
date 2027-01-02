@@ -12,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently implemented from pinned Ceph v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964),
+// Independently implemented from Ceph v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964),
 // include/rados.h, messages/MOSDOp.h, common/hobject.{h,cc}, osdc/Objecter.h
 // and osd/PrimaryLogPG.cc:1261-1445. LGPL-2.1; no implementation copied.
 

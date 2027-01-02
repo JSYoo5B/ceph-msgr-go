@@ -612,7 +612,7 @@ type osdClientResult struct {
 //
 // Placement. The test creates osd.<id> (`osd new`, a key with the stock OSD
 // caps), binds public, cluster and heartbeat listeners on the host address
-// the fixture reaches and boots it as the part-1 test does (heartbeat
+// the fixture reaches and boots it as in the control test (heartbeat
 // pings from osd.0 are answered). It adds osd.<id> under a CRUSH root of
 // its own, a replicated rule on that root with OSD failure domain (the
 // fixture's CRUSH map has no host type), a pool on that rule
@@ -655,7 +655,7 @@ type osdClientResult struct {
 // peer (Tentacle peers negotiate SERVER_SQUID; MOSDOp 8 is native-vector
 // evidence in internal/proto/osd.TestServerRequestDecodesNative).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (ms_fast_dispatch,
+// Sources at v20.2.4: src/osd/OSD.cc (ms_fast_dispatch,
 // handle_command), ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc
 // (do_osd_ops, _copy_some, do_copy_get),
 // ceph/ceph/blob/v20.2.4/src/osd/Watch.cc,

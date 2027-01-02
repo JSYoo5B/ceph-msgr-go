@@ -1,7 +1,6 @@
 """Owned-pool oracle mode osdclient: stock librados against a Go OSD role.
 
-Test-only; never product code. It drives the pinned Ceph 20.2.4 (commit
-7f793731f1b39eb4f465e960113d2363c311b964) librados C API, on cluster handles
+Test-only; never product code. It drives the selected librados C API, on cluster handles
 of its own, against a pool whose only OSD is the Go OSD role of
 integration/osd_role_client_traffic_test.go, and reports what the native
 client observed. The test's consumer answers every operation; this mode

@@ -501,7 +501,7 @@ func fsidString(f [16]byte) string {
 // and the unsent or uncertain reply outcomes, including induced partial
 // writes (synthetic tests).
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,
+// Sources at v20.2.4: src/mgr/MgrClient.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
 // ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (collect_pg_stats),
 // ceph/ceph/blob/v20.2.4/src/messages/MPGStats.h,

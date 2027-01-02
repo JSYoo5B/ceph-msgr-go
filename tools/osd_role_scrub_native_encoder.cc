@@ -1,4 +1,4 @@
-// Development oracle using Ceph v20.2.4, commit
+// Development oracle for the selected SDK. Retained vectors used v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1.
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"

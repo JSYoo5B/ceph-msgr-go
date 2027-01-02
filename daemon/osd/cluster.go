@@ -41,14 +41,15 @@ type ClusterOptions struct {
 	// unparsable caps (OSD::ms_handle_fast_authentication); the caps grammar
 	// is the consumer's.
 	Authorize func(context.Context, ClusterIdentity) error
-	// MaxHandshakes (default 16) bounds concurrent accepted handshakes,
-	// MaxPeers (default 256) open peers, MaxPendingPeers (default
+	// Zero selects the default for each count.
+	// MaxHandshakes (1..1024, default 16) bounds concurrent accepted handshakes,
+	// MaxPeers (1..65536, default 256) open peers, MaxPendingPeers (1..MaxPeers, default
 	// min(16, MaxPeers)) accepted peers not yet returned by Accept.
 	// Outgoing dials count only toward MaxPeers.
 	MaxHandshakes, MaxPeers, MaxPendingPeers int
-	// MaxBufferedMessages (default 64) and MaxBufferedBytes bound
+	// MaxBufferedMessages (1..4096, default 64) and MaxBufferedBytes bound
 	// undelivered inbound messages per peer. MaxQueuedMessages
-	// (default 1024) bounds queued and unacknowledged messages per peer.
+	// (1..65536, default 1024) bounds queued and unacknowledged messages per peer.
 	// Each inbound message counts its segments plus 64 bytes.
 	// MaxBufferedBytes ranges from 1 KiB to 1 GiB and defaults to
 	// MaxFrameSize. It refuses a message only behind undelivered ones,

@@ -25,7 +25,7 @@ import (
 //	                mgr-handshake-log does (scanMgrHandshakes)
 //	debug-off       restore the window through its own Restore
 //
-// At debug_ms 5 the pinned ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+// At debug_ms 5 v20.2.4 src/msg/async/ProtocolV2.cc
 // logs every SESSION_RECONNECT handle_reconnect receives with its global and
 // connect sequences, and the branch that answers it: SESSION_RETRY ("stale
 // connect_seq"), SESSION_RETRY_GLOBAL ("stale global_seq" or "racing

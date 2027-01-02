@@ -30,7 +30,7 @@ import (
 // BlueStore OSDs, k=4,m=2 on six. The
 // client neither follows the map nor reconnects or resends on its own: in
 // each control the test, as the caller, reads the native placement and
-// decides what to send where. The pinned source (Ceph v20.2.4) gives the
+// decides what to send where. The source (Ceph v20.2.4) gives the
 // expected native behaviour:
 //
 //   - A watch is part of the object's state (object_info_t::watchers). A new

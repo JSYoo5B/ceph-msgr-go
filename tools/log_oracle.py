@@ -6,7 +6,7 @@ The schema comes from pinned LogEntry.dump, not this project's wire decoder.
 
 One librados handle sends the ``log`` append and then the ``log last`` read
 over its one MON session, so the MON that confirmed the append answers the
-read. Pinned Ceph v20.2.4 serves ``log last`` from whichever MON receives it
+read. Ceph v20.2.4 serves ``log last`` from whichever MON receives it
 (LogMonitor::preprocess_command, src/mon/LogMonitor.cc), and a client
 command carries version 0, so PaxosService::dispatch (src/mon/PaxosService.cc)
 does not hold it until that MON has applied a newer LogMonitor commit. A

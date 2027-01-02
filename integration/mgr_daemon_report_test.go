@@ -315,7 +315,7 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 // stale report from a GID that MON never assigned, and other key, mode or
 // address profiles.
 //
-// Pinned sources: ceph/ceph/blob/v20.2.4/src/mon/MgrStatMonitor.cc
+// Sources at v20.2.4: src/mon/MgrStatMonitor.cc
 // (preprocess_report, prepare_report, preprocess_statfs),
 // ceph/ceph/blob/v20.2.4/src/mon/PGMap.cc (get_statfs),
 // ceph/ceph/blob/v20.2.4/src/mon/HealthMonitor.cc,

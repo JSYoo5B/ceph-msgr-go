@@ -21,8 +21,10 @@ import (
 // TestCephOSDRoleScrubIntegration schedules a periodic shallow scrub on a
 // newly created empty PG. Require a reservation, a terminal map exchange,
 // release and a new clean scrub stamp on the stock primary in the same
-// acting set. No object checksums, preemption or repair are exercised.
+// acting set. The Go replica supplies the empty map. This does not exercise
+// deep scrub, preemption, reservation rejection, repair or a Go primary.
 //
+//spec:live OSD daemon scrub messages
 //mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 osd=1 capabilities=osd-role-peering
 //ceph:cluster osd=1 capabilities=osd-role-peering
 //ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=osd-role-peering
