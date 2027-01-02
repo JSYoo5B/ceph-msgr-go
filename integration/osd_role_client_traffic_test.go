@@ -612,7 +612,7 @@ type osdClientResult struct {
 //
 // Placement. The test creates osd.<id> (`osd new`, a key with the stock OSD
 // caps), binds public, cluster and heartbeat listeners on the host address
-// the fixture reaches and boots it as the part-1 test does (heartbeat
+// the fixture reaches and boots it as in the control test (heartbeat
 // pings from osd.0 are answered). It adds osd.<id> under a CRUSH root of
 // its own, a replicated rule on that root with OSD failure domain (the
 // fixture's CRUSH map has no host type), a pool on that rule

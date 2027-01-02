@@ -373,7 +373,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 	}
 }
 
-// A part-2 message the pinned encoder would not write is refused on
+// A message the pinned encoder would not write is refused on
 // receipt: not acknowledged, and the peer ends wrapping
 // message.ErrFrame. The sender's handle is uncertain.
 //

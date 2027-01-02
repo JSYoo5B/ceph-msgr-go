@@ -15,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Unit tests of the part-2 peering and replication codecs: round trips of
+// Unit tests of the peering and replication codecs: round trips of
 // every message with each optional field present and absent, refusal of the
 // header versions inside each compat range that no pinned encoder writes
 // (MOSDRepOp 1 and 2 among them), and refusal of malformed input.

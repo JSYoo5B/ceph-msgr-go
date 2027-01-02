@@ -133,7 +133,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 }
 
 // TestCephMDSRoleObjectTrafficIntegration runs the MDS role's object
-// traffic (part 3, mds.ObjectSession) against the stock OSD of the
+// traffic (mds.ObjectSession) against the stock OSD of the
 // one-OSD fixture, in a scratch namespace of the metadata pool of the owned
 // filesystem of mgr-peer-mds, as the daemon/mds contract's finite
 // fixture names.

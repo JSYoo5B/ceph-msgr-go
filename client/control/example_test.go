@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"time"
 
@@ -19,7 +18,8 @@ import (
 func ExampleClient_MonCommand() {
 	key, err := ceph.ParseKey(os.Getenv("CEPH_CLIENT_KEY"))
 	if err != nil {
-		log.Fatal(err)
+		fmt.Println(err)
+		return
 	}
 	setup, cancelSetup := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancelSetup()
@@ -29,7 +29,8 @@ func ExampleClient_MonCommand() {
 		Key:      key,
 	})
 	if err != nil {
-		log.Fatal(err)
+		fmt.Println(err)
+		return
 	}
 	defer func() { _ = client.Close() }()
 
@@ -48,7 +49,8 @@ func ExampleClient_MonCommand() {
 		defer cancelVerify()
 		pools, err := client.MonCommand(verify, ceph.Command{JSON: []byte(`{"prefix":"osd pool ls","format":"json"}`)})
 		if err != nil {
-			log.Fatal(err)
+			fmt.Println(err)
+			return
 		}
 		fmt.Printf("pools: %s\n", pools.Data)
 	case errors.As(err, &rejected):

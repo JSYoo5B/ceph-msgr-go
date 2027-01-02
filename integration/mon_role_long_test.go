@@ -233,7 +233,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	}
 }
 
-// TestCephMonRoleIntegration runs the part-1 MON-role primitives against
+// TestCephMonRoleIntegration runs the MON-role primitives against
 // the stock daemons of a disposable fixture, in the row's key type and
 // connection mode, with a Go mon.Endpoint whose listener is bound on this
 // test's host address.
@@ -256,7 +256,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // AUTH_MODE_MON (new global ID, ticket caps) and is published as a client
 // session; its first message is delivered in the session's generation.
 // The stock ceph-osd, ceph-mds and ceph-mgr programs, started against the
-// listener with no_mon_config, accept the part-3 service-session masks the
+// listener with no_mon_config, accept the service-session masks the
 // listener advertises and are served by the test's fake MON
 // (monServiceExchanges). It names the MGR active but holds metadata
 // commands open during initialization. The stock MGR log must show a full

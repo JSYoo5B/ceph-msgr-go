@@ -843,7 +843,7 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // verifies it with the rotating secrets the stock MON gave the Go daemon
 // and publishes the peer with its ticket identity after identification.
 // The cluster listener refuses the same connector, which lacks UID, at
-// identification. No stock peer opens these sessions in part 1.
+// identification. No stock peer opens these sessions in this test.
 //
 // Closing the daemon closes its listeners and sessions; the identity is
 // purged and must be gone from the native map with its key.
@@ -1154,8 +1154,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		go h.serve(ctx, l)
 	}
 
-	// Public listener and cluster messenger. Part 1 defines no traffic on
-	// them; the test admits only the OSD identities it creates and keeps
+	// Public listener and cluster messenger. The test admits only the OSD identities it creates and keeps
 	// every published session until the end.
 	var peerMu sync.Mutex
 	var peerSessions []*osd.PeerSession
