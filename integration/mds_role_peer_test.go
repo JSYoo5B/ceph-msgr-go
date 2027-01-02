@@ -747,9 +747,9 @@ func (r *mdsRoleRank) close() {
 // reaches up:active and its subtree map still gives both directories to
 // mds.1.
 //
-// Go restart: the Go daemon is closed and failed; a new instance with a
-// fresh nonce and a new GID boots, the MON gives it rank 1 in up:replay,
-// and the consumer walks it through resolve (its own MMDSResolve with the
+// The Go daemon closes and a new instance boots with a new GID. CRC
+// reuses the address and nonce. Secure uses a fresh pair. The MON assigns
+// rank 1 in up:replay. The consumer walks it through resolve (its own MMDSResolve with the
 // same claims, and rank 0's), reconnect, rejoin (rank 0, a survivor, sends
 // its strong rejoin, which the consumer acks, and acks the consumer's weak
 // rejoin) to up:active. Rank 0 reaches
@@ -776,6 +776,7 @@ func (r *mdsRoleRank) close() {
 //
 //spec:live MDS daemon peer and client sessions
 //ceph:cluster osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds
+//mixed:cluster ceph=21.2.2 peers_ceph=20.2.6 key_type=aes connection_mode=crc osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds
 //ceph:cluster key_type=aes connection_mode=crc osd=1 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
@@ -859,7 +860,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// start boots one Go MDS instance: a fresh nonce on a new port, the
+	// start boots one Go MDS instance with the requested listener, the
 	// daemon, its MDS messenger and both consumers.
 	serve := func(daemon *mds.Daemon, l *rankListener) (*mds.Messenger, error) {
 		return daemon.Serve(mds.MessengerOptions{Listener: l, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
@@ -871,11 +872,15 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			}})
 	}
 	var listener *rankListener
-	start := func(label string, claims []cephmds.SubtreeBounds) *mdsRoleRank {
+	start := func(label string, claims []cephmds.SubtreeBounds, reuse *ceph.Address) *mdsRoleRank {
 		localMu.Lock()
 		host := local
 		localMu.Unlock()
-		bound, err := net.Listen("tcp4", net.JoinHostPort(host.String(), "0"))
+		endpoint := net.JoinHostPort(host.String(), "0")
+		if reuse != nil {
+			endpoint = reuse.Endpoint.String()
+		}
+		bound, err := net.Listen("tcp4", endpoint)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -888,6 +893,9 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		// order so that the inbound connection wins a simultaneous dial.
 		if label == "go-1" {
 			addresses[0].Nonce = 0x7fffffff
+		}
+		if reuse != nil {
+			addresses[0].Nonce = reuse.Nonce
 		}
 		l := &rankListener{Listener: bound, ctx: ctx}
 		listener = l
@@ -926,7 +934,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		return &mdsRoleRank{daemon: daemon, messenger: messenger, rank: rank, peers: peers, addresses: addresses, stop: stop}
 	}
 
-	first := start("go-1", nil)
+	first := start("go-1", nil, nil)
 	defer first.close()
 	gid := first.daemon.Identity().GlobalID
 	awaitFSDump(t, ctx, controlDir, "mds-peer-standby", func(d nativeFSDump) bool {
@@ -1216,7 +1224,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		startEvent := len(peers.events)
 		peers.mu.Unlock()
 		updates := "0"
-		if testcluster.FixtureRelease(t).Number >= 21 {
+		if testcluster.ReleaseOf(t, "mds").Number >= 21 {
 			updates = "0+0" // client and subvolume metrics (MetricAggregator.cc)
 		}
 		var ping, beat bool
@@ -1256,13 +1264,20 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		}
 	}()
 	mdsPhase(t, "restart_go_rank", func() {
-		// Go restart with a fresh nonce: the instance is closed and failed.
+		// Recreate the entire role, including its MON connection.
 		first.close()
 		if r := mdsRole(t, ctx, controlDir, "mds-peer-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
 			t.Fatal("fail the Go MDS", r.Error)
 		}
-		second = start("go-2", claims)
+		var reuse *ceph.Address
+		if nativeProfile().ConnectionMode == "crc" {
+			reuse = &first.addresses[0]
+		}
+		second = start("go-2", claims, reuse)
 		gid2 := second.daemon.Identity().GlobalID
+		if gid2 == 0 || gid2 == gid {
+			t.Fatal("Go MDS did not acquire a new GID")
+		}
 		second.rank.until(t, ctx, "rank 1 in up:replay", func() bool {
 			rank, state, ok := second.rank.published()
 			return ok && rank == 1 && state == cephmds.StateReplay
@@ -1275,6 +1290,12 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		stock0, ok = second.rank.rankAddresses(0)
 		if !ok {
 			t.Fatal("rank 0 is not up in the new instance's map")
+		}
+		if reuse != nil {
+			published, up := second.rank.rankAddresses(1)
+			if !up || !slices.Equal(published, first.addresses) || !slices.Equal(second.addresses, first.addresses) {
+				t.Fatal("restarted Go rank changed its endpoint or nonce", published)
+			}
 		}
 		second.peers.send(ctx, stock0, "MMDSResolve", cephmds.PeerMessage{Resolve: second.peers.resolve()})
 		second.peers.until(t, ctx, "rank 0's MMDSResolve", func() bool {
