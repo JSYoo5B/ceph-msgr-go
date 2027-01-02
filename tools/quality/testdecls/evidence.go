@@ -96,12 +96,19 @@ func collectEvidence(path string, src []byte, areas map[string][]string) error {
 	}
 	for _, group := range file.Comments {
 		seen := make(map[string]bool)
+		cluster := false
 		for _, c := range group.List {
+			if strings.HasPrefix(c.Text, "//ceph:") || strings.HasPrefix(c.Text, "//mixed:") {
+				cluster = true
+			}
 			body, ok := strings.CutPrefix(c.Text, "//spec:")
 			if !ok {
 				continue
 			}
 			loc := fset.PositionFor(c.Pos(), false)
+			if cluster {
+				return fmt.Errorf("%s: evidence must precede cluster declarations", loc)
+			}
 			name := owners[group]
 			if name == "" || loc.Column != 1 {
 				return fmt.Errorf("%s: expected a test function below the declaration", loc)
