@@ -106,6 +106,17 @@ def native_attempts(pages):
     return latest
 
 
+def previous_rotation(path, artifact):
+    """A rerun can replace the plan. Check the old job against its own cases."""
+    release, _, name = artifact.partition(" ")
+    job, = tests.matrix([(release, [tests.job([], name, release)])])
+    del job["cases"]
+    report = native_results.read(path, job, allow_failures=True)
+    if tests.job(report["cases"], "rotation", release)["name"] != name:
+        raise ValueError("unexpected Periodic artifact " + path.parent.name)
+    return report
+
+
 def unrecorded(directory, run_id, attempts, plan, pages, uploads):
     """Require each job's own latest attempt, then count all unpublished results."""
     previous = attempts.get(run_id, 0)
@@ -145,18 +156,12 @@ def unrecorded(directory, run_id, attempts, plan, pages, uploads):
 
     results = []
     for (attempt, artifact), path in sorted(paths.items()):
-        if attempt >= latest["Plan"]:
-            job = expected.get(artifact)
-            if not job or attempt > latest[job["title"]]:
-                raise ValueError("unexpected Periodic artifact " + path.parent.name)
-        else:
-            # Rerunning Plan can change the rotation. Keep the cases of the
-            # earlier job instead of comparing them to the new selection.
-            if not artifact.endswith(" rotation"):
-                raise ValueError("unexpected Periodic artifact " + path.parent.name)
-            release = artifact.removesuffix(" rotation")
-            job, = tests.matrix([(release, [tests.job([], "rotation", release)])])
-            del job["cases"]
+        if attempt < latest["Plan"]:
+            results.append(previous_rotation(path, artifact))
+            continue
+        job = expected.get(artifact)
+        if not job or attempt > latest[job["title"]]:
+            raise ValueError("unexpected Periodic artifact " + path.parent.name)
         results.append(native_results.read(path, job, allow_failures=True))
     if paths:
         attempts[run_id] = max(paths)[0]

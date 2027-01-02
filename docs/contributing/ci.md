@@ -357,6 +357,9 @@ oldest recorded run per patch and flags cases that have never run.
 Record reads retained results from every attempt of the same workflow run.
 It compares the plan with the run's jobs across all attempts. A reused job
 keeps its start and end times, so its first appearance identifies the upload.
+If Plan runs again and chooses different cases, Record still counts complete
+earlier reports. It checks each earlier rotation against its own case list,
+including the peer patches in the job name.
 Record also lists the run's artifacts independently of the download. Each
 unrecorded upload must have a nonempty download directory. An interrupted
 job can upload diagnostics before it writes `results.json`. Those diagnostics
