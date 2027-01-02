@@ -2532,6 +2532,9 @@ func (sc *recoveryScenario) mdsRestartReconnectReplay(t *testing.T) {
 		if _, _, err := sc.agentR2.close(heldIno, cephFileModeRDWR); err != nil {
 			t.Fatal("close held write handle", err)
 		}
+		if sc.fresh.StandbyName != "" {
+			sc.verifyFailoverFscrypt(t, heldIno)
+		}
 		sc.restart.Phase = "verified"
 	})
 }
@@ -2621,5 +2624,47 @@ func (sc *recoveryScenario) cleanupUnlinkReleaseClose(t *testing.T) {
 	sc.facts["restart_client_dials"] = [2]uint32{sc.dialsR.MDS.Load(), sc.dialsR.OSD.Load()}
 	if sc.dialsR.OSD.Load() != 0 {
 		t.Fatal("restart client dialed an OSD")
+	}
+}
+
+// A mode change makes partial application visible to a separate libcephfs
+// client. The subsequent lookup reads both opaque fields from the rank.
+func (sc *recoveryScenario) verifyFailoverFscrypt(t *testing.T, ino uint64) {
+	before, err := sc.nativeControl.stat(sc.ctx, sc.plan.Held)
+	if err != nil || !before.Exists || before.Ino != ino {
+		t.Fatal("stat before fscrypt", before, err)
+	}
+	mode := before.Mode ^ 0o020
+	req := mds.Request{Op: cephmds.OpSetattr, MDSMapEpoch: sc.epoch, Path: cephmds.FilePath{Ino: ino}, Args: cephfsSetattrArgs(cephSetattrMode|cephSetattrFscryptAuth|cephSetattrFscryptFile, mode, 0, 0), FscryptAuth: []byte("auth"), FscryptFile: []byte("file")}
+	release := testcluster.ReleaseOf(t, "mds."+sc.fresh.StandbyName)
+	if release.Number < 18 {
+		if call, err := sc.active.Submit(sc.ctx, req); call != nil || !errors.Is(err, ceph.ErrRelease) {
+			t.Fatal("Quincy admitted fscrypt", call, err)
+		}
+		mode = before.Mode
+	} else {
+		call, first, _, e := sc.submitFirst(t, sc.active, sc.agentR2, "reconnected", "set fscrypt", req)
+		safe := sc.waitSafe(t, sc.active, call, first, e, true)
+		// Umbrella requires unrestricted MDS caps for this SETATTR. The
+		// recovery principal has only filesystem-scoped read/write access.
+		if release.Number >= 21 {
+			if safe.Result != -13 || first.Result != -13 {
+				t.Fatal("scoped fscrypt SETATTR", first.Result, safe.Result)
+			}
+			mode = before.Mode
+		} else if first.Result != 0 || safe.Result != 0 {
+			t.Fatal("fscrypt SETATTR", first.Result, safe.Result)
+		}
+	}
+	_, reply, trace, _ := sc.submitFirst(t, sc.active, sc.agentR2, "reconnected", "read fscrypt", mds.Request{Op: cephmds.OpLookupIno, Path: req.Path})
+	if mode == before.Mode {
+		req.FscryptAuth, req.FscryptFile = nil, nil
+	}
+	if reply.Result != 0 || trace.Target == nil || trace.Target.Ino != ino || !bytes.Equal(trace.Target.FscryptAuth, req.FscryptAuth) || !bytes.Equal(trace.Target.FscryptFile, req.FscryptFile) {
+		t.Fatal("fscrypt readback differs", reply.Result)
+	}
+	after, err := sc.nativeControl.stat(sc.ctx, sc.plan.Held)
+	if err != nil || !after.Exists || after.Ino != ino || after.Mode != mode || after.Size != before.Size {
+		t.Fatal("stat after fscrypt", after, err)
 	}
 }
