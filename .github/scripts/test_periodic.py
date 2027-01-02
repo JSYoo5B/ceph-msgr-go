@@ -122,6 +122,7 @@ class Record(unittest.TestCase):
             plan = [rotation("18.2.4"), rotation("19.2.8")]
             latest = {"Plan": 1, **{job["title"]: 1 for job in plan}}
             retained = []
+            earlier = []
 
             def save(attempt, release, result, finished):
                 path = root / "results" / ("attempt-%d-%s rotation" % (attempt, release))
@@ -137,7 +138,7 @@ class Record(unittest.TestCase):
                 # The API also lists reused jobs under the new attempt.
                 copies = [{**row, "run_attempt": max(latest.values())} for row in rows
                           if row["run_attempt"] < max(latest.values())]
-                jobs.write_text(json.dumps([{"jobs": copies}, {"jobs": rows}]))
+                jobs.write_text(json.dumps([{"jobs": copies}, {"jobs": rows + earlier}]))
                 uploads = root / "uploads.json"
                 uploads.write_text(json.dumps([{"artifacts": retained[:2]}, {"artifacts": retained[2:]}]))
                 periodic.main(["record", "--ledger", str(ledger), "--table", str(table),
@@ -167,6 +168,7 @@ class Record(unittest.TestCase):
             # Two native attempts accumulated since publication. A numerical
             # sort must put attempt 10 after 3, and neither reran the other patch.
             save(3, "18.2.4", "fail", "2026-12-30T12:00:00Z")
+            earlier.append({"name": plan[0]["title"], "run_attempt": 3, "started_at": "start 3", "completed_at": "end 3"})
             latest[plan[0]["title"]] = 10
             # The unpublished failure cannot fill a missing retry.
             with self.assertRaisesRegex(ValueError, "attempt-10-18.2.4 rotation"):
@@ -194,6 +196,15 @@ class Record(unittest.TestCase):
                 self.assertEqual(json.loads(ledger.read_text()), first)
                 self.assertEqual(json.loads((root / "attempts.json").read_text()), {"123": 1})
             damaged.write_bytes(original)
+            # The API can list attempt 3 again under an intervening Record-only
+            # retry. A report for that copy would count the same failure twice.
+            earlier.append({**earlier[0], "run_attempt": 4})
+            save(4, "18.2.4", "fail", "2026-12-30T12:00:00Z")
+            with self.assertRaisesRegex(ValueError, "no execution for attempt-4"):
+                retry()
+            self.assertEqual(json.loads(ledger.read_text()), first)
+            self.assertEqual(json.loads((root / "attempts.json").read_text()), {"123": 1})
+            (root / "results" / retained.pop()["name"] / "results.json").unlink()
             published = retry()
             self.assertEqual(published["18.2.4"]["Test00"]["runs"], 3)
             self.assertEqual(published["18.2.4"]["Test00"]["result"], "pass")
@@ -204,6 +215,7 @@ class Record(unittest.TestCase):
             for path in (root / "results").glob("*/results.json"):
                 path.unlink()
             retained.clear()
+            earlier.clear()
             plan.pop()
             latest = {"Plan": 1, plan[0]["title"]: 1}
             save(1, "18.2.4", "fail", "2026-12-31T11:00:00Z")

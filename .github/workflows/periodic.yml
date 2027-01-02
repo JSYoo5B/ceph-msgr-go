@@ -115,6 +115,7 @@ jobs:
         with:
           # Record may be the only job retried. Keep each attempt in its own directory.
           pattern: attempt-*-*
+          digest-mismatch: error
           path: results
       - name: List all attempts and their retained artifacts
         env:
