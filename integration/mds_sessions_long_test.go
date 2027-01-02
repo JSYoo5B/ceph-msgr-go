@@ -1424,7 +1424,7 @@ func (sc *mdsSessionsScenario) reclaimEvictsTheTargetSession(t *testing.T, ctx c
 	e.EvictionToLostMillis = time.Since(requested).Milliseconds()
 	t.Logf("reclaim reply: result=%d epoch=%d addresses=%+v native victim address=%s", reply.Result, reply.Epoch, reply.Addresses, victimNative.Address)
 	sc.sessions = append(sc.sessions, e)
-	if reply.Result != 0 || reply.Epoch == 0 || len(reply.Addresses) != 1 || reply.Addresses[0].Endpoint.Port() != 0 || reply.Addresses[0].Nonce == 0 || !strings.Contains(victimNative.Address, reply.Addresses[0].Endpoint.Addr().String()) || !strings.Contains(victimNative.Address, fmt.Sprint(reply.Addresses[0].Nonce)) {
+	if reply.Result != 0 || reply.Epoch == 0 || len(reply.Addresses) != 1 || reply.Addresses[0].Endpoint.Port() != 0 || reply.Addresses[0].Nonce == 0 || blocklistAddress(reply.Addresses[0]) != victimNative.Address {
 		t.Fatal("reclaim reply does not identify the evicted session", reply)
 	}
 	after, err := sc.nativeControl.request(ctx, "observe", victimGID, reclaimGID)
