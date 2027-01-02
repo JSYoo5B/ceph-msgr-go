@@ -93,24 +93,13 @@ func (m *Connection) checkFscrypt(used bool) error {
 	return nil
 }
 
-// mdsCapsFrameBytes includes the message header and every variable-length
-// field before allocating the encoded front or cloning the xattr middle.
-// The encoder supplies the fixed header and trailer size rather than maintaining a
-// second copy of that layout here.
-func mdsCapsFrameBytes(caps cephmds.Caps) uint64 {
-	base := mdsproto.EncodeCaps(cephmds.Caps{SubvolumeID: caps.SubvolumeID}, 0)
-	return base.FrameSize() + uint64(len(caps.SnapTrace)) + uint64(len(caps.Xattrs)) +
-		uint64(len(caps.Flock)) + uint64(len(caps.InlineData)) + uint64(len(caps.Layout.PoolNamespace)) +
-		uint64(len(caps.FscryptAuth)) + uint64(len(caps.FscryptFile))
-}
-
 func encodeMDSCaps(caps cephmds.Caps, flushTID uint64, limit uint32) (message.Message, error) {
 	switch caps.Op {
 	case cephmds.CapOpUpdate, cephmds.CapOpDrop, cephmds.CapOpFlush, cephmds.CapOpFlushSnap, cephmds.CapOpRelease, cephmds.CapOpRenew:
 	default:
 		return message.Message{}, fmt.Errorf("ceph: MDS capability operation %d is not a client operation", caps.Op)
 	}
-	if mdsCapsFrameBytes(caps) > uint64(limit) {
+	if mdsproto.CapsFrameBytes(caps) > uint64(limit) {
 		return message.Message{}, fmt.Errorf("ceph: MDS capability message exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	// EncodeCaps copies front fields and clones the middle; queued messages

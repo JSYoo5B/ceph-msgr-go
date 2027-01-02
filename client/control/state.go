@@ -181,6 +181,12 @@ func (c *Client) snapshot(includeMonitor, includeManager bool) State {
 	return state
 }
 
+func (c *Client) minimumRelease() uint8 {
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	return c.core.MonMap.MinimumRelease
+}
+
 func (c *Client) copyMonitorLocked(m *MonitorState) {
 	m.MapEpoch = c.core.MonMap.Epoch
 	m.MinimumRelease = c.core.MonMap.MinimumRelease

@@ -181,8 +181,10 @@ type RequestCall struct {
 	forwarded bool
 	// guarded by session.mu
 	first, safe *Reply
-	err         error
-	resolved    bool
+	// Allocate only for a wait that actually blocks. Each channel closes once.
+	firstReady, safeReady chan struct{}
+	err                   error
+	resolved              bool
 }
 
 // Transaction returns the client transaction ID (TID) assigned at Submit.
@@ -205,10 +207,15 @@ func (call *RequestCall) wait(ctx context.Context, safe bool) (Reply, error) {
 	s := call.session
 	for {
 		s.mu.Lock()
-		reply, err, resolved, changed := call.first, call.err, call.resolved, s.changed
+		reply, ready := call.first, &call.firstReady
 		if safe {
-			reply = call.safe
+			reply, ready = call.safe, &call.safeReady
 		}
+		err, resolved := call.err, call.resolved
+		if reply == nil && !resolved && *ready == nil {
+			*ready = make(chan struct{})
+		}
+		changed := *ready
 		s.mu.Unlock()
 		if reply != nil {
 			return cloneReply(*reply), nil
@@ -408,6 +415,14 @@ func (s *Session) requestAdmissionError(err error) error {
 
 // Client.cc excludes only SETFILELOCK from the completed-request trim
 // cursor. Zero means there is no outstanding request that participates.
+func (s *Session) oldestPendingLocked() uint64 {
+	var oldest uint64
+	for tid, pending := range s.requests {
+		oldest = oldestRequest(oldest, tid, pending.op)
+	}
+	return oldest
+}
+
 func oldestRequest(oldest, tid uint64, op uint32) uint64 {
 	if op != cephmds.OpSetFileLock && (oldest == 0 || tid < oldest) {
 		return tid
@@ -477,9 +492,7 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	tracked = true
 	oldest := id.oldest
 	if !id.reconnect {
-		for tid, pending := range s.requests {
-			oldest = oldestRequest(oldest, tid, pending.op)
-		}
+		oldest = s.oldestPendingLocked()
 	}
 	s.mu.Unlock()
 	payload := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
@@ -579,12 +592,23 @@ func (s *Session) ResubmitForwarded(ctx context.Context, call *RequestCall) (*Re
 	return resent, err
 }
 
+func (call *RequestCall) signalFirstLocked() {
+	if call.firstReady != nil {
+		close(call.firstReady)
+		call.firstReady = nil
+	}
+}
+
 // resolveLocked completes a call and releases its slot. s.mu is held.
 func (s *Session) resolveLocked(call *RequestCall, err error) {
 	if call.resolved {
 		return
 	}
 	call.resolved, call.err = true, err
+	call.signalFirstLocked()
+	if call.safeReady != nil {
+		close(call.safeReady)
+	}
 	if call.safe != nil {
 		// A safe request is no longer eligible for forwarding or replay.
 		// The writer owns its own reference until transmission or ACK.
@@ -658,6 +682,9 @@ func (s *Session) dispatchReplyLocked(msg message.Message, received time.Time) e
 	switch {
 	case call.first == nil:
 		call.first = reply
+		if !reply.Safe {
+			call.signalFirstLocked()
+		}
 	case !call.first.Safe && reply.Safe:
 	default:
 		return fmt.Errorf("%w: duplicate MDS reply", message.ErrFrame)

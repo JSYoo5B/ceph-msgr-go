@@ -375,7 +375,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 		var r cephmgr.MgrDaemonReport
 		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
 			var counters []cephmgr.MgrCounterValue
-			if counters, err = p.schema.Apply(r); err == nil {
+			if counters, err = p.schema.Apply(r, limit); err == nil {
 				in.Report = &PeerReport{MgrDaemonReport: r, Counters: counters}
 			}
 		}

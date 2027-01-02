@@ -3,7 +3,6 @@ package osd
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"reflect"
 	"testing"
@@ -11,7 +10,6 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -34,44 +32,6 @@ func checksumCompoundPayload(values ...uint32) []byte {
 		e.U32(value)
 	}
 	return e.Data
-}
-
-// Authenticated synthetic transcript, deliberately not a native byte oracle.
-func checksumCompoundMessage(input Request, profile control.OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) message.Message {
-	copyInput := input
-	if copyInput.Placement == nil {
-		copyInput.Placement = &Placement{PG: PG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}
-	}
-	m := replyV8ProfileMessage(copyInput, outputs, results, aggregate, cephosd.FlagAck|cephosd.FlagOnDisk, redirect)
-	first := replyOpsOffset(input.Object.Name)
-	for i, op := range input.Operations {
-		if op.Code == Checksum {
-			at := first + i*replyOpBytes + replyOpHeaderBytes
-			binary.LittleEndian.PutUint32(m.Front[at+16:], op.Checksum.ChunkSize)
-			m.Front[at+20] = byte(op.Checksum.Type)
-		}
-	}
-	if !profile.ReplyV8() {
-		m.Version = 6
-		// v6 always carries the redirect structure; v8 carries its presence
-		// byte. This transcript's v6 coverage uses the empty structure.
-		locator := wire.Encoder{}
-		locator.U64(^uint64(0))
-		locator.U32(^uint32(0))
-		locator.String("")
-		locator.String("")
-		locator.U64(^uint64(0))
-		body := wire.Encoder{}
-		body.Struct(6, 3, locator.Data)
-		body.String("")
-		body.Bytes(nil)
-		encoded := wire.Encoder{}
-		encoded.Struct(1, 1, body.Data)
-		trace := append([]byte(nil), m.Front[len(m.Front)-24:]...)
-		m.Front = append(m.Front[:len(m.Front)-25], encoded.Data...)
-		m.Front = append(m.Front, trace...)
-	}
-	return m
 }
 
 func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
@@ -123,29 +83,11 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 				if profile.ReplicatedPG() {
 					r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 				}
-				type response struct {
-					reply Reply
-					err   error
-				}
 				call := func(input Request, output [][]byte, codes []int32, aggregate int32) (Reply, error) {
-					done := make(chan response, 1)
-					go func() { got, err := o.Request(ctx, input); done <- response{got, err} }()
-					sent := peer.next(t)
-					m := checksumCompoundMessage(input, profile, output, codes, aggregate, false)
-					m.Transaction = sent.Transaction
-					if err := peer.writeMessage(m); err != nil {
-						t.Fatal(err)
-					}
-					select {
-					case got := <-done:
-						if got.reply.Submission.Transaction != sent.Transaction || got.reply.Submission.MapEpoch != input.MapEpoch || got.reply.Submission.ClientIncarnation != 51 || !reflect.DeepEqual(got.reply.Submission.Placement, input.Placement) {
-							t.Fatal("compound submission identity lost", got.reply)
-						}
-						return got.reply, got.err
-					case <-ctx.Done():
-						t.Fatal(ctx.Err())
-					}
-					return Reply{}, nil
+					t.Helper()
+					m := readReplyMessage(input, profile, output, codes, aggregate, false)
+					_, got, err := exchangeRead(t, ctx, o, peer, input, m)
+					return got, err
 				}
 				outputs, codes, aggregate := [][]byte{checksumCompoundPayload(11, 22), nil, nil}, []int32{0, -75, 0}, int32(-75)
 				if kind == "EOF-prefix" {
@@ -186,19 +128,26 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 }
 
 func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
-	for _, kind := range []string{"aggregate", "positive-aggregate-negative-op", "suffix-data", "suffix-negative", "checksum-count", "extra-data"} {
+	for kind, want := range map[string]string{
+		"aggregate":                      "aggregate contradicts",
+		"positive-aggregate-negative-op": "aggregate contradicts",
+		"suffix-data":                    "unexecuted or ambiguous operation",
+		"suffix-negative":                "unexecuted or ambiguous operation",
+		"checksum-budget":                "checksum reply differs from submitted extent or budget",
+		"checksum-count":                 "checksum value count differs from returned extent",
+		"extra-data":                     "trailing bytes",
+	} {
 		t.Run(kind, func(t *testing.T) {
 			_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 			r := checksumCompoundInput()
 			r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
-			type response struct {
-				reply Reply
-				err   error
-			}
-			done := make(chan response, 1)
-			go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
-			sent := peer.next(t)
 			outputs, codes, aggregate := [][]byte{checksumCompoundPayload(11, 22), nil, nil}, []int32{0, -75, 0}, int32(-75)
+			valid := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			_, base, err := exchangeRead(t, ctx, o, peer, r, valid)
+			var server *Error
+			if !errors.As(err, &server) || server.Code != aggregate || len(base.Operations) != 3 || len(base.Operations[0].Checksum.Values) != 2 {
+				t.Fatal("valid prefix refused", base, err)
+			}
 			switch kind {
 			case "aggregate":
 				aggregate = -34
@@ -208,33 +157,17 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 				outputs[2] = []byte{1}
 			case "suffix-negative":
 				codes[2] = -2
-			case "checksum-count":
+			case "checksum-budget":
 				outputs[0] = checksumCompoundPayload(11, 22, 33)
 			}
-			m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			m := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			if kind == "checksum-count" {
+				setReplyLength(m, r.Object.Name, 0, 4)
+			}
 			if kind == "extra-data" {
 				m.Data = append(m.Data, 9)
 			}
-			m.Transaction = sent.Transaction
-			_ = peer.writeMessage(m)
-			select {
-			case got := <-done:
-				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
-					t.Fatal("malformed compound accepted as signed server error", got.err)
-				}
-				if !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
-					t.Fatal("malformed compound lost its raw reply")
-				}
-				for _, op := range got.reply.Operations {
-					if len(op.Checksum.Values) != 0 {
-						t.Fatal("malformed compound exposed unvalidated checksum values", op)
-					}
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			peer.requireNoRequest(t, o)
+			requireCompoundRefusal(t, ctx, o, peer, r, m, want)
 		})
 	}
 }
@@ -268,24 +201,11 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	_, o, peer, ctx, dials := replyV8ProfileOpen(t)
 	r := checksumCompoundInput()
 	r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
-	type response struct {
-		reply Reply
-		err   error
-	}
-	done := make(chan response, 1)
-	go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
-	sent := peer.next(t)
-	m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
-	m.Transaction = sent.Transaction
-	_ = peer.writeMessage(m)
-	select {
-	case got := <-done:
-		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(got.err, cephosd.ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" || got.reply.Submission.Transaction != sent.Transaction || len(got.reply.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
-			t.Fatal("redirect was reinterpreted or followed", got)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	m := readReplyMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
+	sent, got, err := exchangeRead(t, ctx, o, peer, r, m)
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.Is(err, cephosd.ErrRedirect) || errors.As(err, &unknown) || got.Redirect.Object != "redirect-object" || got.Submission.Transaction != sent.Transaction || len(got.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
+		t.Fatal("redirect was reinterpreted or followed", got, err)
 	}
 	peer.requireNoRequest(t, o)
 }

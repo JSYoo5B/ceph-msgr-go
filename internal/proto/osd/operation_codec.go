@@ -20,7 +20,8 @@ import (
 // copy-from metadata that precede the caller data.
 func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 	e.U16(uint16(len(ops)))
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		e.U16(op.Code)
 		e.U32(op.Flags)
 		payloadBytes := uint64(len(op.Data))
@@ -28,11 +29,11 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 			payloadBytes = checksumWidth(op.Checksum.Type)
 		}
 		if IsWatchOperation(op.Code) {
-			payloadBytes = watchDataBytes(op)
+			payloadBytes = watchDataBytes(*op)
 		}
 		if isOmapOperation(op.Code) {
 			var err error
-			payloadBytes, err = omapInputBytes(op, limit)
+			payloadBytes, err = omapInputBytes(*op, limit)
 			if err != nil {
 				return err
 			}
@@ -46,24 +47,24 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 			e.Raw(make([]byte, 20))
 			payloadBytes = copyGetBytes(op.CopyGet)
 		} else if IsWatchOperation(op.Code) {
-			encodeWatchUnion(e, op)
+			encodeWatchUnion(e, *op)
 		} else if isXattrOperation(op.Code) {
-			encodeXattrUnion(e, op)
+			encodeXattrUnion(e, *op)
 			payloadBytes += uint64(len(op.Xattr.Name))
 		} else if op.Code == ceph.OSDOpCall {
-			encodeClassUnion(e, op)
+			encodeClassUnion(e, *op)
 			payloadBytes += uint64(len(op.Class.Class)) + uint64(len(op.Class.Method))
 		} else if op.Code == ceph.OSDOpSetAllocHint {
 			encodeAllocHintUnion(e, op.AllocHint)
 		} else if op.Code == ceph.OSDOpChecksum {
-			encodeChecksumUnion(e, op)
+			encodeChecksumUnion(e, *op)
 		} else if op.Code == ceph.OSDOpWriteSame {
-			encodeWriteSameUnion(e, op)
+			encodeWriteSameUnion(e, *op)
 		} else if usesCopyFromUnion(op.Code) {
-			encodeCopyFromUnion(e, op)
-			payloadBytes += copyFromDataBytes(op)
+			encodeCopyFromUnion(e, *op)
+			payloadBytes += copyFromDataBytes(*op)
 		} else if op.Code == ceph.OSDOpRollback {
-			encodeRollbackUnion(e, op)
+			encodeRollbackUnion(e, *op)
 		} else {
 			e.U64(op.Offset)
 			if isOmapOperation(op.Code) {
@@ -85,9 +86,10 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 // Each operation contributes exactly the payload length encodeOperations
 // wrote for it, so the daemon splits the shared data segment by those lengths.
 func appendOperationData(data []byte, ops []Operation) []byte {
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		if IsWatchOperation(op.Code) {
-			data = appendWatchData(data, op)
+			data = appendWatchData(data, *op)
 			continue
 		}
 		if op.Code == ceph.OSDOpChecksum {
@@ -95,7 +97,7 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 			continue
 		}
 		if isOmapOperation(op.Code) {
-			data = appendOmapInput(data, op)
+			data = appendOmapInput(data, *op)
 			continue
 		}
 		if op.Code == ceph.OSDOpSetChunk {
@@ -113,7 +115,7 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 			data = append(append(data, op.Class.Class...), op.Class.Method...)
 		}
 		if usesCopyFromUnion(op.Code) {
-			data = appendCopyFromData(data, op)
+			data = appendCopyFromData(data, *op)
 		}
 		data = append(data, op.Data...)
 	}
@@ -123,7 +125,8 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 // operationReplyBudget adds each operation's bounded reply output to the
 // caller-computed reply envelope budget and rejects a total above limit.
 func operationReplyBudget(limit uint32, budget uint64, ops []Operation) (uint64, error) {
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		var outputBytes uint64
 		switch op.Code {
 		case OpCopyGet:
@@ -148,7 +151,7 @@ func operationReplyBudget(limit uint32, budget uint64, ops []Operation) (uint64,
 		case ceph.OSDOpMapExt:
 			outputBytes = uint64(op.MapExt.MaxOutputBytes)
 		case ceph.OSDOpChecksum:
-			outputBytes = checksumReplyBytes(op)
+			outputBytes = checksumReplyBytes(*op)
 		case ceph.OSDOpListWatchers:
 			outputBytes = uint64(op.ListWatchers.MaxOutputBytes)
 		case ceph.OSDOpListSnaps:

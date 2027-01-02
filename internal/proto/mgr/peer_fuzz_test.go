@@ -50,7 +50,7 @@ func FuzzPeerMessages(f *testing.F) {
 			prototest.CheckRoundTrip(t, m, DecodeMgrDaemonReport, EncodeMgrDaemonReport)
 			if r, err := DecodeMgrDaemonReport(m, limit); err == nil {
 				var schema MgrCounterSchema
-				if values, err := schema.Apply(r); err == nil {
+				if values, err := schema.Apply(r, 0); err == nil {
 					prototest.CheckSize(t, values, len(m.Front))
 				}
 			}

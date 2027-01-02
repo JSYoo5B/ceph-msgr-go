@@ -45,19 +45,33 @@ func validateSparseReadOperation(op Operation, limit uint32) error {
 // DecodeSparseRead decodes a bounded map<uint64_t,uint64_t> followed by an
 // encoded bufferlist. Every returned byte belongs to exactly one extent.
 func DecodeSparseRead(data []byte) (cephosd.SparseReadResult, error) {
+	return sparseRead(data, nil, 0)
+}
+
+// During validation check the requested range as the map is scanned.
+// Materialize extents only when returning a fully accepted result.
+func sparseRead(data []byte, requested *Operation, length uint64) (cephosd.SparseReadResult, error) {
 	if uint64(len(data)) > math.MaxUint32 {
 		return cephosd.SparseReadResult{}, wire.ErrLimit
 	}
 	d := wire.NewDecoderLimit(data, uint32(len(data)))
 	n := d.Count(16, math.MaxUint32)
-	result := cephosd.SparseReadResult{Extents: make([]cephosd.Extent, n)}
+	var result cephosd.SparseReadResult
+	if requested == nil {
+		result.Extents = make([]cephosd.Extent, n)
+	}
+	var outside bool
 	var end, total uint64
-	for i := range result.Extents {
+	for i := range n {
 		e := cephosd.Extent{Offset: d.U64(), Length: d.U64()}
 		if e.Length == 0 || e.Offset > math.MaxUint64-e.Length || i > 0 && e.Offset < end || e.Length > math.MaxUint64-total {
 			d.Fail(message.ErrFrame)
 		}
-		result.Extents[i] = e
+		if requested == nil {
+			result.Extents[i] = e
+		} else if e.Offset < requested.Offset || e.Offset-requested.Offset > requested.Length || e.Length > requested.Length-(e.Offset-requested.Offset) {
+			outside = true
+		}
 		end = e.Offset + e.Length
 		total += e.Length
 	}
@@ -67,6 +81,14 @@ func DecodeSparseRead(data []byte) (cephosd.SparseReadResult, error) {
 	}
 	if err := d.Done(); err != nil {
 		return cephosd.SparseReadResult{}, err
+	}
+	if requested != nil {
+		if !extentLengthMatches(*requested, length, uint64(len(result.Data))) {
+			return cephosd.SparseReadResult{}, errors.New("OSD sparse read returned length differs from data")
+		}
+		if outside {
+			return cephosd.SparseReadResult{}, errors.New("OSD sparse read range exceeds requested extent")
+		}
 	}
 	return result, nil
 }
@@ -89,17 +111,6 @@ func validateSparseReadReply(requested Operation, reply OperationResult, policy 
 		}
 		return nil
 	}
-	result, err := DecodeSparseRead(reply.Data)
-	if err != nil {
-		return err
-	}
-	if !extentLengthMatches(requested, reply.Length, uint64(len(result.Data))) {
-		return errors.New("OSD sparse read returned length differs from data")
-	}
-	for _, e := range result.Extents {
-		if e.Offset < requested.Offset || e.Offset-requested.Offset > requested.Length || e.Length > requested.Length-(e.Offset-requested.Offset) {
-			return errors.New("OSD sparse read range exceeds requested extent")
-		}
-	}
-	return nil
+	_, err := sparseRead(reply.Data, &requested, reply.Length)
+	return err
 }

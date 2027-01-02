@@ -147,7 +147,7 @@ func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint
 	if err != nil {
 		return PreparedRequest{}, err
 	}
-	flags, dataBytes, err := ValidateOperations(r.Operations, limit)
+	flags, dataBytes, err := prepareOperations(&r.Operations, limit)
 	if err != nil {
 		return PreparedRequest{}, err
 	}

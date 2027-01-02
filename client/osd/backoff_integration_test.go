@@ -20,7 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These tests exercise actual Dial/Open/session callbacks with synthetic
@@ -320,26 +319,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 // correlation checks; they are not independent native operation vectors.
 func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OSDProfile, input Request, sent message.Message) {
 	t.Helper()
-	m := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
-	if profile == control.OSDProfileReplicatedPG {
-		locator := wire.Encoder{}
-		locator.U64(^uint64(0))
-		locator.U32(^uint32(0))
-		locator.String("")
-		locator.String("")
-		locator.U64(^uint64(0))
-		redirect := wire.Encoder{}
-		redirect.Struct(6, 3, locator.Data)
-		redirect.String("")
-		redirect.Bytes(nil)
-		empty := wire.Encoder{}
-		empty.Struct(1, 1, redirect.Data)
-		// v6 always includes the redirect structure; v8's empty redirect is
-		// a single false byte immediately preceding the three-u64 trace.
-		at := len(m.Front) - 25
-		m.Front = append(append(append([]byte(nil), m.Front[:at]...), empty.Data...), m.Front[at+1:]...)
-		m.Version = 6
-	}
+	m := readReplyMessage(input, profile, [][]byte{{42}}, []int32{0}, 0, false)
 	m.Transaction = sent.Transaction
 	if err := peer.writeMessage(m); err != nil {
 		t.Fatal(err)
@@ -348,7 +328,7 @@ func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OS
 
 func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		t.Run(string(rune('0'+profile)), func(t *testing.T) {
+		t.Run(profileName(profile), func(t *testing.T) {
 			open := backoffTransportOpen
 			if profile.ReplyV8() {
 				open = func(t *testing.T) (*control.Client, *Connection, *osdTestPeer, context.Context, *atomic.Uint32) {

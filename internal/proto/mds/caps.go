@@ -60,6 +60,22 @@ func capsHeader(c cephmds.Caps) uint16 {
 	return capsVersion
 }
 
+var (
+	capsBase         = EncodeCaps(cephmds.Caps{}, 0).FrameSize()
+	capsBaseExtended = EncodeCaps(cephmds.Caps{SubvolumeID: new(uint64)}, 0).FrameSize()
+)
+
+// CapsFrameBytes counts the complete client capability frame before allocating
+// the front and copying the xattr middle. The encoder defines both fixed sizes.
+func CapsFrameBytes(c cephmds.Caps) uint64 {
+	base := capsBase
+	if c.SubvolumeID != nil {
+		base = capsBaseExtended
+	}
+	return base + uint64(len(c.SnapTrace)) + uint64(len(c.Xattrs)) + uint64(len(c.Flock)) + uint64(len(c.InlineData)) +
+		uint64(len(c.Layout.PoolNamespace)) + uint64(len(c.FscryptAuth)) + uint64(len(c.FscryptFile))
+}
+
 // EncodeCaps builds the v12 or v13 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
 func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {

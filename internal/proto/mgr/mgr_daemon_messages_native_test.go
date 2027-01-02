@@ -173,7 +173,7 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 		if name == "report-populated" {
 			schema = MgrCounterSchema{}
 		}
-		values, err := schema.Apply(r)
+		values, err := schema.Apply(r, 1<<20)
 		if err != nil || len(values) != len(fields.Values) {
 			t.Fatal(name, "packed counters", values, err)
 		}

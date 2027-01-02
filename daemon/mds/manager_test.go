@@ -175,7 +175,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(i, err)
 		}
-		if _, err := schema.Apply(r); err != nil {
+		if _, err := schema.Apply(r, 0); err != nil {
 			t.Fatal("the MGR could not read report", i, err)
 		}
 	}

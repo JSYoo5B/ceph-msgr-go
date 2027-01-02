@@ -109,7 +109,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 	}
 	if err == nil && terminal == 0 {
 		// Wake Next/Renew/WaitOpen waiters for queued events or renewals.
-		s.setStateLocked(s.state)
+		s.notifyLocked()
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -197,9 +197,6 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 	if msg.Type == ceph.ClientReplyMessage || msg.Type == ceph.ClientRequestForwardMessage {
 		s.mu.Lock()
 		err := s.dispatchReplyLocked(msg, received)
-		if err == nil {
-			s.setStateLocked(s.state)
-		}
 		s.mu.Unlock()
 		return err
 	}
@@ -228,7 +225,7 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 	closing := s.state == SessionClosing
 	err = s.pushEventLocked(event)
 	if err == nil {
-		s.setStateLocked(s.state)
+		s.notifyLocked()
 	}
 	s.mu.Unlock()
 	if err != nil {

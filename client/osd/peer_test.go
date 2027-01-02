@@ -131,17 +131,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U64(0)
 	e.U32(0)
 	e.U64(0)
-	locator := wire.Encoder{}
-	locator.U64(^uint64(0))
-	locator.U32(^uint32(0))
-	locator.String("")
-	locator.String("")
-	locator.U64(^uint64(0))
-	redirect := wire.Encoder{}
-	redirect.Struct(6, 3, locator.Data)
-	redirect.String("")
-	redirect.Bytes(nil)
-	e.Struct(1, 1, redirect.Data)
+	writeEmptyRedirect(&e)
 	e.U64(0)
 	e.U64(0)
 	e.U64(0)

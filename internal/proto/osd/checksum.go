@@ -107,18 +107,13 @@ func encodeChecksumData(input cephosd.ChecksumInput) []byte {
 // DecodeChecksum decodes the algorithm-sized count and values without allocating from
 // an unchecked wire count. Empty data means the server skipped an EOF read.
 func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
-	width := checksumWidth(algorithm)
-	if width == 0 {
-		return nil, cephosd.ErrOperation
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	if uint64(len(data)) > math.MaxUint32 {
-		return nil, wire.ErrLimit
+	n, err := checksumCount(algorithm, data)
+	if err != nil || len(data) == 0 {
+		return nil, err
 	}
 	d := wire.NewDecoderLimit(data, uint32(len(data)))
-	n := d.Count(uint32(width), math.MaxUint32)
+	d.U32() // validated count
+	width := checksumWidth(algorithm)
 	values := make([]uint64, n)
 	for i := range values {
 		if width == 8 {
@@ -131,6 +126,25 @@ func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
 		return nil, err
 	}
 	return values, nil
+}
+
+// Values have a fixed width. Validate their framing without allocating
+// or reading every digest before the complete reply is accepted.
+func checksumCount(algorithm uint8, data []byte) (int, error) {
+	width := checksumWidth(algorithm)
+	if width == 0 {
+		return 0, cephosd.ErrOperation
+	}
+	if len(data) == 0 {
+		return 0, nil
+	}
+	if uint64(len(data)) > math.MaxUint32 {
+		return 0, wire.ErrLimit
+	}
+	d := wire.NewDecoderLimit(data, uint32(len(data)))
+	n := d.Count(uint32(width), math.MaxUint32)
+	d.Raw(uint32(n) * uint32(width))
+	return n, d.Done()
 }
 
 // validateChecksumReply checks the echoed operation and its permitted output.
@@ -164,7 +178,7 @@ func validateChecksumReply(requested Operation, reply OperationResult, policy ou
 	if reply.Length == 0 {
 		return errors.New("OSD counted checksum has zero returned length")
 	}
-	values, err := DecodeChecksum(requested.Checksum.Type, reply.Data)
+	values, err := checksumCount(requested.Checksum.Type, reply.Data)
 	if err != nil {
 		return err
 	}
@@ -177,7 +191,7 @@ func validateChecksumReply(requested Operation, reply OperationResult, policy ou
 		count = reply.Length / chunk
 	}
 	// A proxy keeps the requested extent even when EOF trimmed whole chunks.
-	n := uint64(len(values))
+	n := uint64(values)
 	if n != count && (reply.Length != requested.Length || n == 0 || n > count) {
 		return errors.New("OSD checksum value count differs from returned extent")
 	}
@@ -192,11 +206,11 @@ func validateWholeObjectChecksum(requested Operation, reply OperationResult) err
 	if reply.PayloadLength == 0 {
 		return errors.New("OSD whole-object checksum lacks its value count")
 	}
-	values, err := DecodeChecksum(requested.Checksum.Type, reply.Data)
+	values, err := checksumCount(requested.Checksum.Type, reply.Data)
 	if err != nil {
 		return err
 	}
-	if len(values) > 1 || len(values) == 0 && reply.Length != 0 {
+	if values > 1 || values == 0 && reply.Length != 0 {
 		return errors.New("OSD whole-object checksum value count differs from the object")
 	}
 	return nil

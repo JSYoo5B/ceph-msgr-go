@@ -15,6 +15,12 @@ class BenchmarkCoverage(unittest.TestCase):
         self.assertEqual(rows["new"]["skipped"], [])
         self.assertEqual(rows["new"]["status"], "missing")
 
+    def test_only_go_reports_throughput(self):
+        for name in ("BenchmarkMessageFrame/small/crc/write", "BenchmarkLinkOwnership/4MiB/send"):
+            line = f"{name} 8 125 ns/op 42 B/op 1 allocs/op"
+            self.assertNotIn("MB/s", benchmarks.measurement(line))
+            self.assertEqual(benchmarks.measurement(line + " 12.34 MB/s")["MB/s"], 12.34)
+
     def test_outcomes(self):
         events = [dict(Package="a", Action="output", Test="BenchmarkA", Output="--- SKIP: BenchmarkA"),
                   dict(Package="a", Action="skip", Test="BenchmarkA"),

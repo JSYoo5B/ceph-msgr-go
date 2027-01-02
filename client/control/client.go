@@ -107,7 +107,7 @@ func Dial(ctx context.Context, options Options) (_ *Client, err error) {
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
 	}
-	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.Snapshot().Monitor.MinimumRelease < ceph.ReleaseSquid {
+	if (options.OSDProfile.RequestV9() || options.EnableCephFSCharmap) && c.minimumRelease() < ceph.ReleaseSquid {
 		if options.OSDProfile.RequestV9() {
 			return nil, fmt.Errorf("%w: OSD request v9 requires Squid or later", ceph.ErrRelease)
 		}
